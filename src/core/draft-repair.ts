@@ -32,7 +32,9 @@ export function isBetterRepair(before: { rule: string; detail?: string }[], afte
   const haeyo = (text: string) => /(?:아요|어요|예요|해요|돼요|줘요|봐요)[.!。！]/.test(text);
   const formal = (text: string) => /(?:습니다|입니다|합니다|됩니다)[.!。！]/.test(text);
   // 승인 문장(합니다체)으로 되돌리는 보정은 문체가 바뀌는 것이 맞다.
-  const restoresApproved = before.some((issue) => issue.rule === "approved_oneliner_changed") && !after.some((issue) => issue.rule === "approved_oneliner_changed");
+  // 문체 혼용을 고친 보정도 문체가 바뀌는 것이 맞다(Show GN: 승인 문장의 격식체에 뒤 문단을 맞춤).
+  const clears = (rule: string) => before.some((issue) => issue.rule === rule) && !after.some((issue) => issue.rule === rule);
+  const restoresApproved = clears("approved_oneliner_changed") || clears("register_mixed");
   if (haeyo(texts.before) && !formal(texts.before) && formal(texts.after) && !restoresApproved) return false;
   const correctsRegister = before.some((issue) => issue.rule === "register_mismatch") && !after.some((issue) => issue.rule === "register_mismatch");
   if (formal(texts.before) && !haeyo(texts.before) && haeyo(texts.after) && !correctsRegister && !restoresApproved) return false;

@@ -375,3 +375,24 @@ describe("Codex review round 13", () => {
     expect(rule("sections", "Haejo - 도구", `${approved}\n\n## 변경 내용\nDMG를 받습니다.\n\nhttps://github.com/Open330/haejo`)?.ok).toBe(false);
   });
 });
+
+describe("Codex review round 14", () => {
+  it("accepts a repair that clears register mixing toward the approved register", async () => {
+    const { isBetterRepair } = await import("./draft-repair.js");
+    expect(isBetterRepair([{ rule: "register_mixed" }], [], { before: "앱을 엽니다. 파일을 복사해요.", after: "앱을 엽니다. 파일을 복사합니다." })).toBe(true);
+  });
+  it("does not ask an approved-line repair to add a workflow", async () => {
+    const { repairPrompt } = await import("../app/draft-repair.js");
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    const user = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user;
+    const p = repairPrompt({ id: 1, candidateId: 1, channel: "threads", lang: "ko", user }, { title: "", body: "다른 글" }, [{ rule: "approved_oneliner_changed", ok: false }]);
+    expect(p).toContain("The body is the approved one-liner only. Add no other sentence.");
+    expect(p).not.toContain("connect one representative workflow");
+  });
+  it("flags plain or bold section labels in a Show GN introduction", () => {
+    for (const label of ["변경 내용", "**한계**", "무엇이 달라졌나:"]) {
+      expect(rule("sections", "Haejo - 도구", `${approved}\n\n${label}\nDMG를 받습니다.\n\nhttps://github.com/Open330/haejo`)?.ok).toBe(false);
+    }
+    expect(rule("sections", "Haejo - 도구", `${approved}\n\n한계가 있는 경우 README를 봅니다.\n\nhttps://github.com/Open330/haejo`)?.ok).toBe(true);
+  });
+});

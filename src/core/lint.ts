@@ -390,7 +390,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
 
   // 첫 소개는 변경 내용 절이 아니라 소개 문단으로 쓴다(showGnIntroduction). 절 요구는 업데이트 글에만 두고, 소개 글에서는 Markdown 절 제목을 잡는다.
   if (channel === "show_gn" && facts.purpose === "introduction") {
-    const headings = body.split(/\r?\n/).filter((line) => /^[\t ]*#{1,6}[\t ]+\S/.test(line)).map((line) => line.trim());
+    // Markdown 제목과, 업데이트 글의 절 이름만 따로 쓴 줄(굵게·콜론 포함)을 잡는다.
+    const label = /^[\t ]*(?:\*\*)?(?:무엇이 달라졌나|무엇인가|무엇|변경 내용|왜 만들었나|왜|한계|기존 도구와 다른 점|기술 결정|what|why|limitations?)(?:\*\*)?[\t ]*[:：]?[\t ]*(?:\*\*)?[\t ]*$/i;
+    const headings = body.split(/\r?\n/).filter((line) => /^[\t ]*#{1,6}[\t ]+\S/.test(line) || label.test(line)).map((line) => line.trim());
     results.push({ rule: "sections", ok: headings.length === 0, detail: headings.length ? say(`소개 글에는 절 제목을 쓰지 않고 문단으로 씁니다: ${headings.slice(0, 2).join(", ")}`, `Write the introduction as paragraphs without section headings: ${headings.slice(0, 2).join(", ")}`) : undefined });
   }
   if (channel === "show_gn" && facts.purpose !== "introduction") {
