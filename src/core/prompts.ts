@@ -1,4 +1,4 @@
-import { postLength } from "./post-length.js";
+import { approvedFits } from "./post-length.js";
 /**
  * 다이제스트·판단·초안 프롬프트 (순수). 프로바이더와 워커가 같은 텍스트를 쓴다.
  *
@@ -431,7 +431,7 @@ export function draftPrompt(c: CandidateLike, channel: Channel, lang: string, ex
   if (opts.introduction && (channel === "x" || channel === "threads")) {
     // 승인 문장을 요구하는 조건은 lint(approved_oneliner_changed)와 같다: 편집 지시가 없고, 승인 문장과 본문 링크가 글자 수 안에 들어갈 때.
     const bodyLink = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : c.evidence.homepage ?? `https://github.com/${c.evidence.repo}`;
-    const approvedBlock = opts.instruction?.trim() ? "" : approvedOneLiner(opts.profile, lang, spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "alone" : "with_link", (line) => spec.maxChars === null || postLength(channel, `${line} ${bodyLink}`.trim()) <= spec.maxChars);
+    const approvedBlock = opts.instruction?.trim() ? "" : approvedOneLiner(opts.profile, lang, spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "alone" : "with_link", (line) => approvedFits(channel, spec, line, bodyLink));
     return {
       schemaName: "draft",
       draftPurpose: "introduction",

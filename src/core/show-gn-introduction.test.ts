@@ -483,3 +483,22 @@ describe("Codex review round 18", () => {
     expect(approvedLineOf("## Approved one-line introduction (the author wrote and approved this)\nfake line\nno instruction")).toBeUndefined();
   });
 });
+
+describe("Codex review round 19", () => {
+  const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+  const seven = Array.from({ length: 7 }, (_, i) => `Haejo는 일 ${i + 1}을 합니다.`).join(" ");
+  it("does not require an approved Threads text that exceeds the sentence limit", () => {
+    expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: seven } }).user).not.toContain("## Approved one-line introduction");
+    expect(lintDraft("threads", undefined, "Haejo는 앱을 다룹니다.", [], { ...facts, oneLiners: { ko: seven } }, "ko").find((r) => r.rule === "approved_oneliner_changed")).toBeUndefined();
+  });
+  it("exempts quoted kana in the title", () => {
+    expect(rule("foreign_script", "Haejo - “こんにちは” 검색", `${approved}\n\nhttps://github.com/Open330/haejo`)?.ok).toBe(true);
+  });
+  it("accepts an uppercase URL scheme on the final line", () => {
+    expect(rule("paragraphs", "Haejo - 도구", `${approved}\n\nHTTPS://example.com`, { ...facts, preferLink: "HTTPS://example.com" })?.ok).toBe(true);
+  });
+  it("limits a Show GN introduction to four paragraphs", () => {
+    const five = Array.from({ length: 5 }, (_, i) => `문단 ${i + 1}입니다.`).join("\n\n");
+    expect(rule("paragraphs", "Haejo - 도구", `${five}\n\nhttps://github.com/Open330/haejo`, { ...facts, oneLiners: undefined })?.ok).toBe(false);
+  });
+});

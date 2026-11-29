@@ -1,5 +1,5 @@
 import { introFactsHash } from "./intro-facts.js";
-import { postLength } from "./post-length.js";
+import { approvedFits, postLength } from "./post-length.js";
 import { approvedPrefixEnd, normalizeForMatch } from "./text-match.js";
 import { introductionLink } from "./links.js";
 import { channelSpec, draftChannelSpec, type Channel, type ChannelSpec } from "./channels.js";
@@ -223,7 +223,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const approved = (facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim();
     // 본문에 들어갈 링크만 센다. Threads처럼 링크가 첫 답글로 가면 본문에 링크가 없고, 홈페이지가 없으면 저장소 링크가 들어간다.
     const bodyLink = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : facts.preferLink ?? (facts.repo ? `https://github.com/${facts.repo}` : "");
-    if (approved && !facts.editorOverride && (spec.maxChars === null || postLength(channel, `${approved} ${bodyLink}`.trim()) <= spec.maxChars)) {
+    if (approved && !facts.editorOverride && approvedFits(channel, spec, approved, bodyLink)) {
       // 앞에 덧붙인 말("…개발자를 위해")도 승인 문장을 바꾼 것이다. 본문은 승인 문장으로 시작해야 한다.
       // 뒤에 덧붙인 조건("…only on paid plans")도 승인 문장의 뜻을 바꾼다. 승인 문장 뒤에는 링크만 온다.
       const start = normalizeForMatch(body).trimStart();
@@ -306,7 +306,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const name = facts.publicName?.trim();
     // 승인 문장을 그대로 지킨 글이면 그 문장은 사람이 고른 것이라 제목과 나머지 본문만 본다.
     // 인용·코드·링크(narration이 빼는 부분)는 본문 언어가 아니다. 검색어 같은 인용 예시는 그대로 둔다.
-    const scanned = `${title ?? ""}\n${narration(voiceBody === body ? body : voiceBody)}`.replace(/(?<![A-Za-z])'[^'\n]*'/g, "");
+    const scanned = `${narration(title ?? "")}\n${narration(voiceBody === body ? body : voiceBody)}`.replace(/(?<![A-Za-z])'[^'\n]*'/g, "");
     // 토큰마다 한 번만 검사한다(공백 없는 긴 토큰에서 정규식 되돌림이 제곱 시간이 되지 않게).
     const kana = [...new Set(scanned.split(name || "\u0000").join(" ").split(/\s+/).filter((token) => /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(token)))];
     results.push({ rule: "foreign_script", ok: kana.length === 0, detail: kana.length ? say(`한국어 글에 일본어 글자가 섞였습니다: ${kana.slice(0, 3).join(", ")}. 한국어로 고쳐 주세요.`, `Japanese characters appear in the Korean post: ${kana.slice(0, 3).join(", ")}. Rewrite them in Korean.`) : undefined, args: kana.length ? { phrases: kana.slice(0, 3).join(", ") } : undefined });
@@ -399,10 +399,13 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const headings = facts.editorInstruction?.trim() || facts.editorOverride ? [] : body.split(/\r?\n/).filter((line) => /^[\t ]*#{1,6}[\t ]+\S/.test(line) || label.test(line)).map((line) => line.trim());
     results.push({ rule: "sections", ok: headings.length === 0, detail: headings.length ? say(`소개 글에는 절 제목을 쓰지 않고 문단으로 씁니다: ${headings.slice(0, 2).join(", ")}`, `Write the introduction as paragraphs without section headings: ${headings.slice(0, 2).join(", ")}`) : undefined });
     // 링크만 있는 본문은 소개가 아니다. 써 보는 경로 문단은 요구하지 않는다(README에 없을 수 있다).
-    const prose = body.replace(/https?:\/\/\S+/g, "").trim();
-    // 마지막 줄 링크는 앞 문단과 빈 줄로 나눈다. 짧은 소개 한 문단 + 링크도 된다.
-    const separated = /\S[\t ]*\r?\n[\t ]*\r?\n[\t ]*https?:\/\/\S+\s*$/.test(body);
-    results.push({ rule: "paragraphs", ok: prose.length > 0 && separated, detail: prose && separated ? undefined : say("제품이 하는 일을 설명하는 문단을 쓰고, 빈 줄 다음 마지막 줄에 링크를 두세요.", "Write a paragraph about what the product does, then a blank line and the link on the last line.") });
+    const prose = body.replace(/https?:\/\/\S+/gi, "").trim();
+    // 마지막 줄 링크는 앞 문단과 빈 줄로 나눈다. 짧은 소개 한 문단 + 링크도 되고, 문단은 4개까지다(편집 지시가 있으면 구성은 지시를 따른다).
+    const separated = /\S[\t ]*\r?\n[\t ]*\r?\n[\t ]*https?:\/\/\S+\s*$/i.test(body);
+    const blocks = body.trim().split(/\r?\n[\t ]*\r?\n/).filter((p) => p.trim() && !/^https?:\/\/\S+$/i.test(p.trim())).length;
+    const withinBudget = blocks <= 4 || Boolean(facts.editorInstruction?.trim() || facts.editorOverride);
+    const ok = prose.length > 0 && separated && withinBudget;
+    results.push({ rule: "paragraphs", ok, detail: ok ? undefined : say(`제품이 하는 일을 설명하는 문단(최대 4개)을 쓰고, 빈 줄 다음 마지막 줄에 링크를 두세요. 지금 문단 ${blocks}개.`, `Write up to four paragraphs about the product, then a blank line and the link on the last line. Now ${blocks} paragraph(s).`) });
   }
   if (channel === "show_gn" && facts.purpose !== "introduction") {
     const need: [string, RegExp][] = [...SHOW_GN_SECTIONS, ...(facts.why ? [["왜", /^[\t ]*(?:#{1,6}[\t ]+)?(?:\*\*)?(왜|why)/im] as [string, RegExp]] : []), ...(facts.limitations?.length ? [["한계", /^[\t ]*(?:#{1,6}[\t ]+)?(?:\*\*)?(한계|limitations?)/im] as [string, RegExp]] : [])];
