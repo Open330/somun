@@ -251,7 +251,8 @@ export function buildPrompt(ctx: AppContext, ownerId: string, kind: JobKind, can
   // 서버 경로의 첫 소개는 사실 추출 → 조립 파이프라인이 맡는다(app/intro-pipeline). 홈페이지 문구 각색 경로는 로컬 워커에만 남긴다.
   if (introduction && channel === "x" && lang === "ko" && (settings.llm.provider === "local-agent" || ctx.env.introPipeline === false) && !opts.instruction?.trim() && !disputed.length && !settings.voice.useExamples && !settings.voice.guide.trim() && ["plain", "announce"].includes(settings.voice.preset) && source) {
     const facts = draftLintFacts(c, profile, "introduction");
-    if (!facts.publicName) return prompt;
+    // 승인 문장을 요구하는 요청은 원문 발췌로 다시 쓰게 하지 않는다(발췌 프롬프트에는 승인 지시가 없다).
+    if (!facts.publicName || prompt.approvedLine) return prompt;
     const spec = channelSpec(channel, settings.customChannels);
     const url = c.evidence.homepage ?? "";
     // These are reading sources for a rewrite, not already finished X posts.

@@ -574,3 +574,9 @@ describe("Codex review round 25", () => {
     expect(rule("approved_oneliner_changed", "Haejo - 도구", "다른 글\n\nhttps://github.com/Open330/haejo", { ...facts, oneLiners: { ko: two } })).toBeUndefined();
   });
 });
+
+describe("Codex review round 26", () => {
+  it("strips repeated Show GN prefixes", () => {
+    expect(submittedTitle("show_gn", "Show GN: Show GN: Haejo - 도구")).toBe("Haejo - 도구");
+  });
+});

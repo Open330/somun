@@ -96,7 +96,7 @@ export function composeLink(spec: Pick<ChannelSpec, "id" | "composeUrl">, text?:
 /** 게시판이 스스로 붙이는 접두어("Show GN:")를 뺀 입력 제목. 모델이 접두어를 넣어도 입력 칸에 두 번 들어가지 않게 한다. */
 export function submittedTitle(channel: Channel, title: string): string {
   const value = title.trim();
-  return channel === "show_gn" ? value.replace(/^show\s*gn\s*[:：]\s*/i, "") : value;
+  return channel === "show_gn" ? value.replace(/^(?:show\s*gn\s*[:：]\s*)+/i, "") : value;
 }
 
 export const ALL_CHANNELS = Object.keys(CHANNELS) as BuiltinChannel[];

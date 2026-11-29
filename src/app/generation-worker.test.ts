@@ -794,3 +794,15 @@ it("skips the final introduction edit when the approved line is the post", async
   expect(systems).not.toContain(INTRODUCTION_EDITOR_SYSTEM);
   expect(ctx.db.select().from(schema.drafts).get()!.body).toBe("b는 줄바꿈 위치를 바로잡아 줍니다.");
 });
+
+it("keeps approved introductions out of candidate comparison", async () => {
+  ctx.env.introductionEditor = undefined;
+  ctx.env.introCandidates = 3;
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", homepage: "https://b.dev", readmeForChecks: "# b\nb fixes CRLF positions.", readmeTruncated: false, highlights: [], highlightsAt: 1 } }).run();
+  ctx.db.insert(schema.repoProfiles).values({ ownerId: "local", repo: "a/b", readmeHash: "h", profile: { what: "b", audience: "", why: "", claims: [], stage: "stable", limitations: [], naming: "b", avoid: [] }, edits: { oneLinerKo: "b는 줄바꿈 위치를 바로잡아 줍니다." }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "", body: "b는 줄바꿈 위치를 바로잡아 줍니다." }));
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "threads", lang: "ko" }], introduction: true });
+  await processServerJob(ctx);
+  const { INTRODUCTION_CRITIC_SYSTEM } = await import("../core/introduction-editor.js");
+  expect(vi.mocked(runLlm).mock.calls.map((c) => c[1].system)).not.toContain(INTRODUCTION_CRITIC_SYSTEM);
+});
