@@ -559,3 +559,18 @@ describe("Codex review round 24", () => {
     expect(rule("paragraphs", "Haejo - 도구", body, { ...facts, oneLiners: undefined, editorInstruction: "링크는 바로 다음 줄에" })?.ok).toBe(true);
   });
 });
+
+describe("Codex review round 25", () => {
+  it("keeps scheme-less homepages with a query or fragment", async () => {
+    const { introductionLink } = await import("./links.js");
+    expect(introductionLink({ homepage: "tool.example?lang=ko", repoUrl: "https://github.com/o/r" })).toBe("https://tool.example?lang=ko");
+    expect(introductionLink({ homepage: "tool.example#install", repoUrl: "https://github.com/o/r" })).toBe("https://tool.example#install");
+    expect(introductionLink({ homepage: "not a site", repoUrl: "https://github.com/o/r" })).toBe("https://github.com/o/r");
+  });
+  it("treats a CRLF blank line as a paragraph break in the approved text", () => {
+    const two = "Haejo는 앱을 다룹니다.\r\n\r\n두 번째 문단입니다.";
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    expect(draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: two } }).approvedLine).toBe("");
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", "다른 글\n\nhttps://github.com/Open330/haejo", { ...facts, oneLiners: { ko: two } })).toBeUndefined();
+  });
+});

@@ -242,7 +242,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   if (facts.purpose === "introduction" && channel === "show_gn" && !facts.editorInstruction?.trim() && !facts.editorOverride) {
     const approved = facts.oneLiners?.ko?.trim();
     // 여러 문단짜리 승인 문장은 첫 문단 하나로 쓸 수 없다(showGnApproved와 같은 조건).
-    if (approved && !/\n[\t ]*\n/.test(approved)) {
+    if (approved && !/\r?\n[\t ]*\r?\n/.test(approved)) {
       approvedApplies = true;
       // 사람이 고른 철자·대소문자·문장부호 그대로 비교한다. 앞 공백과 줄바꿈 형식만 허용한다.
       const asWritten = (value: string) => value.normalize("NFC").replace(/\r\n?/g, "\n");

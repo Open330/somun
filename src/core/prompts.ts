@@ -351,7 +351,7 @@ export const approvedText = (profile: ProfileLike | undefined, lang: string) => 
 /** Show GN 첫 문단으로 쓸 승인 문장. 편집 지시가 없고, 빈 줄로 나뉜 여러 문단이 아니어야 한다(lint와 같은 조건). 아니면 "". */
 export function showGnApproved(profile: ProfileLike | undefined, lang: string, instruction?: string): string {
   const line = approvedText(profile, lang);
-  return line && !instruction?.trim() && !/\n[\t ]*\n/.test(line) ? line : "";
+  return line && !instruction?.trim() && !/\r?\n[\t ]*\r?\n/.test(line) ? line : "";
 }
 
 export function approvedOneLiner(profile: ProfileLike | undefined, lang: string, use: "with_link" | "alone" | "first_paragraph" = "with_link", fits?: (line: string) => boolean): string {

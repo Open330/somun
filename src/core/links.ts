@@ -47,7 +47,7 @@ export function trackLinks(text: string, opts: { channel: Channel; homepage?: st
  */
 export function introductionLink(source: { homepage?: string; repoUrl?: string; repo?: string }): string {
   const given = source.homepage?.trim();
-  const homepage = given && /^https?:\/\//i.test(given) ? given : given && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?$/i.test(given) ? `https://${given}` : undefined;
+  const homepage = given && /^https?:\/\//i.test(given) ? given : given && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#]\S*)?$/i.test(given) ? `https://${given}` : undefined;
   // 주소로 풀리지 않는 값(https://example.org:nope 등)은 쓰지 않는다. lint의 preferred_link도 new URL로 본다.
   if (homepage && !/\s/.test(homepage)) {
     try { if (/\./.test(new URL(homepage).hostname)) return homepage; } catch { /* 원래 주소로 */ }
