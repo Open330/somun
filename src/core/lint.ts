@@ -456,7 +456,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   // GeekNews Show 게시판이 제목 앞에 "Show GN:"을 붙인다. 입력 제목은 "<이름> - <설명>"이다(58번 기준).
   if (channel === "show_gn" && title?.trim()) {
     const value = title.trim();
-    const prefixed = /^show\s*gn\s*[:：]/i.test(value);
+    // 줄바꿈이 든 제목은 한 줄 제목 칸에 그대로 들어가지 않는다.
+    const prefixed = /^show\s*gn\s*[:：]/i.test(value) || /[\r\n]/.test(value);
     const name = facts.publicName?.trim();
     // 이름을 모르면(예전 owner/repo 프로필, RSS의 blog:<host> 같은 내부 id) "<이름> - <설명>" 모양만 본다.
     const shaped = name && !/^[a-z]+:/i.test(name) ? normalizeForMatch(value).startsWith(`${normalizeForMatch(name)} - `) : /^\S[^]*? - \S/.test(normalizeForMatch(value));

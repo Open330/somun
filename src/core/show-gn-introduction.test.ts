@@ -580,3 +580,14 @@ describe("Codex review round 26", () => {
     expect(submittedTitle("show_gn", "Show GN: Show GN: Haejo - 도구")).toBe("Haejo - 도구");
   });
 });
+
+describe("Codex review round 27", () => {
+  it("keeps an explicit homepage URL without a dotted host", async () => {
+    const { introductionLink } = await import("./links.js");
+    expect(introductionLink({ homepage: "https://[2606:4700:4700::1111]/", repoUrl: "https://github.com/o/r" })).toBe("https://[2606:4700:4700::1111]/");
+    expect(introductionLink({ homepage: "localhost", repoUrl: "https://github.com/o/r" })).toBe("https://github.com/o/r");
+  });
+  it("rejects a multi-line Show GN title", () => {
+    expect(rule("title_format", "Haejo - 기록을 정리하는\n도구", approved)?.ok).toBe(false);
+  });
+});

@@ -50,7 +50,8 @@ export function introductionLink(source: { homepage?: string; repoUrl?: string; 
   const homepage = given && /^https?:\/\//i.test(given) ? given : given && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#]\S*)?$/i.test(given) ? `https://${given}` : undefined;
   // 주소로 풀리지 않는 값(https://example.org:nope 등)은 쓰지 않는다. lint의 preferred_link도 new URL로 본다.
   if (homepage && !/\s/.test(homepage)) {
-    try { if (/\./.test(new URL(homepage).hostname)) return homepage; } catch { /* 원래 주소로 */ }
+    // 스킴을 적은 주소는 URL로 풀리면 쓴다(IPv6 등). 점 있는 도메인 규칙은 스킴 없는 값을 고를 때만 위에서 적용했다.
+    try { if (new URL(homepage).hostname) return homepage; } catch { /* 원래 주소로 */ }
   }
   if (source.repoUrl?.trim()) return source.repoUrl.trim();
   return source.repo?.includes("/") && !source.repo.includes(":") ? `https://github.com/${source.repo}` : "";
