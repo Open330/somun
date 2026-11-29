@@ -10,8 +10,6 @@ export function prepareIntroduction(body: string, options: { channel: string; la
   // 링크 줄 앞의 빈 줄은 하나로 줄인다. 생성본이 빈 줄을 두 개 넣어 검토에서 형식 문제로 걸렸다(2026-11-12 8회차).
   body = body.replace(/\n[\t ]*\n(?:[\t ]*\n)+(?=[\t ]*https?:\/\/\S+\s*$)/, "\n\n");
   if (options.language?.toLowerCase().split("-")[0] !== "ko") return body;
-  // 조합형·분해형 한글을 같은 글자로 맞춰야 승인 문장 범위를 찾을 수 있다(lint도 NFC로 비교한다).
-  body = body.normalize("NFC");
   let prepared = body;
   const normalized = normalizeForMatch(body);
   const hasBannedPhrase = options.bannedPhrases?.some(phrase => {

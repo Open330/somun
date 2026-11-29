@@ -395,3 +395,24 @@ it("withholds a mixed-register Korean Threads post from voice examples now that 
   saveDraftEdit(ctx, OWNER, id, { body: "tool은 창을 묶어요. 알림도 와요.", markCopied: true });
   expect(examples()).toHaveLength(1);
 });
+
+describe("approved one-liner waiver on save (2026-11-29)", () => {
+  const withProfile = () => ctx.db.insert(schema.repoProfiles).values({ ownerId: OWNER, repo: "me/tool", readmeHash: "h", profile: { what: "", audience: "", why: "", claims: [], stage: "stable", limitations: [], naming: "tool", avoid: [] }, edits: { oneLinerKo: "tool은 기록을 정리해 줍니다." }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+  const introDraft = (lint: { rule: string; ok: boolean }[]) => {
+    const now = Date.now();
+    return Number(ctx.db.insert(schema.drafts).values({ ownerId: OWNER, candidateId, channel: "x", lang: "ko", version: 1, body: "tool은 기록을 줄여 줍니다. https://github.com/me/tool", lint, status: "proposed", model: "test", purpose: "introduction", createdAt: now, updatedAt: now }).run().lastInsertRowid);
+  };
+  const failed = (d: { lint: { rule: string; ok: boolean }[] }) => d.lint.filter((r) => !r.ok).map((r) => r.rule);
+  it("keeps an editor-instructed introduction's waiver through save and copy", () => {
+    withProfile();
+    const id = introDraft([{ rule: "approved_waived", ok: true }]);
+    const saved = saveDraftEdit(ctx, OWNER, id, { body: "tool은 기록을 줄여 줍니다. https://github.com/me/tool", markCopied: false });
+    expect(failed(saved)).not.toContain("approved_oneliner_changed");
+    expect(failed(saveDraftEdit(ctx, OWNER, id, { body: saved.body, markCopied: true }))).not.toContain("approved_oneliner_changed");
+  });
+  it("checks an introduction without the waiver mark", () => {
+    withProfile();
+    const id = introDraft([]);
+    expect(failed(saveDraftEdit(ctx, OWNER, id, { body: "tool은 기록을 줄여 줍니다. https://github.com/me/tool", markCopied: false }))).toContain("approved_oneliner_changed");
+  });
+});

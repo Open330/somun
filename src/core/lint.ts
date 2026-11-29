@@ -78,7 +78,7 @@ function unsupportedEndorsements(text: string, source: string): string[] {
 /** 근거 없이 덧붙이기 쉬운 한계 표현. 원자료에 같은 말이 있으면 근거가 있는 것이다. */
 const INVENTED_LIMITS = /API가 바뀔|API may (?:still )?change|아직 (?:0\.x|베타|실험)|still (?:0\.x|beta|experimental)|not yet tested|(?:is|are) (?:still )?experimental|in (?:early )?beta|may break|(?:API|it) is unstable|실험 단계/gi;
 
-export type LintFacts = { purpose?: "introduction" | "update" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
+export type LintFacts = { purpose?: "introduction" | "update" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; /** 생성 때 편집 지시로 승인 문장을 면제한 초안(lint의 approved_waived 표시). 저장 시점에는 지시가 남아 있지 않다. */ approvedWaived?: boolean; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
 
 /** 원문의 조건 유무만 알린다. 문안이 조건을 보존했는지 자동 인증하지 않는다. */
 export function sourceConditionReview(prNumbers: number[], locale: Locale = "ko"): LintResult | undefined {
@@ -223,7 +223,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const approved = (facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim();
     // 본문에 들어갈 링크만 센다. Threads처럼 링크가 첫 답글로 가면 본문에 링크가 없고, 홈페이지가 없으면 저장소 링크가 들어간다.
     const bodyLink = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : facts.preferLink ?? (facts.repo ? `https://github.com/${facts.repo}` : "");
-    if (approved && (spec.maxChars === null || postLength(channel, `${approved} ${bodyLink}`.trim()) <= spec.maxChars)) {
+    if (approved && !facts.approvedWaived && (spec.maxChars === null || postLength(channel, `${approved} ${bodyLink}`.trim()) <= spec.maxChars)) {
       // 앞에 덧붙인 말("…개발자를 위해")도 승인 문장을 바꾼 것이다. 본문은 승인 문장으로 시작해야 한다.
       // 뒤에 덧붙인 조건("…only on paid plans")도 승인 문장의 뜻을 바꾼다. 승인 문장 뒤에는 링크만 온다.
       const start = normalizeForMatch(body).trimStart();
@@ -239,7 +239,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     results.push({ rule: "introduction_repeated_sentence", ok: !repeated, detail: repeated ? say("소개에 같은 문장이 반복됩니다. 중복 문장을 삭제하고 원문의 조건은 유지하세요.", "The introduction repeats an identical sentence. Remove the duplicate while preserving source conditions.") : undefined });
   }
   // Show GN 첫 소개는 승인 문장을 첫 문단으로 그대로 쓰고, 그 뒤에 써 보는 경로 같은 문단을 잇는다(58번 기준). 뒤 문단은 검사 대상으로 남긴다.
-  if (facts.purpose === "introduction" && channel === "show_gn" && !facts.editorInstruction?.trim()) {
+  if (facts.purpose === "introduction" && channel === "show_gn" && !facts.editorInstruction?.trim() && !facts.approvedWaived) {
     const approved = facts.oneLiners?.ko?.trim();
     if (approved) {
       approvedApplies = true;
@@ -253,6 +253,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
       results.push({ rule: "approved_oneliner_changed", ok: kept, detail: kept ? undefined : say(`본문 첫 문단을 승인한 한 줄 소개 그대로 쓰고 빈 줄로 다음 문단과 나눠 주세요. 앞에 아무것도 붙이지 말고, 고쳐 쓰지 마세요: “${approved}”`, `Use the approved one-liner, word for word, as the whole first paragraph, followed by a blank line: “${approved}”`), args: kept ? undefined : { phrases: approved } });
     }
   }
+  // 편집 지시로 승인 문장을 면제했다는 기록. 초안에 지시가 저장되지 않으므로 저장·복사 때 이 표시로 같은 판단을 이어 간다(화면에는 실패만 보인다).
+  const approvedForLang = (facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim();
+  if (facts.purpose === "introduction" && approvedForLang && (channel === "x" || channel === "threads" || channel === "show_gn") && (facts.editorInstruction?.trim() || facts.approvedWaived)) results.push({ rule: "approved_waived", ok: true });
   // 승인 문장의 종결어미도 사람이 고른 것이라 문체 규칙에서 뺀다(Threads 해요체).
   const register = approvedApplies && voiceBody === body ? undefined : registerCheck(voiceBody, spec, facts, locale);
   if (register) results.push(register);
@@ -392,7 +395,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   if (channel === "show_gn" && facts.purpose === "introduction") {
     // Markdown 제목과, 업데이트 글의 절 이름만 따로 쓴 줄(굵게·콜론 포함)을 잡는다.
     const label = /^[\t ]*(?:\*\*)?(?:무엇이 달라졌나|무엇인가|무엇|변경 내용|왜 만들었나|왜|한계|기존 도구와 다른 점|기술 결정|what|why|limitations?)(?:\*\*)?[\t ]*[:：]?[\t ]*(?:\*\*)?[\t ]*$/i;
-    const headings = body.split(/\r?\n/).filter((line) => /^[\t ]*#{1,6}[\t ]+\S/.test(line) || label.test(line)).map((line) => line.trim());
+    // 편집 지시가 절 구성을 고를 수 있다(생성 프롬프트도 지시를 우선한다).
+    const headings = facts.editorInstruction?.trim() ? [] : body.split(/\r?\n/).filter((line) => /^[\t ]*#{1,6}[\t ]+\S/.test(line) || label.test(line)).map((line) => line.trim());
     results.push({ rule: "sections", ok: headings.length === 0, detail: headings.length ? say(`소개 글에는 절 제목을 쓰지 않고 문단으로 씁니다: ${headings.slice(0, 2).join(", ")}`, `Write the introduction as paragraphs without section headings: ${headings.slice(0, 2).join(", ")}`) : undefined });
     // 링크만 있는 본문은 소개가 아니다. 써 보는 경로 문단은 요구하지 않는다(README에 없을 수 있다).
     const prose = body.replace(/https?:\/\/\S+/g, "").trim();

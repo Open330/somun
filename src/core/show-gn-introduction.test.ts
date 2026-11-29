@@ -223,7 +223,8 @@ describe("Codex review round 7", () => {
     const { prepareIntroduction } = await import("./introduction-edit.js");
     const line = "Haejo는 기록을 정리합니다.";
     const out = prepareIntroduction(line.normalize("NFD"), { channel: "threads", language: "ko", purpose: "introduction", tone: "편안한 대화체, 한국어는 해요체. 과장 없이", approved: line });
-    expect(out).toBe(line);
+    // 본문 글자는 바꾸지 않고(분해형 그대로) 어미만 보호한다.
+    expect(out).toBe(line.normalize("NFD"));
   });
   it("makes the try-it paragraph conditional on the sources", () => {
     expect(draftChannelSpec(channelSpec("show_gn"), "introduction").rules).toContain("only when the README supplies a way to try it");
@@ -415,5 +416,26 @@ describe("Codex review round 15", () => {
   });
   it("treats straight single-quoted kana as a quotation", () => {
     expect(lintDraft("linkedin", undefined, "'こんにちは'를 검색합니다.\n\nhttps://a.dev", [], { language: "ko" }).find((r) => r.rule === "foreign_script")?.ok).toBe(true);
+  });
+});
+
+describe("Codex review round 16", () => {
+  it("leaves URLs and code untouched by Unicode normalization", async () => {
+    const { prepareIntroduction } = await import("./introduction-edit.js");
+    const url = `https://a.dev/${"문서".normalize("NFD")}`;
+    expect(prepareIntroduction(`Haejo는 앱을 다뤄요. ${url}`, { channel: "x", language: "ko", purpose: "introduction", tone: "직접적이고 간결한 평서문" })).toContain(url);
+  });
+  it("lets an editor instruction choose Show GN headings", () => {
+    expect(rule("sections", "Haejo - 도구", `${approved}\n\n## 써 보기\nDMG를 받습니다.\n\nhttps://github.com/Open330/haejo`, { ...facts, editorInstruction: "절 제목을 넣어 주세요" })?.ok).toBe(true);
+  });
+  it("records an editor waiver and honours it when the draft is saved again", () => {
+    const rewritten = "Haejo는 Mac 앱을 대신 다룹니다.\n\nhttps://github.com/Open330/haejo";
+    const generated = lintDraft("show_gn", "Haejo - 도구", rewritten, [], { ...facts, editorInstruction: "첫 문단을 새로 써 주세요" });
+    expect(generated.find((r) => r.rule === "approved_waived")?.ok).toBe(true);
+    const saved = lintDraft("show_gn", "Haejo - 도구", rewritten, [], { ...facts, approvedWaived: true });
+    expect(saved.find((r) => r.rule === "approved_oneliner_changed")).toBeUndefined();
+    expect(saved.find((r) => r.rule === "approved_waived")?.ok).toBe(true);
+    // 표시가 없는 소개(승인 문장이 나중에 생긴 경우 포함)는 저장할 때도 검사한다.
+    expect(lintDraft("show_gn", "Haejo - 도구", rewritten, [], facts).find((r) => r.rule === "approved_oneliner_changed")?.ok).toBe(false);
   });
 });
