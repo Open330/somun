@@ -192,7 +192,9 @@ describe("Codex review round 5", () => {
     expect(restore).toContain("override any channel tone");
     expect(restore).not.toContain("한국어는 해요체");
     expect(restore).not.toContain("해요·돼요·있어요로 끝내세요");
-    const other = repairPrompt(job, { title: "", body: "다른 글" }, [{ rule: "register_mismatch", ok: false }]);
+    // 승인 문장이 없는 작업은 채널 해요체를 그대로 요구한다.
+    const plain = { ...job, user: draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: "" } }).user };
+    const other = repairPrompt(plain, { title: "", body: "다른 글" }, [{ rule: "register_mismatch", ok: false }]);
     expect(other).toContain("한국어는 해요체");
   });
 });
@@ -251,5 +253,28 @@ describe("Codex review round 8", () => {
     const failed = lintDraft("threads", undefined, half, [], facts, "ko").filter((r) => !r.ok).map((r) => r.rule);
     expect(failed).toContain("approved_oneliner_changed");
     expect(failed).not.toContain("register_mixed");
+  });
+});
+
+describe("Codex review round 9", () => {
+  it("keeps the approved endings in an unrelated Threads repair", async () => {
+    const { repairPrompt } = await import("../app/draft-repair.js");
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    const user = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user;
+    const p = repairPrompt({ id: 1, candidateId: 1, channel: "threads", lang: "ko", user }, { title: "", body: `${approved} https://a.dev` }, [{ rule: "no_body_link", ok: false }]);
+    expect(p).toContain("Keep the approved one-liner character for character");
+    expect(p).not.toContain("해요·돼요·있어요로 끝내세요");
+  });
+  it("trims and validates the whole homepage value", () => {
+    const link = (preferLink: string, last: string) => rule("has_link", "Haejo - 도구", `${approved}\n\nDMG를 받습니다.\n\n${last}`, { ...facts, preferLink, repoUrl: "https://github.com/Open330/haejo" })?.ok;
+    expect(link(" https://example.org ", "https://example.org")).toBe(true);
+    expect(link("Homepage: https://example.org", "https://github.com/Open330/haejo")).toBe(true);
+  });
+  it("still checks the register of paragraphs after a kept approved opening", () => {
+    const failed = lintDraft("show_gn", "Haejo - 도구", `${approved}\n\n파일을 내려받습니다. 앱에서 열어요.\n\nhttps://github.com/Open330/haejo`, [], facts).filter((r) => !r.ok).map((r) => r.rule);
+    expect(failed).toContain("register_mixed");
+  });
+  it("leaves quoted kana examples alone", () => {
+    expect(lintDraft("linkedin", undefined, "“こんにちは”를 검색합니다.\n\nhttps://a.dev", [], { language: "ko" }).find((r) => r.rule === "foreign_script")?.ok).toBe(true);
   });
 });

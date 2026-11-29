@@ -223,7 +223,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   const register = approvedApplies && voiceBody === body ? undefined : registerCheck(voiceBody, spec, facts, locale);
   if (register) results.push(register);
   // 승인 문장을 되돌려야 하는 글에는 문체 혼용 경고도 내지 않는다. 고칠 것은 승인 문장으로 되돌리는 것 하나다.
-  results.push(...humanVoiceChecks(channel, voiceBody, voiceBody === body ? facts : { ...facts, prerequisites: undefined }, locale, { registerChecked: register !== undefined || approvedApplies }));
+  results.push(...humanVoiceChecks(channel, voiceBody, voiceBody === body ? facts : { ...facts, prerequisites: undefined }, locale, { registerChecked: register !== undefined || (approvedApplies && voiceBody === body) }));
   // README·홈페이지만으로 쓴 소개는 PR 원문을 쓰지 않았으므로 PR 조건 확인을 붙이지 않는다(readmeOnlyIntroduction).
   const conditionReview = facts.readmeOnly ? undefined : sourceConditionReview(facts.sourceConditionPrs ?? [], locale);
   if (conditionReview) results.push(conditionReview);
@@ -261,8 +261,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   if (korean) {
     const name = facts.publicName?.trim();
     // 승인 문장을 그대로 지킨 글이면 그 문장은 사람이 고른 것이라 제목과 나머지 본문만 본다.
-    const scanned = voiceBody === body ? text : `${title ?? ""}\n${voiceBody}`;
-    const kana = [...new Set([...scanned.replace(/```[\s\S]*?(?:```|$)|`[^`]*`|https?:\/\/\S+/g, "").split(name || "\u0000").join(" ").matchAll(/[^\s]*[\p{Script=Hiragana}\p{Script=Katakana}][^\s]*/gu)].map((m) => m[0]))];
+    // 인용·코드·링크(narration이 빼는 부분)는 본문 언어가 아니다. 검색어 같은 인용 예시는 그대로 둔다.
+    const scanned = `${title ?? ""}\n${narration(voiceBody === body ? body : voiceBody)}`;
+    const kana = [...new Set([...scanned.split(name || "\u0000").join(" ").matchAll(/[^\s]*[\p{Script=Hiragana}\p{Script=Katakana}][^\s]*/gu)].map((m) => m[0]))];
     results.push({ rule: "foreign_script", ok: kana.length === 0, detail: kana.length ? say(`한국어 글에 일본어 글자가 섞였습니다: ${kana.slice(0, 3).join(", ")}. 한국어로 고쳐 주세요.`, `Japanese characters appear in the Korean post: ${kana.slice(0, 3).join(", ")}. Rewrite them in Korean.`) : undefined, args: kana.length ? { phrases: kana.slice(0, 3).join(", ") } : undefined });
   }
   if (/[가-힣]/.test(body)) {
@@ -314,7 +315,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   // Show GN 첫 소개는 마지막 줄이 받은 링크 하나다(홈페이지, 없으면 저장소). 업데이트 글은 제출 링크 칸을 쓴다.
   if (channel === "show_gn" && facts.purpose === "introduction") {
     // 열 수 없는 홈페이지 값(스킴 없는 도메인 등)은 기대 링크로 쓰지 않는다.
-    const homepage = facts.preferLink && hasUsableLink(facts.preferLink) ? facts.preferLink : undefined;
+    const given = facts.preferLink?.trim();
+    const homepage = given && /^https?:\/\/\S+$/i.test(given) && hasUsableLink(given) ? given : undefined;
     const expected = (homepage ?? facts.repoUrl ?? (facts.repo?.includes("/") && !facts.repo.includes(":") ? `https://github.com/${facts.repo}` : "")).replace(/\/+$/, "");
     const last = (body.trim().split(/\r?\n/).at(-1) ?? "").trim().replace(/\/+$/, "");
     const ok = expected ? last === expected : hasUsableLink(last) && !/\s/.test(last);
