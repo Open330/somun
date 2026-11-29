@@ -168,3 +168,11 @@ describe("Codex review round 3", () => {
     expect(rule("title_format", "Haejo - Mac 앱 자동화 도구", approved, noName)?.ok).toBe(true);
   });
 });
+
+describe("Codex review round 4", () => {
+  it("protects a multi-line approved text written with CRLF", async () => {
+    const { prepareIntroduction } = await import("./introduction-edit.js");
+    const options = { channel: "threads", language: "ko", purpose: "introduction", tone: "편안한 대화체, 한국어는 해요체. 과장 없이", approved: "Haejo는 앱을 엽니다.\n입력을 실행합니다." };
+    expect(prepareIntroduction("Haejo는 앱을 엽니다.\r\n입력을 실행합니다.", options)).toBe("Haejo는 앱을 엽니다.\r\n입력을 실행합니다.");
+  });
+});

@@ -68,7 +68,8 @@ export function approvedLineFallback(ctx: AppContext, ownerId: string, job: Draf
   // 작업을 만들 때 프롬프트에 넣은 승인 문장을 쓴다. 후처리(readJobDraft)가 보호하는 문장과 같아야 한다.
   // 그 뒤 프로필의 승인 문장이 바뀌었으면 lint가 새 문장을 요구하므로 복원판도 통과하지 못하고, 아무것도 바꾸지 않는다.
   const approved = approvedLineOf(job.user);
-  if (!approved) return undefined;
+  // 작성자가 틀렸다고 표시한 내용이 있는 작업은 복원하지 않는다. 승인 문장에 그 내용이 남아 있을 수 있고, 모델이 뺀 것을 되살리면 안 된다.
+  if (!approved || job.user.includes("## Flagged as wrong by the author")) return undefined;
   const evidence = getCandidateRow(ctx, ownerId, job.candidateId).evidence as Evidence;
   const spec = channelSpec(channel, getSettings(ctx, ownerId).customChannels);
   // 첫 소개는 홈페이지, 없으면 저장소로 보낸다(draftLintFacts의 preferLink와 같은 기준).

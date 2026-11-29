@@ -788,6 +788,16 @@ it("puts the homepage after the restored line on X, and leaves an edited request
   expect(edited.body).toBe("개발자를 위해 b는 줄바꿈 위치를 고칩니다. https://b.dev");
 });
 
+it("does not restore the approved line when the author flagged a claim as wrong", async () => {
+  withProfile();
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "", body: "개발자를 위해 b는 소스 코드를 고칩니다. https://b.dev" }));
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true });
+  const job = pendingJobs(ctx, "local", "server")[0];
+  ctx.db.update(schema.llmJobs).set({ user: `${job.user}\n## Flagged as wrong by the author (do not use)\n- 줄바꿈 위치` }).where(eq(schema.llmJobs.id, job.id)).run();
+  await processServerJob(ctx);
+  expect(ctx.db.select().from(schema.drafts).get()!.body).toBe("개발자를 위해 b는 소스 코드를 고칩니다. https://b.dev");
+});
+
 it("does not swap one unreleased feature for another when restoring", async () => {
   withProfile();
   ctx.db.update(schema.repoProfiles).set({ edits: { oneLinerKo: approvedLine, unreleased: ["줄바꿈 위치", "자동 배포"] } }).run();
