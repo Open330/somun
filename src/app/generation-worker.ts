@@ -91,7 +91,8 @@ async function critiqueIntroduction(ctx: AppContext, job: Job, body: string, run
  * 형식 위반이 늘거나 새로 생긴 수정본은 버린다. 원문 발췌를 그대로 옮기는 초안은 고치지 않는다.
  */
 async function editIntroduction(ctx: AppContext, ownerId: string, job: Job, current: LlmResult, run: Run, rounds = INTRODUCTION_CRITIQUE_ROUNDS): Promise<LlmResult> {
-  if (ctx.env.introductionEditor === false || draftPurposeOf(null, job.user) !== "introduction" || !["x", "threads"].includes(job.channel ?? "") || job.sourceExcerpt) return current;
+  // 승인 문장을 요구한 X·Threads 소개는 그 문장(+링크)이 글 전부다. 비평·편집은 승인 문장을 바꿀 수만 있어 건너뛴다(채널 해요체 지시와도 부딪힌다).
+  if (ctx.env.introductionEditor === false || draftPurposeOf(null, job.user) !== "introduction" || !["x", "threads"].includes(job.channel ?? "") || job.sourceExcerpt || job.approvedLine) return current;
   const settings = getSettings(ctx, ownerId);
   let before = draftIssues(ctx, ownerId, job, current.json);
   if (before === null) return current;
@@ -217,7 +218,8 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
         // 보정·편집도 같은 모델(~/.agents/AI_API.md: 문장 생성처럼 품질이 값어치를 하는 단계만 3.7-flash). 개인 키·다른 제공사는 사용자가 고른 모델 그대로.
         const run: Run = (user, schemaJson, system) => { calls++; return extra(user, schemaJson, system); };
         const candidates = ctx.env.introCandidates ?? 1;
-        if (candidates > 1 && ctx.env.introductionEditor !== false && introFactsEligible(ctx, ownerId, job)) {
+        // 승인 문장을 요구한 작업은 후보 비교(비평 점수)로 다른 문장을 고르지 않는다.
+        if (candidates > 1 && ctx.env.introductionEditor !== false && !job.approvedLine && introFactsEligible(ctx, ownerId, job)) {
           res = await bestIntroduction(ctx, ownerId, job, res, run, () => calls, candidates);
         } else {
           res = await repairDraft(ctx, ownerId, job, res, run);

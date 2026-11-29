@@ -5,7 +5,7 @@ import { representative } from "../core/releases.js";
 import { sourceCopyBodies } from "../core/source-copy.js";
 import { readSourceExcerptResult, adaptedSourceIssues, adaptedSourcePrompt } from "./source-excerpt.js";
 import { prepareIntroduction } from "../core/introduction-edit.js";
-import { channelSpec, knownChannel, enabledTargets, type Channel } from "../core/channels.js";
+import { channelSpec, knownChannel, enabledTargets, submittedTitle, type Channel } from "../core/channels.js";
 import { draftLintFacts, lintDraft, unsupportedNumbers } from "../core/lint.js";
 import { DIGEST_REVISION, digestGroundingFromPrompt, digestPrompt, draftPrompt, groundingText, judgePrompt, withoutFalseFirstClaims, type PromptSpec } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
@@ -251,14 +251,15 @@ export function buildPrompt(ctx: AppContext, ownerId: string, kind: JobKind, can
   // 서버 경로의 첫 소개는 사실 추출 → 조립 파이프라인이 맡는다(app/intro-pipeline). 홈페이지 문구 각색 경로는 로컬 워커에만 남긴다.
   if (introduction && channel === "x" && lang === "ko" && (settings.llm.provider === "local-agent" || ctx.env.introPipeline === false) && !opts.instruction?.trim() && !disputed.length && !settings.voice.useExamples && !settings.voice.guide.trim() && ["plain", "announce"].includes(settings.voice.preset) && source) {
     const facts = draftLintFacts(c, profile, "introduction");
-    if (!facts.publicName) return prompt;
+    // 승인 문장을 요구하는 요청은 원문 발췌로 다시 쓰게 하지 않는다(발췌 프롬프트에는 승인 지시가 없다).
+    if (!facts.publicName || prompt.approvedLine) return prompt;
     const spec = channelSpec(channel, settings.customChannels);
     const url = c.evidence.homepage ?? "";
     // These are reading sources for a rewrite, not already finished X posts.
     // Keep complete task paragraphs even when their original wording exceeds
     // the post budget; the generated body still has the normal channel limit.
     const bodies = sourceCopyBodies(source, facts.publicName, url, lang, Math.max(1200, spec.maxChars ?? 280), true).filter(body =>
-      lintDraft(channel, undefined, body, settings.bannedPhrases, { ...facts, language: lang }, settings.ui?.locale, spec).every(issue => issue.ok || issue.rule === "source_conditions_need_review" || issue.rule === "length" || HUMAN_VOICE_RULES.has(issue.rule)));
+      lintDraft(channel, undefined, body, settings.bannedPhrases, { ...facts, language: lang }, settings.ui?.locale, spec).every(issue => issue.ok || issue.rule === "source_conditions_need_review" || issue.rule === "length" || issue.rule === "foreign_script" || HUMAN_VOICE_RULES.has(issue.rule)));
     if (bodies.length) return adaptedSourcePrompt(prompt, bodies, url, facts.publicName, { planTask: settings.llm.provider !== "local-agent" });
   }
   return prompt;
@@ -349,22 +350,27 @@ export function enqueueJob(ctx: AppContext, ownerId: string, kind: JobKind, cand
     let quotaError: SharedQuotaError | undefined;
     try { assertSharedQueueCapacity(ctx, ownerId); }
     catch (err) { if (!recordQuotaFailure || !(err instanceof SharedQuotaError)) throw err; quotaError = err; }
-    const id = Number(ctx.db.insert(schema.llmJobs).values({ ownerId, kind, candidateId, channel: channel ?? null, lang: lang ?? null, system: prompt.system, user: prompt.user, schemaJson: JSON.stringify(prompt.schema), meta: prompt.editorInstruction !== undefined || prompt.digestSourceHash || prompt.digestRevision || prompt.draftPurpose || prompt.sourceExcerpt || prompt.sourceScope || background ? { ...(prompt.sourceScope ? { sourceScope: prompt.sourceScope } : {}), ...(prompt.editorInstruction !== undefined ? { editorInstruction: prompt.editorInstruction } : {}), ...(prompt.digestSourceHash ? { digestSourceHash: prompt.digestSourceHash } : {}), ...(prompt.digestRevision ? { digestRevision: prompt.digestRevision } : {}), ...(prompt.draftPurpose ? { draftPurpose: prompt.draftPurpose } : {}), ...(prompt.sourceExcerpt ? { sourceExcerpt: prompt.sourceExcerpt } : {}), ...(background ? { background: true } : {}) } : null, executor: getSettings(ctx, ownerId).llm.provider === "local-agent" ? "local" : "server", continuation: continuation ?? null, status: quotaError ? "failed" : "pending", error: quotaError?.message, finishedAt: quotaError ? Date.now() : null, createdAt: Date.now() }).run().lastInsertRowid);
+    const id = Number(ctx.db.insert(schema.llmJobs).values({ ownerId, kind, candidateId, channel: channel ?? null, lang: lang ?? null, system: prompt.system, user: prompt.user, schemaJson: JSON.stringify(prompt.schema), meta: prompt.editorInstruction !== undefined || prompt.approvedLine !== undefined || prompt.digestSourceHash || prompt.digestRevision || prompt.draftPurpose || prompt.sourceExcerpt || prompt.sourceScope || background ? { ...(prompt.sourceScope ? { sourceScope: prompt.sourceScope } : {}), ...(prompt.editorInstruction !== undefined ? { editorInstruction: prompt.editorInstruction } : {}), ...(prompt.approvedLine !== undefined ? { approvedLine: prompt.approvedLine } : {}), ...(prompt.digestSourceHash ? { digestSourceHash: prompt.digestSourceHash } : {}), ...(prompt.digestRevision ? { digestRevision: prompt.digestRevision } : {}), ...(prompt.draftPurpose ? { draftPurpose: prompt.draftPurpose } : {}), ...(prompt.sourceExcerpt ? { sourceExcerpt: prompt.sourceExcerpt } : {}), ...(background ? { background: true } : {}) } : null, executor: getSettings(ctx, ownerId).llm.provider === "local-agent" ? "local" : "server", continuation: continuation ?? null, status: quotaError ? "failed" : "pending", error: quotaError?.message, finishedAt: quotaError ? Date.now() : null, createdAt: Date.now() }).run().lastInsertRowid);
     emit(ctx, ownerId, { resource: "jobs", id });
     return id;
   }).immediate();
 }
 
 /** 초안 하나의 린트. 저장할 때와 생성 직후 보정할 때 같은 기준을 쓴다. */
-export function lintDraftFor(ctx: AppContext, ownerId: string, candidateId: number, channel: Channel, title: string | undefined, body: string, purpose?: DraftPurpose | null, writing: { language?: string; editorInstruction?: string; readmeOnly?: boolean } = {}) {
+export function lintDraftFor(ctx: AppContext, ownerId: string, candidateId: number, channel: Channel, title: string | undefined, body: string, purpose?: DraftPurpose | null, writing: { language?: string; editorInstruction?: string; readmeOnly?: boolean; /** 작업을 만들 때 요구한 승인 문장. 그 사이 프로필이 바뀌어도 모델에게 요구한 문장으로 검사한다. */ approvedLine?: string } = {}) {
   const c = getCandidateRow(ctx, ownerId, candidateId);
   const settings = getSettings(ctx, ownerId);
   const readmeOnly = writing.readmeOnly ?? readmeOnlyIntroduction(purpose, channel, writing.editorInstruction, c.evidence as Evidence);
-  return lintDraft(channel, title, body, settings.bannedPhrases, { ...draftLintFacts({ title: c.title, type: c.type, evidence: c.evidence as Evidence }, getProfile(ctx, ownerId, c.repo)?.profile, purpose), ...writing, readmeOnly }, settings.ui?.locale, channelSpec(channel, settings.customChannels));
+  const { approvedLine, ...rest } = writing;
+  const facts = draftLintFacts({ title: c.title, type: c.type, evidence: c.evidence as Evidence }, getProfile(ctx, ownerId, c.repo)?.profile, purpose);
+  // 작업의 기록이 있으면(""는 '요구하지 않음') 그것으로 검사한다. 기록이 없는 옛 작업만 지금 프로필을 본다.
+  // 고정된 승인 문장은 근거이기도 하다(그 문장의 수치·주장은 작성자가 승인한 것).
+  const frozen = approvedLine !== undefined ? { oneLiners: { ...facts.oneLiners, [rest.language?.toLowerCase().startsWith("ko") ? "ko" : "en"]: approvedLine || undefined }, approvedRequired: Boolean(approvedLine), ...(approvedLine && facts.sourceText !== undefined ? { sourceText: `${facts.sourceText}\n\n${approvedLine}` } : {}) } : {};
+  return lintDraft(channel, title, body, settings.bannedPhrases, { ...facts, ...frozen, ...rest, readmeOnly }, settings.ui?.locale, channelSpec(channel, settings.customChannels));
 }
 
 /** 결과 반영. 다음 단계(판단 → 채널별 초안)는 같은 트랜잭션에서 큐에 넣는다. */
-export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScope?: "readme"; kind: GenerationKind; candidateId: number; channel?: Channel; lang?: string; result: unknown; model: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; editorInstruction?: string; promptText?: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string }, continuation?: GenerationPlan): Applied {
+export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScope?: "readme"; kind: GenerationKind; candidateId: number; channel?: Channel; lang?: string; result: unknown; model: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; editorInstruction?: string; approvedLine?: string; promptText?: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string }, continuation?: GenerationPlan): Applied {
   const c = getCandidateRow(ctx, ownerId, args.candidateId);
   const settings = getSettings(ctx, ownerId);
   const now = Date.now();
@@ -432,13 +438,13 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   if (!knownChannel(channel, settings.customChannels)) throw new Error("Unknown channel for this account");
   const r = args.result as { title?: string; body?: string };
   const spec = channelSpec(channel, settings.customChannels);
-  const title = spec.hasTitle ? String(r.title ?? "").trim() || undefined : undefined;
+  const title = spec.hasTitle ? submittedTitle(channel, String(r.title ?? "")) || undefined : undefined;
   const excerpt = args.sourceExcerpt ? readSourceExcerptResult(args.result, args.sourceExcerpt, args.schemaJson) : undefined;
   const origin = args.sourceExcerpt?.adapted ? { ...args.sourceExcerpt, sourceBody: excerpt!.sourceBody } : args.sourceExcerpt;
-  const body = excerpt && !origin?.adapted ? excerpt.body : prepareIntroduction(excerpt?.body ?? String(r.body ?? "").trim(), { channel, language: lang, purpose: origin?.adapted ? "introduction" : args.draftPurpose, tone: spec.identity?.tone, editorInstruction: args.editorInstruction, bannedPhrases: settings.bannedPhrases });
+  const body = excerpt && !origin?.adapted ? excerpt.body : prepareIntroduction(excerpt?.body ?? String(r.body ?? "").trim(), { channel, language: lang, purpose: origin?.adapted ? "introduction" : args.draftPurpose, tone: spec.identity?.tone, editorInstruction: args.editorInstruction, bannedPhrases: settings.bannedPhrases, approved: args.editorInstruction?.trim() ? undefined : args.approvedLine });
   if (!body) throw new Error("empty draft body");
   const adaptedIssues = origin?.adapted ? adaptedSourceIssues(body, origin.sourceBody) : [];
-  const lint = [...lintDraftFor(ctx, ownerId, c.id, channel, title, body, args.draftPurpose, { language: lang, editorInstruction: args.editorInstruction, readmeOnly: args.sourceScope === "readme" }), ...adaptedIssues];
+  const lint = [...lintDraftFor(ctx, ownerId, c.id, channel, title, body, args.draftPurpose, { language: lang, editorInstruction: args.editorInstruction, readmeOnly: args.sourceScope === "readme", approvedLine: args.approvedLine }), ...adaptedIssues];
   // Known mechanical failures must not create a new version. Human-review
   // warnings about factual scope remain visible and do not veto generation.
   const required = new Set(["length", "has_link", "preferred_link", "introduction_name_missing"]);

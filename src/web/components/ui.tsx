@@ -265,6 +265,8 @@ export function LintBadges({ lint }: { lint: { rule: string; ok: boolean; detail
     unsupported_quantity: t("근거 없는 수량"),
     ko_translationese: t("번역투"),
     approved_oneliner_changed: t("승인 문장 바뀜"),
+    title_format: t("제목 형식"),
+    foreign_script: t("다른 언어 글자"),
     ko_subject_mismatch: t("주어·행동 불일치"),
     feature_list: t("기능 목록"),
     self_promotion: t("홍보 말투"),

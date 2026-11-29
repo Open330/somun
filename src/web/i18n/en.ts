@@ -1029,6 +1029,8 @@ export const en: Record<string, string> = {
   "근거 없는 수량": "Unsupported quantity",
   번역투: "Translationese",
   "승인 문장 바뀜": "Approved line changed",
+  "제목 형식": "Title format",
+  "다른 언어 글자": "Foreign script",
   "승인한 한 줄 소개(한국어)": "Approved one-liner (Korean)",
   "승인한 한 줄 소개(영어)": "Approved one-liner (English)",
   "첫 소개 초안이 이 문장을 첫 문장으로 그대로 씁니다. 비워 두면 원문에서 새로 씁니다.":

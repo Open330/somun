@@ -1,6 +1,7 @@
 import { introFactsHash } from "./intro-facts.js";
-import { postLength } from "./post-length.js";
-import { normalizeForMatch } from "./text-match.js";
+import { approvedFits, postLength } from "./post-length.js";
+import { approvedPrefixEnd, normalizeForMatch } from "./text-match.js";
+import { introductionLink } from "./links.js";
 import { channelSpec, draftChannelSpec, type Channel, type ChannelSpec } from "./channels.js";
 import { say as sayIn, type Locale } from "../shared/locale.js";
 import { humanVoiceChecks, narration } from "./human-voice.js";
@@ -77,7 +78,7 @@ function unsupportedEndorsements(text: string, source: string): string[] {
 /** 근거 없이 덧붙이기 쉬운 한계 표현. 원자료에 같은 말이 있으면 근거가 있는 것이다. */
 const INVENTED_LIMITS = /API가 바뀔|API may (?:still )?change|아직 (?:0\.x|베타|실험)|still (?:0\.x|beta|experimental)|not yet tested|(?:is|are) (?:still )?experimental|in (?:early )?beta|may break|(?:API|it) is unstable|실험 단계/gi;
 
-export type LintFacts = { purpose?: "introduction" | "update" | null; language?: string; editorInstruction?: string; repo?: string; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
+export type LintFacts = { purpose?: "introduction" | "update" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; /** 작업·초안 기록이 이 승인 문장을 요구했다. 글자 수 판단을 다시 하지 않는다(그 사이 홈페이지가 바뀌어도). */ approvedRequired?: boolean; /** 편집 지시로 생성한 초안(lint의 editor_instruction 표시). 초안에는 지시 문장이 저장되지 않아, 지시가 있었는지만 보는 검사에 쓴다. */ editorOverride?: boolean; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
 
 /** 원문의 조건 유무만 알린다. 문안이 조건을 보존했는지 자동 인증하지 않는다. */
 export function sourceConditionReview(prNumbers: number[], locale: Locale = "ko"): LintResult | undefined {
@@ -110,7 +111,7 @@ export function draftLintFacts(candidate: CandidateLike, profile?: ProfileLike, 
   // Legacy profiles may combine the public name with owner/repo. Do not require that whole string in prose.
   const publicName = naming && repo.includes("/") && normalizeForMatch(naming).includes(normalizeForMatch(repo))
     ? undefined : naming || repo.split("/").at(-1);
-  return { purpose, repo: candidate.evidence.repo, publicName, limitations: [...(candidate.evidence.limitations ?? []), ...(profile?.limitations ?? [])], sourceText: groundingText(candidate, profile), avoid: profile?.avoid ?? [], unreleased: profile?.unreleased ?? [], prerequisites: purpose === "introduction" && candidate.evidence.introFacts?.hash === introFactsHash(publicName ?? repo.split("/").at(-1)!, candidate.evidence) ? candidate.evidence.introFacts.facts.prerequisites.map((p) => p.term) : undefined, preferLink, why: profile?.why || undefined, sourceConditionPrs: sourceConditionPrNumbers(candidate.evidence), oneLiners: purpose === "introduction" && (profile?.oneLinerKo || profile?.oneLinerEn) ? { ko: profile?.oneLinerKo || undefined, en: profile?.oneLinerEn || undefined } : undefined };
+  return { purpose, repo: candidate.evidence.repo, repoUrl: candidate.evidence.repoUrl, publicName, limitations: [...(candidate.evidence.limitations ?? []), ...(profile?.limitations ?? [])], sourceText: groundingText(candidate, profile), avoid: profile?.avoid ?? [], unreleased: profile?.unreleased ?? [], prerequisites: purpose === "introduction" && candidate.evidence.introFacts?.hash === introFactsHash(publicName ?? repo.split("/").at(-1)!, candidate.evidence) ? candidate.evidence.introFacts.facts.prerequisites.map((p) => p.term) : undefined, preferLink, why: profile?.why || undefined, sourceConditionPrs: sourceConditionPrNumbers(candidate.evidence), oneLiners: purpose === "introduction" && (profile?.oneLinerKo || profile?.oneLinerEn) ? { ko: profile?.oneLinerKo || undefined, en: profile?.oneLinerEn || undefined } : undefined };
 }
 
 /**
@@ -160,11 +161,41 @@ export function requestsQuestion(instruction = ""): boolean {
 /** 승인 문장으로 시작하는 본문에서 승인 문장 뒤의 나머지(링크 등)를 돌려준다. 비교는 normalizeForMatch 기준이다. */
 function afterApproved(body: string, approved: string): string {
   // 승인 일치 판정과 같은 기준으로 자른다. 정규화로 사라지는 앞부분(공백, 폭 없는 문자)도 함께 건너뛴다.
-  const target = normalizeForMatch(approved);
-  for (let end = 1; end <= body.length; end++) {
-    if (normalizeForMatch(body.slice(0, end)).trimStart() === target) return body.slice(end);
-  }
-  return body;
+  const end = approvedPrefixEnd(body, approved);
+  return end === undefined ? body : body.slice(end);
+}
+
+/** 본문에 홈페이지 링크가 있는가(소개 글). 실험 루브릭도 같은 판정을 쓴다. */
+export function preferredLinkCheck(body: string, preferLink: string, locale: Locale = "ko"): LintResult {
+  const link = preferLink.replace(/\/+$/, "");
+  const canonical = (value: string): string | undefined => {
+    try {
+      const url = new URL(value);
+      url.pathname = url.pathname.replace(/\/+$/, "") || "/";
+      url.hash = "";
+      return url.href;
+    } catch { return undefined; }
+  };
+  const expected = canonical(preferLink);
+  const matches = expected !== undefined && (body.match(/https?:\/\/[^\s<>"`]+/gi) ?? []).some(token => {
+    // Compare the complete URL; an autolinker may stop at a known TLD inside another hostname.
+    if (canonical(token) === expected) return true;
+    let candidate = token.replace(/[.,;:!?，。；：！？]+$/u, "");
+    const opens: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
+    const balance: Record<string, number> = { "(": 0, "[": 0, "{": 0 };
+    for (const ch of candidate) {
+      if (Object.hasOwn(balance, ch)) balance[ch]++;
+      else if (opens[ch]) balance[opens[ch]]--;
+    }
+    let end = candidate.length;
+    while (end > 0 && opens[candidate[end - 1]] && balance[opens[candidate[end - 1]]] < 0) {
+      balance[opens[candidate[end - 1]]]++;
+      end--;
+    }
+    candidate = candidate.slice(0, end);
+    return canonical(candidate) === expected;
+  });
+  return { rule: "preferred_link", ok: matches, detail: sayIn(locale, `소개 글은 홈페이지로 연결해 주세요: ${link}`, `Link an introduction to the homepage: ${link}`) };
 }
 
 export function lintDraft(channel: Channel, title: string | undefined, body: string, banned: string[] = DEFAULT_BANNED_PHRASES, facts: LintFacts = {}, locale: Locale = "ko", channelPreset?: ChannelSpec): LintResult[] {
@@ -175,6 +206,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   const results: LintResult[] = [];
   // 사람이 승인한 한 줄은 문체·전제 규칙으로 다시 고치게 하지 않는다. 승인 문장을 지킨 본문은 그 뒤에 덧붙인 부분만 본다(r20: Mac→macOS, 대시 삭제).
   let voiceBody = body;
+  // 승인 문장을 써야 하는 글이면 문체는 승인 문장이 정한다. 고쳐 쓴 본문에 채널 해요체를 요구하면 보정이 승인 문장에서 더 멀어진다(Threads, 2026-11-29).
+  let approvedApplies = false;
   // 관찰 가능한 편집 패턴만 검사한다. 연결 동사나 문장의 의미적 유사도를 판정하지 않는다.
   if (facts.purpose === "introduction" && (channel === "x" || channel === "threads") && !facts.editorInstruction?.trim()) {
     const publicName = facts.publicName?.trim();
@@ -190,11 +223,12 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const approved = (facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim();
     // 본문에 들어갈 링크만 센다. Threads처럼 링크가 첫 답글로 가면 본문에 링크가 없고, 홈페이지가 없으면 저장소 링크가 들어간다.
     const bodyLink = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : facts.preferLink ?? (facts.repo ? `https://github.com/${facts.repo}` : "");
-    if (approved && (spec.maxChars === null || postLength(channel, `${approved} ${bodyLink}`.trim()) <= spec.maxChars)) {
+    if (approved && !facts.editorOverride && (facts.approvedRequired || approvedFits(channel, spec, approved, bodyLink))) {
       // 앞에 덧붙인 말("…개발자를 위해")도 승인 문장을 바꾼 것이다. 본문은 승인 문장으로 시작해야 한다.
       // 뒤에 덧붙인 조건("…only on paid plans")도 승인 문장의 뜻을 바꾼다. 승인 문장 뒤에는 링크만 온다.
       const start = normalizeForMatch(body).trimStart();
       const kept = start.startsWith(normalizeForMatch(approved)) && !start.slice(normalizeForMatch(approved).length).replace(/https?:\/\/\S+/g, "").trim();
+      approvedApplies = true;
       if (kept) voiceBody = afterApproved(body, approved);
       results.push({ rule: "approved_oneliner_changed", ok: kept, detail: kept ? undefined : say(`승인한 한 줄 소개를 앞뒤에 아무것도 덧붙이지 말고 그대로 쓰고 링크만 붙여 주세요: “${approved}”`, `Use the approved one-liner exactly as written, followed only by the link: “${approved}”`), args: kept ? undefined : { phrases: approved } });
     }
@@ -204,10 +238,42 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const repeated = normalizedSentences.length !== new Set(normalizedSentences).size;
     results.push({ rule: "introduction_repeated_sentence", ok: !repeated, detail: repeated ? say("소개에 같은 문장이 반복됩니다. 중복 문장을 삭제하고 원문의 조건은 유지하세요.", "The introduction repeats an identical sentence. Remove the duplicate while preserving source conditions.") : undefined });
   }
+  // Show GN 첫 소개는 승인 문장을 첫 문단으로 그대로 쓰고, 그 뒤에 써 보는 경로 같은 문단을 잇는다(58번 기준). 뒤 문단은 검사 대상으로 남긴다.
+  if (facts.purpose === "introduction" && channel === "show_gn" && !facts.editorInstruction?.trim() && !facts.editorOverride) {
+    const approved = facts.oneLiners?.ko?.trim();
+    // 여러 문단짜리 승인 문장은 첫 문단 하나로 쓸 수 없다(showGnApproved와 같은 조건).
+    if (approved && !/\r?\n[\t ]*\r?\n/.test(approved)) {
+      approvedApplies = true;
+      // 사람이 고른 철자·대소문자·문장부호 그대로 비교한다. 앞 공백과 줄바꿈 형식만 허용한다.
+      const asWritten = (value: string) => value.normalize("NFC").replace(/\r\n?/g, "\n");
+      const opening = asWritten(body).trimStart(), line = asWritten(approved);
+      const rest = opening.startsWith(line) ? opening.slice(line.length) : undefined;
+      // 승인 문장은 그 자체로 첫 문단이다. 같은 문단에 다른 문장을 이으면 승인 문장의 범위가 흐려진다.
+      const kept = rest !== undefined && (!rest.trim() || /^[\t ]*\r?\n[\t ]*\r?\n/.test(rest));
+      if (kept) voiceBody = rest;
+      results.push({ rule: "approved_oneliner_changed", ok: kept, detail: kept ? undefined : say(`본문 첫 문단을 승인한 한 줄 소개 그대로 쓰고 빈 줄로 다음 문단과 나눠 주세요. 앞에 아무것도 붙이지 말고, 고쳐 쓰지 마세요: “${approved}”`, `Use the approved one-liner, word for word, as the whole first paragraph, followed by a blank line: “${approved}”`), args: kept ? undefined : { phrases: approved } });
+    }
+  }
+  // 이 초안을 검사한 승인 문장 기록(없으면 ""). 저장·복사 때 프로필이 바뀌었어도 같은 문장으로 다시 검사한다. 화면에는 실패만 보인다.
+  if (facts.purpose === "introduction" && (channel === "x" || channel === "threads" || channel === "show_gn")) {
+    const used = approvedApplies ? (channel === "show_gn" || facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim() ?? "" : "";
+    results.push({ rule: "approved_line", ok: true, detail: used });
+  }
+  // 편집 지시로 생성했다는 기록. 초안에 지시가 저장되지 않으므로 저장·복사 때 이 표시로 같은 판단(승인 문장·절 제목 면제)을 이어 간다. 화면에는 실패만 보인다.
+  if (facts.editorInstruction?.trim() || facts.editorOverride) results.push({ rule: "editor_instruction", ok: true });
   // 승인 문장의 종결어미도 사람이 고른 것이라 문체 규칙에서 뺀다(Threads 해요체).
-  const register = registerCheck(voiceBody, spec, facts, locale);
+  const register = approvedApplies && voiceBody === body ? undefined : registerCheck(voiceBody, spec, facts, locale);
   if (register) results.push(register);
-  results.push(...humanVoiceChecks(channel, voiceBody, voiceBody === body ? facts : { ...facts, prerequisites: undefined }, locale, { registerChecked: register !== undefined }));
+  // 승인 문장을 되돌려야 하는 글에는 문체 혼용 경고도 내지 않는다. 고칠 것은 승인 문장으로 되돌리는 것 하나다.
+  const voice = humanVoiceChecks(channel, voiceBody, voiceBody === body ? facts : { ...facts, prerequisites: undefined }, locale, { registerChecked: register !== undefined || (approvedApplies && voiceBody === body) });
+  // Show GN은 승인 문장 뒤에 문단이 이어진다. 문체 혼용은 승인 문장의 문체를 기준으로 본문 전체에서 본다.
+  const approvedMixed = (line: string) => humanVoiceChecks(channel, line, { ...facts, prerequisites: undefined }, locale, { registerChecked: false }).some((r) => r.rule === "register_mixed" && !r.ok);
+  if (channel === "show_gn" && approvedApplies && voiceBody !== body && facts.oneLiners?.ko && !approvedMixed(facts.oneLiners.ko)) {
+    const whole = humanVoiceChecks(channel, body, { ...facts, prerequisites: undefined }, locale, { registerChecked: false }).find((r) => r.rule === "register_mixed");
+    const at = voice.findIndex((r) => r.rule === "register_mixed");
+    if (whole) { if (at >= 0) voice[at] = whole; else voice.push(whole); }
+  }
+  results.push(...voice);
   // README·홈페이지만으로 쓴 소개는 PR 원문을 쓰지 않았으므로 PR 조건 확인을 붙이지 않는다(readmeOnlyIntroduction).
   const conditionReview = facts.readmeOnly ? undefined : sourceConditionReview(facts.sourceConditionPrs ?? [], locale);
   if (conditionReview) results.push(conditionReview);
@@ -238,6 +304,18 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const korean = [...new Intl.Segmenter("en", { granularity: "sentence" }).segment(narration(body))]
       .map((s) => s.segment.trim()).filter((s) => (s.match(/[가-힣]/g) ?? []).length >= 4);
     results.push({ rule: "wrong_language", ok: korean.length === 0, detail: korean.length ? say(`선택한 언어(${facts.language})가 아닌 한국어 문장이 있습니다: ${korean.slice(0, 2).join(" / ")}`, `Sentences are in Korean, not the selected language (${facts.language}): ${korean.slice(0, 2).join(" / ")}`) : undefined, args: korean.length ? { language: facts.language!, sentences: korean.slice(0, 2).join(" / ") } : undefined });
+  }
+  // 한국어 글에 섞인 일본어 가나(“에ージェント”, 2026-11-29 flash-lite). 본문에 한글이 없어도(링크만) 제목을 본다. 코드·링크 안은 본문 언어가 아니다.
+  // 초안 언어를 우선한다. 언어를 모를 때만 본문의 한글로 한국어 글로 본다(일본어 글 안의 한글 코드 예시는 해당하지 않는다).
+  const korean = facts.language ? facts.language.toLowerCase().split("-")[0] === "ko" : /[가-힣]/.test(body);
+  if (korean) {
+    const name = facts.publicName?.trim();
+    // 승인 문장을 그대로 지킨 글이면 그 문장은 사람이 고른 것이라 제목과 나머지 본문만 본다.
+    // 인용·코드·링크(narration이 빼는 부분)는 본문 언어가 아니다. 검색어 같은 인용 예시는 그대로 둔다.
+    const scanned = `${narration(title ?? "")}\n${narration(voiceBody === body ? body : voiceBody)}`.replace(/https?:\/\/\S+/gi, "").replace(/(?<![A-Za-z])'[^'\n]*'/g, "");
+    // 토큰마다 한 번만 검사한다(공백 없는 긴 토큰에서 정규식 되돌림이 제곱 시간이 되지 않게).
+    const kana = [...new Set(scanned.split(name || "\u0000").join(" ").split(/\s+/).filter((token) => /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(token)))];
+    results.push({ rule: "foreign_script", ok: kana.length === 0, detail: kana.length ? say(`한국어 글에 일본어 글자가 섞였습니다: ${kana.slice(0, 3).join(", ")}. 한국어로 고쳐 주세요.`, `Japanese characters appear in the Korean post: ${kana.slice(0, 3).join(", ")}. Rewrite them in Korean.`) : undefined, args: kana.length ? { phrases: kana.slice(0, 3).join(", ") } : undefined });
   }
   if (/[가-힣]/.test(body)) {
     const found = TRANSLITERATED.flatMap(([re, en]) => [...text.matchAll(re)].map((m) => `${m[0]} → ${en}`));
@@ -285,40 +363,22 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     results.push({ rule: "no_invented_limit", ok: !invented, detail: invented ? say("제공된 근거에 없는 한계 표현입니다. 원문을 확인해 주세요.", "This limitation is not in the evidence. Check the source.") : undefined });
   }
 
-  if (channel === "x" || channel === "linkedin" || channel === "disquiet" || (channel.startsWith("custom_") && spec.linkPlacement === "body")) {
+  // Show GN 첫 소개는 마지막 줄이 받은 링크 하나다(홈페이지, 없으면 저장소). 업데이트 글은 제출 링크 칸을 쓴다.
+  if (channel === "show_gn" && facts.purpose === "introduction") {
+    // 생성 프롬프트와 같은 값(introductionLink)을 기대한다.
+    const expected = introductionLink({ homepage: facts.preferLink, repoUrl: facts.repoUrl, repo: facts.repo });
+    const last = (body.trim().split(/\r?\n/).at(-1) ?? "").trim();
+    // 경로 끝의 /만 무시한다. 쿼리·조각은 목적지를 바꾸므로 그대로 비교한다.
+    const canonical = (value: string) => { try { const url = new URL(value); url.pathname = url.pathname.replace(/\/+$/, "") || "/"; return url.href; } catch { return undefined; } };
+    const ok = expected ? !/\s/.test(last) && canonical(last) !== undefined && canonical(last) === canonical(expected) : hasUsableLink(last) && !/\s/.test(last);
+    results.push({ rule: "has_link", ok, detail: ok ? undefined : say(`마지막 줄에 링크만 따로 두세요: ${expected || "https://…"}`, `Put the link alone on the last line: ${expected || "https://…"}`) });
+  } else if (channel === "x" || channel === "linkedin" || channel === "disquiet" || (channel.startsWith("custom_") && spec.linkPlacement === "body")) {
     results.push({ rule: "has_link", ok: hasUsableLink(body) });
   }
   if (spec.linkPlacement === "reply" || spec.linkPlacement === "none") results.push({ rule: "no_body_link", ok: !LINK.test(body), detail: say("이 채널의 링크 위치 설정에 따라 본문에서 URL을 빼 주세요.", "Remove URLs from the body to match this channel’s link placement.") });
-  if (facts.preferLink && channel !== "blog" && spec.linkPlacement !== "reply" && spec.linkPlacement !== "none" && channel !== "threads") {
-    const link = facts.preferLink.replace(/\/+$/, "");
-    const canonical = (value: string): string | undefined => {
-      try {
-        const url = new URL(value);
-        url.pathname = url.pathname.replace(/\/+$/, "") || "/";
-        url.hash = "";
-        return url.href;
-      } catch { return undefined; }
-    };
-    const expected = canonical(facts.preferLink);
-    const matches = expected !== undefined && (body.match(/https?:\/\/[^\s<>"`]+/gi) ?? []).some(token => {
-      // Compare the complete URL; an autolinker may stop at a known TLD inside another hostname.
-      if (canonical(token) === expected) return true;
-      let candidate = token.replace(/[.,;:!?，。；：！？]+$/u, "");
-      const opens: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
-      const balance: Record<string, number> = { "(": 0, "[": 0, "{": 0 };
-      for (const ch of candidate) {
-        if (Object.hasOwn(balance, ch)) balance[ch]++;
-        else if (opens[ch]) balance[opens[ch]]--;
-      }
-      let end = candidate.length;
-      while (end > 0 && opens[candidate[end - 1]] && balance[opens[candidate[end - 1]]] < 0) {
-        balance[opens[candidate[end - 1]]]++;
-        end--;
-      }
-      candidate = candidate.slice(0, end);
-      return canonical(candidate) === expected;
-    });
-    results.push({ rule: "preferred_link", ok: matches, detail: say(`소개 글은 홈페이지로 연결해 주세요: ${link}`, `Link an introduction to the homepage: ${link}`) });
+  // 홈페이지 값이 주소 하나가 아니면(스킴 없는 도메인 등) Show GN 소개는 위의 마지막 줄 규칙만 본다. 둘이 다른 값을 요구하지 않게 한다.
+  if (facts.preferLink && channel !== "blog" && spec.linkPlacement !== "reply" && spec.linkPlacement !== "none" && channel !== "threads" && !(channel === "show_gn" && facts.purpose === "introduction" && introductionLink({ homepage: facts.preferLink }) !== facts.preferLink.trim())) {
+    results.push(preferredLinkCheck(body, facts.preferLink, locale));
   }
 
   // 적은 근거를 문단 수에 맞춰 반복하지 않는다. 훅+링크의 두 문단도 유효하다.
@@ -339,7 +399,24 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     results.push({ rule: "outline_structure", ok: outline, detail: outline ? undefined : say("개요로 작성해 주세요: 제목 후보 3줄, 사실을 배치할 절 4~6줄, 마지막에 독자에게 물을 실제 질문 1줄. 문단형 본문을 쓰지 말고 각 항목을 줄바꿈해 주세요.", "Write an outline: three title candidates, four to six section lines assigning supplied facts, and an actual reader question on the last line. Put each item on its own line rather than writing the article.") });
   }
 
-  if (channel === "show_gn") {
+  // 첫 소개는 변경 내용 절이 아니라 소개 문단으로 쓴다(showGnIntroduction). 절 요구는 업데이트 글에만 두고, 소개 글에서는 Markdown 절 제목을 잡는다.
+  if (channel === "show_gn" && facts.purpose === "introduction") {
+    // Markdown 제목과, 업데이트 글의 절 이름만 따로 쓴 줄(굵게·콜론 포함)을 잡는다.
+    const label = /^[\t ]*(?:\*\*)?(?:무엇이 달라졌나|무엇인가|무엇|변경 내용|왜 만들었나|왜|한계|기존 도구와 다른 점|기술 결정|what|why|limitations?)(?:\*\*)?[\t ]*[:：]?[\t ]*(?:\*\*)?[\t ]*$/i;
+    // 편집 지시가 절 구성을 고를 수 있다(생성 프롬프트도 지시를 우선한다).
+    const headings = facts.editorInstruction?.trim() || facts.editorOverride ? [] : body.split(/\r?\n/).filter((line) => /^[\t ]*#{1,6}[\t ]+\S/.test(line) || label.test(line)).map((line) => line.trim());
+    results.push({ rule: "sections", ok: headings.length === 0, detail: headings.length ? say(`소개 글에는 절 제목을 쓰지 않고 문단으로 씁니다: ${headings.slice(0, 2).join(", ")}`, `Write the introduction as paragraphs without section headings: ${headings.slice(0, 2).join(", ")}`) : undefined });
+    // 링크만 있는 본문은 소개가 아니다. 써 보는 경로 문단은 요구하지 않는다(README에 없을 수 있다).
+    const prose = body.replace(/https?:\/\/\S+/gi, "").trim();
+    // 마지막 줄 링크는 앞 문단과 빈 줄로 나눈다. 짧은 소개 한 문단 + 링크도 되고, 문단은 4개까지다(편집 지시가 있으면 구성은 지시를 따른다).
+    const separated = /\S[\t ]*\r?\n[\t ]*\r?\n[\t ]*https?:\/\/\S+\s*$/i.test(body);
+    const blocks = body.trim().split(/\r?\n[\t ]*\r?\n/).filter((p) => p.trim() && !/^https?:\/\/\S+$/i.test(p.trim())).length;
+    const instructed = Boolean(facts.editorInstruction?.trim() || facts.editorOverride);
+    // 편집 지시가 구성을 정하면 문단 수와 빈 줄은 지시를 따른다(마지막 줄 링크는 has_link가 본다).
+    const ok = prose.length > 0 && (instructed || (separated && blocks <= 4));
+    results.push({ rule: "paragraphs", ok, detail: ok ? undefined : say(`제품이 하는 일을 설명하는 문단(최대 4개)을 쓰고, 빈 줄 다음 마지막 줄에 링크를 두세요. 지금 문단 ${blocks}개.`, `Write up to four paragraphs about the product, then a blank line and the link on the last line. Now ${blocks} paragraph(s).`) });
+  }
+  if (channel === "show_gn" && facts.purpose !== "introduction") {
     const need: [string, RegExp][] = [...SHOW_GN_SECTIONS, ...(facts.why ? [["왜", /^[\t ]*(?:#{1,6}[\t ]+)?(?:\*\*)?(왜|why)/im] as [string, RegExp]] : []), ...(facts.limitations?.length ? [["한계", /^[\t ]*(?:#{1,6}[\t ]+)?(?:\*\*)?(한계|limitations?)/im] as [string, RegExp]] : [])];
     const missing = need.filter(([, re]) => !re.test(body)).map(([name]) => name);
     results.push({ rule: "sections", ok: missing.length === 0, detail: missing.length ? say(`빠진 절: ${missing.join(", ")}`, `Missing sections: ${missing.join(", ")}`) : undefined });
@@ -375,6 +452,16 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   if (spec.maxChars !== null) {
     const len = postLength(channel, body);
     results.push({ rule: "length", ok: len <= spec.maxChars, detail: `${len}/${spec.maxChars}` });
+  }
+  // GeekNews Show 게시판이 제목 앞에 "Show GN:"을 붙인다. 입력 제목은 "<이름> - <설명>"이다(58번 기준).
+  if (channel === "show_gn" && title?.trim()) {
+    const value = title.trim();
+    // 줄바꿈이 든 제목은 한 줄 제목 칸에 그대로 들어가지 않는다.
+    const prefixed = /^show\s*gn\s*[:：]/i.test(value) || /[\r\n]/.test(value);
+    const name = facts.publicName?.trim();
+    // 이름을 모르면(예전 owner/repo 프로필, RSS의 blog:<host> 같은 내부 id) "<이름> - <설명>" 모양만 본다.
+    const shaped = name && !/^[a-z]+:/i.test(name) ? normalizeForMatch(value).startsWith(`${normalizeForMatch(name)} - `) : /^\S[^]*? - \S/.test(normalizeForMatch(value));
+    results.push({ rule: "title_format", ok: !prefixed && shaped, detail: !prefixed && shaped ? undefined : say(`제목은 “${name ?? "<이름>"} - <하는 일>” 형식으로, 앞에 Show GN:을 붙이지 말고 써 주세요(게시판이 붙입니다).`, `Write the title as “${name ?? "<name>"} - <what it does>” without a “Show GN:” prefix; the board adds it.`) });
   }
   if (spec.hasTitle && spec.titleMaxChars) {
     const len = [...(title ?? "")].length;

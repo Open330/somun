@@ -40,3 +40,24 @@ export function trackLinks(text: string, opts: { channel: Channel; homepage?: st
     return url.toString() + tail;
   });
 }
+
+/**
+ * 첫 소개 글의 마지막 줄 링크. 생성 프롬프트와 lint가 같은 값을 쓴다.
+ * 홈페이지가 주소 하나면 그대로, 스킴 없는 도메인(GitHub 홈페이지 칸의 "tool.example")이면 https://를 붙이고, 아니면 수집한 원래 주소(저장소, RSS 글).
+ */
+export function introductionLink(source: { homepage?: string; repoUrl?: string; repo?: string }): string {
+  const given = source.homepage?.trim();
+  const homepage = given && /^https?:\/\//i.test(given) ? given : given && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#]\S*)?$/i.test(given) ? `https://${given}` : undefined;
+  // 주소로 풀리지 않는 값(https://example.org:nope 등)은 쓰지 않는다. lint의 preferred_link도 new URL로 본다.
+  if (homepage && !/\s/.test(homepage)) {
+    // 스킴을 적은 주소는 URL로 풀리면 쓴다(IPv6 등). 점 있는 도메인 규칙은 스킴 없는 값을 고를 때만 위에서 적용했다.
+    try { if (new URL(homepage).hostname) return homepage; } catch { /* 원래 주소로 */ }
+  }
+  // 원래 주소도 절대 http(s) 주소일 때만 요구한다(RSS 항목의 상대 주소 등은 요구하지 않는다).
+  const original = source.repoUrl?.trim();
+  if (original && /^https?:\/\/\S+$/i.test(original)) {
+    try { if (new URL(original).hostname) return original; } catch { /* 요구하지 않음 */ }
+  }
+  if (original) return "";
+  return source.repo?.includes("/") && !source.repo.includes(":") ? `https://github.com/${source.repo}` : "";
+}

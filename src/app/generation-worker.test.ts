@@ -758,3 +758,61 @@ it("critiques an introduction against the sources, fixes the quoted problems, an
   await processServerJob(ctx);
   expect(ctx.db.select().from(schema.drafts).all().at(-1)!.body).toBe(first.body);
 });
+
+it("lints a queued introduction against the approved line it was asked to keep", async () => {
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", homepage: "https://b.dev", readmeExcerpt: "b fixes CRLF positions.", highlights: [], highlightsAt: 1 } }).run();
+  ctx.db.insert(schema.repoProfiles).values({ ownerId: "local", repo: "a/b", readmeHash: "h", profile: { what: "b", audience: "", why: "", claims: [], stage: "stable", limitations: [], naming: "b", avoid: [] }, edits: { oneLinerKo: "b는 줄바꿈 위치를 바로잡아 줍니다." }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true });
+  // 작업이 기다리는 사이 승인 문장이 바뀌었다.
+  ctx.db.update(schema.repoProfiles).set({ edits: { oneLinerKo: "b는 새 문장입니다." } }).run();
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "", body: "b는 줄바꿈 위치를 바로잡아 줍니다.\nhttps://b.dev" }));
+  await processServerJob(ctx);
+  const saved = ctx.db.select().from(schema.drafts).get()!;
+  expect(saved.lint.filter((l) => !l.ok).map((l) => l.rule)).not.toContain("approved_oneliner_changed");
+});
+
+it("does not require an approved line that was added after the job was queued", async () => {
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", homepage: "https://b.dev", readmeExcerpt: "b fixes CRLF positions.", highlights: [], highlightsAt: 1 } }).run();
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true });
+  ctx.db.insert(schema.repoProfiles).values({ ownerId: "local", repo: "a/b", readmeHash: "h", profile: { what: "b", audience: "", why: "", claims: [], stage: "stable", limitations: [], naming: "b", avoid: [] }, edits: { oneLinerKo: "b는 새로 승인한 문장입니다." }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "", body: "b는 줄바꿈 위치를 바로잡아 줍니다.\nhttps://b.dev" }));
+  await processServerJob(ctx);
+  expect(ctx.db.select().from(schema.drafts).get()!.lint.filter((l) => !l.ok).map((l) => l.rule)).not.toContain("approved_oneliner_changed");
+});
+
+it("skips the final introduction edit when the approved line is the post", async () => {
+  ctx.env.introductionEditor = undefined;
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", homepage: "https://b.dev", readmeExcerpt: "b fixes CRLF positions.", highlights: [], highlightsAt: 1 } }).run();
+  ctx.db.insert(schema.repoProfiles).values({ ownerId: "local", repo: "a/b", readmeHash: "h", profile: { what: "b", audience: "", why: "", claims: [], stage: "stable", limitations: [], naming: "b", avoid: [] }, edits: { oneLinerKo: "b는 줄바꿈 위치를 바로잡아 줍니다." }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "", body: "b는 줄바꿈 위치를 바로잡아 줍니다." }));
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "threads", lang: "ko" }], introduction: true });
+  await processServerJob(ctx);
+  // 비평·편집 단계를 부르지 않는다(사실 추출과 생성만).
+  const { INTRODUCTION_CRITIC_SYSTEM, INTRODUCTION_EDITOR_SYSTEM } = await import("../core/introduction-editor.js");
+  const systems = vi.mocked(runLlm).mock.calls.map((c) => c[1].system);
+  expect(systems).not.toContain(INTRODUCTION_CRITIC_SYSTEM);
+  expect(systems).not.toContain(INTRODUCTION_EDITOR_SYSTEM);
+  expect(ctx.db.select().from(schema.drafts).get()!.body).toBe("b는 줄바꿈 위치를 바로잡아 줍니다.");
+});
+
+it("keeps approved introductions out of candidate comparison", async () => {
+  ctx.env.introductionEditor = undefined;
+  ctx.env.introCandidates = 3;
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", homepage: "https://b.dev", readmeForChecks: "# b\nb fixes CRLF positions.", readmeTruncated: false, highlights: [], highlightsAt: 1 } }).run();
+  ctx.db.insert(schema.repoProfiles).values({ ownerId: "local", repo: "a/b", readmeHash: "h", profile: { what: "b", audience: "", why: "", claims: [], stage: "stable", limitations: [], naming: "b", avoid: [] }, edits: { oneLinerKo: "b는 줄바꿈 위치를 바로잡아 줍니다." }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "", body: "b는 줄바꿈 위치를 바로잡아 줍니다." }));
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "threads", lang: "ko" }], introduction: true });
+  await processServerJob(ctx);
+  const { INTRODUCTION_CRITIC_SYSTEM } = await import("../core/introduction-editor.js");
+  expect(vi.mocked(runLlm).mock.calls.map((c) => c[1].system)).not.toContain(INTRODUCTION_CRITIC_SYSTEM);
+});
+
+it("uses the queued approved line as evidence for the number check", async () => {
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", homepage: "https://b.dev", readmeExcerpt: "b fixes CRLF positions.", highlights: [], highlightsAt: 1 } }).run();
+  ctx.db.insert(schema.repoProfiles).values({ ownerId: "local", repo: "a/b", readmeHash: "h", profile: { what: "b", audience: "", why: "", claims: [], stage: "stable", limitations: [], naming: "b", avoid: [] }, edits: { oneLinerKo: "b는 줄바꿈 37곳을 바로잡아 줍니다." }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true });
+  ctx.db.update(schema.repoProfiles).set({ edits: { oneLinerKo: "b는 새 문장입니다." } }).run();
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "", body: "b는 줄바꿈 37곳을 바로잡아 줍니다.\nhttps://b.dev" }));
+  await processServerJob(ctx);
+  expect(ctx.db.select().from(schema.drafts).get()!.lint.filter((l) => !l.ok).map((l) => l.rule)).not.toContain("numbers_need_review");
+});

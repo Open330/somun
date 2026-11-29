@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { editRatio } from "../core/metrics.js";
-import { channelSpec, type Channel } from "../core/channels.js";
+import { channelSpec, type Channel, submittedTitle } from "../core/channels.js";
 import { draftLintFacts, lintDraft } from "../core/lint.js";
 import { schema } from "../infra/db/index.js";
 import type { Draft, Evidence, Example, FeedbackReason } from "../shared/types.js";
@@ -36,7 +36,7 @@ export function recordDraftReview(ctx: AppContext, ownerId: string, draftId: num
 /** 채널·언어별로 프롬프트 후보가 되는 내 예시 수. 오래된 것부터 물러난다. */
 export const OWN_EXAMPLE_CAP = 8;
 /** 경고된 근거·표현 오류가 문체 예시로 굳지 않게 한다. 복사 사실과 수정량은 별도로 기록한다. */
-const EXAMPLE_GATE = new Set(["banned_phrases", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "source_conditions_need_review", "author_role_need_review", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_invented_limit", "repo_name", "mixed_korean_terms", "wrong_language", "register_mismatch"]);
+const EXAMPLE_GATE = new Set(["banned_phrases", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "source_conditions_need_review", "author_role_need_review", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_invented_limit", "repo_name", "mixed_korean_terms", "wrong_language", "register_mismatch", "foreign_script"]);
 
 /** 사용자 예시가 채널당 5개 쌓이면 시드는 비활성화. 내 예시는 최근 OWN_EXAMPLE_CAP개만 활성. */
 function retireSeeds(ctx: AppContext, ownerId: string, channel: string, lang: string) {
@@ -50,8 +50,10 @@ function retireSeeds(ctx: AppContext, ownerId: string, channel: string, lang: st
 /** 복사한 초안 하나 = 내 예시 하나. 다시 복사하면 같은 예시를 최신 본문으로 바꾼다. */
 function upsertOwnExample(ctx: AppContext, ownerId: string, d: { id: number; channel: string; lang: string; candidateId: number; version: number }, input: { title?: string; body: string }, source: "approved" | "edited", now: number) {
   const existing = ctx.db.select({ id: schema.examples.id }).from(schema.examples).where(and(eq(schema.examples.ownerId, ownerId), eq(schema.examples.draftId, d.id))).get();
-  if (existing) ctx.db.update(schema.examples).set({ title: input.title ?? null, body: input.body, source, active: true, createdAt: now }).where(eq(schema.examples.id, existing.id)).run();
-  else ctx.db.insert(schema.examples).values({ ownerId, channel: d.channel, lang: d.lang, title: input.title ?? null, body: input.body, source, note: `candidate ${d.candidateId} v${d.version}`, draftId: d.id, active: true, createdAt: now }).run();
+  // 예시에는 실제로 제출하는 제목을 남긴다(Show GN 게시판 접두어 제외).
+  const title = input.title === undefined ? null : submittedTitle(d.channel as Channel, input.title) || null;
+  if (existing) ctx.db.update(schema.examples).set({ title, body: input.body, source, active: true, createdAt: now }).where(eq(schema.examples.id, existing.id)).run();
+  else ctx.db.insert(schema.examples).values({ ownerId, channel: d.channel, lang: d.lang, title, body: input.body, source, note: `candidate ${d.candidateId} v${d.version}`, draftId: d.id, active: true, createdAt: now }).run();
   retireSeeds(ctx, ownerId, d.channel, d.lang);
 }
 
@@ -67,6 +69,14 @@ export const COPY_CONFIRM_RULES = new Set(["numbers_need_review", "claims_need_r
  * 초안 수정 저장. markCopied는 복사로 기록한다.
  * copyIfClean은 저장한 본문에 COPY_CONFIRM_RULES 경고가 없을 때만 복사로 기록한다(고친 글을 확인 없이 복사하지 않게; 클라이언트는 응답 status로 복사 여부를 정한다).
  */
+/** 초안을 검사한 승인 문장(lint의 approved_line 기록). 기록이 없는 옛 초안은 지금 프로필을 쓴다. */
+function approvedSnapshot(lint: { rule: string; detail?: string }[], lang: string, sourceText?: string): { oneLiners?: { ko?: string; en?: string }; approvedRequired?: boolean; sourceText?: string } {
+  const used = lint.find((r) => r.rule === "approved_line");
+  if (!used) return {};
+  // 승인 문장은 근거이기도 하다(생성 시점 lintDraftFor와 같은 처리).
+  return { oneLiners: lang.toLowerCase().startsWith("ko") ? { ko: used.detail || undefined } : { en: used.detail || undefined }, approvedRequired: Boolean(used.detail), ...(used.detail && sourceText !== undefined ? { sourceText: `${sourceText}\n\n${used.detail}` } : {}) };
+}
+
 export function saveDraftEdit(ctx: AppContext, ownerId: string, id: number, input: { title?: string; body: string; markCopied: boolean; copyIfClean?: boolean; base?: { title?: string; body: string } }): Draft & { copyHeld?: boolean } {
   return ctx.db.$client.transaction(() => saveDraftEditInTransaction(ctx, ownerId, id, input)).immediate();
 }
@@ -78,7 +88,9 @@ function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number
   const changed = d.body !== input.body || (d.title ?? "") !== (input.title ?? "");
   const now = Date.now();
   const cand = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, d.candidateId), eq(schema.candidates.ownerId, ownerId))).get();
-  const lint = lintDraft(d.channel as Channel, input.title, input.body, settings.bannedPhrases, { ...(cand ? draftLintFacts({ title: cand.title, type: cand.type, evidence: cand.evidence as Evidence }, getProfile(ctx, ownerId, cand.repo)?.profile, d.purpose as "introduction" | "update" | null) : {}), language: d.lang, readmeOnly: d.sourceScope === "readme" }, settings.ui?.locale, channelSpec(d.channel as Channel, settings.customChannels));
+  // 복사·제출하는 제목은 게시판 접두어를 뗀 것이다(submittedTitle). 예전 "Show GN: …" 제목도 같은 기준으로 본다.
+  const base = cand ? draftLintFacts({ title: cand.title, type: cand.type, evidence: cand.evidence as Evidence }, getProfile(ctx, ownerId, cand.repo)?.profile, d.purpose as "introduction" | "update" | null) : {};
+  const lint = lintDraft(d.channel as Channel, input.title === undefined ? undefined : submittedTitle(d.channel as Channel, input.title), input.body, settings.bannedPhrases, { ...base, language: d.lang, readmeOnly: d.sourceScope === "readme", editorOverride: d.lint.some((r) => r.rule === "editor_instruction"), ...approvedSnapshot(d.lint, d.lang, base.sourceText) }, settings.ui?.locale, channelSpec(d.channel as Channel, settings.customChannels));
   if (d.sourceExcerpt?.adapted) lint.push(...adaptedSourceIssues(input.body, d.sourceExcerpt.sourceBody));
   const review = currentConditionReview(ctx, ownerId, { ...d, title: input.title ?? null, body: input.body, conditionReview: changed ? null : d.conditionReview });
   const needsConditionReview = review.required && review.confirmedAt === undefined;

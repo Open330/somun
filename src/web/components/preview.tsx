@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo } from "react";
-import type { Channel } from "@core/channels";
+import { submittedTitle, type Channel } from "@core/channels";
 import { t } from "../i18n";
 
 /** 채널 모양대로 보여주는 미리보기. 글자 수와 줄바꿈이 실제 화면과 비슷하게 읽히도록. */
@@ -37,7 +37,7 @@ export function ChannelPreview({ channel, title, body, author }: { channel: Chan
     return (
       <div className="pv pv-gn">
         <div className="pv-gn-title">
-          <b>{title || "Show GN: …"}</b> <span className="tiny muted">(github.com/…)</span>
+          <b>Show GN: {submittedTitle(channel, title ?? "") || "…"}</b> <span className="tiny muted">(github.com/…)</span>
         </div>
         <div className="pv-body">{body}</div>
       </div>
