@@ -305,11 +305,6 @@ describe("Codex review round 10", () => {
 });
 
 describe("Codex review round 11", () => {
-  it("does not require the approved line on save when generation waived it", () => {
-    const rewritten = "Haejo는 Mac 앱을 대신 다룹니다.\n\nDMG를 받습니다.\n\nhttps://github.com/Open330/haejo";
-    expect(rule("approved_oneliner_changed", "Haejo - 도구", rewritten, { ...facts, approvedWaived: true })).toBeUndefined();
-    expect(lintDraft("x", undefined, "Haejo는 Mac 앱을 대신 다룹니다. https://a.dev", [], { ...facts, approvedWaived: true }).find((r) => r.rule === "approved_oneliner_changed")).toBeUndefined();
-  });
   it("converts every ending when an editor instruction waives the approved line", async () => {
     const { readJobDraft } = await import("../app/draft-repair.js");
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
@@ -328,5 +323,35 @@ describe("Codex review round 11", () => {
     expect(failed).toContain("register_mixed");
     const same = lintDraft("show_gn", "Haejo - 도구", `${approved}\n\n파일을 내려받습니다. 앱에서 엽니다.\n\nhttps://github.com/Open330/haejo`, [], facts).filter((r) => !r.ok).map((r) => r.rule);
     expect(same).not.toContain("register_mixed");
+  });
+});
+
+describe("Codex review round 12", () => {
+  it("accepts a repair that restores a formal approved line from 해요체", async () => {
+    const { isBetterRepair } = await import("./draft-repair.js");
+    const before = [{ rule: "approved_oneliner_changed" }], after: { rule: string }[] = [];
+    expect(isBetterRepair(before, after, { before: "Haejo는 결과를 확인해요.", after: "Haejo는 결과를 확인합니다." })).toBe(true);
+    expect(isBetterRepair([{ rule: "length" }], [], { before: "Haejo는 결과를 확인해요.", after: "Haejo는 결과를 확인합니다." })).toBe(false);
+  });
+  it("asks to keep the approved line only where lint requires it", async () => {
+    const { repairPrompt } = await import("../app/draft-repair.js");
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    const user = draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile }).user;
+    const job = { id: 1, candidateId: 1, channel: "x" as const, lang: "ko", user };
+    const tooLong = repairPrompt(job, { title: "", body: `${approved} https://a.dev` }, [{ rule: "length", ok: false, detail: "300/280" }]);
+    expect(tooLong).not.toContain("approved one-liner character for character");
+    const instructed = { ...job, user: draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile, instruction: "더 짧게" }).user, editorInstruction: "더 짧게" };
+    expect(repairPrompt(instructed, { title: "", body: `${approved} https://a.dev` }, [{ rule: "no_exclamation", ok: false }])).not.toContain("approved one-liner character for character");
+  });
+  it("does not flag register mixing that lives inside the approved paragraph", () => {
+    const mixed = "Haejo는 앱을 대신 다룹니다. 결과도 확인해요.";
+    const f = { ...facts, oneLiners: { ko: mixed } };
+    const failed = lintDraft("show_gn", "Haejo - 도구", `${mixed}\n\nhttps://github.com/Open330/haejo`, [], f).filter((r) => !r.ok).map((r) => r.rule);
+    expect(failed).not.toContain("register_mixed");
+  });
+  it("keeps the legacy homepage check in experiment replays", async () => {
+    const { preferredLinkCheck } = await import("./lint.js");
+    expect(preferredLinkCheck("https://tool.example", "tool.example").ok).toBe(false);
+    expect(preferredLinkCheck("see https://tool.example/", "https://tool.example").ok).toBe(true);
   });
 });

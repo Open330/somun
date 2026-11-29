@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { channelSpec, draftChannelSpec, lengthInstruction, submittedTitle, type Channel, type CustomChannel } from "../core/channels.js";
 import { requestsQuestion, type LintResult } from "../core/lint.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
+import { approvedPrefixEnd } from "../core/text-match.js";
 import { prepareIntroduction } from "../core/introduction-edit.js";
 import { approvedLineOf, draftPurposeOf, instructionOf } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
@@ -110,7 +111,9 @@ export function repairPrompt(job: DraftJob, json: unknown, issues: LintResult[],
     const coverageAt = job.user.indexOf("\n## First introduction\n", contractAt);
     const conditions = conditionsAt >= 0 && coverageAt > conditionsAt ? job.user.slice(conditionsAt, coverageAt) : "";
     // 승인 문장이 있는 작업은 다른 위반을 고칠 때도 승인 문장의 어미를 지킨다(채널 해요체를 요구하면 고친 판이 승인 위반으로 버려진다).
-    const approvedFix = issues.some((l) => l.rule === "approved_oneliner_changed") || Boolean(approvedLineOf(job.user));
+    // lint가 승인 문장을 요구하는 경우에만 그대로 두라고 한다: 이미 어겼거나, 지켰고 길이 문제도 없을 때. 편집 지시가 있으면 lint도 요구하지 않는다.
+    const approvedLine = instructionOf(job.user, job)?.trim() ? undefined : approvedLineOf(job.user);
+    const approvedFix = issues.some((l) => l.rule === "approved_oneliner_changed") || Boolean(approvedLine && approvedPrefixEnd(prev.body, approvedLine) !== undefined && !issues.some((l) => l.rule === "length"));
     return [
       context,
       conditions,

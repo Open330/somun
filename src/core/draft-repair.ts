@@ -31,7 +31,9 @@ export function isBetterRepair(before: { rule: string; detail?: string }[], afte
   // 사실·형식을 고치면서 원래 일관된 한국어 말투를 바꾸는 보정은 채택하지 않는다.
   const haeyo = (text: string) => /(?:아요|어요|예요|해요|돼요|줘요|봐요)[.!。！]/.test(text);
   const formal = (text: string) => /(?:습니다|입니다|합니다|됩니다)[.!。！]/.test(text);
-  if (haeyo(texts.before) && !formal(texts.before) && formal(texts.after)) return false;
+  // 승인 문장(합니다체)으로 되돌리는 보정은 문체가 바뀌는 것이 맞다.
+  const restoresApproved = before.some((issue) => issue.rule === "approved_oneliner_changed") && !after.some((issue) => issue.rule === "approved_oneliner_changed");
+  if (haeyo(texts.before) && !formal(texts.before) && formal(texts.after) && !restoresApproved) return false;
   const correctsRegister = before.some((issue) => issue.rule === "register_mismatch") && !after.some((issue) => issue.rule === "register_mismatch");
   if (formal(texts.before) && !haeyo(texts.before) && haeyo(texts.after) && !correctsRegister) return false;
   if (!before.some((issue) => issue.rule === "numbers_need_review")) return true;

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { draftLintFacts, lintDraft, type LintResult } from "../core/lint.js";
+import { draftLintFacts, lintDraft, preferredLinkCheck, type LintResult } from "../core/lint.js";
 import { draftPrompt, type CandidateLike, type PromptSpec } from "../core/prompts.js";
 import { LlmError, type LlmResult } from "../infra/llm/providers.js";
 
@@ -66,7 +66,9 @@ const HUMAN_JUDGED_RULES = new Set(["sections", "open_question", "title_format",
 export function evaluate(test: ExperimentCase, draft: z.infer<typeof draftSchema>): LintResult[] {
   // Show GN 소개의 마지막 줄 링크 규칙(2026-11-29)도 과거 보고서와 비교할 수 있게 고정 루브릭에서 뺀다.
   const checks = lintDraft(test.channel, draft.title, draft.body, undefined, draftLintFacts(test.candidate as CandidateLike, undefined, test.introduction ? "introduction" : "update")).filter((c) => !HUMAN_JUDGED_RULES.has(c.rule) && !(test.channel === "show_gn" && c.rule === "has_link"));
-  // 홈페이지 검사(preferred_link)는 예전 루브릭에도 있었으므로 그대로 센다.
+  // 홈페이지 검사(preferred_link)는 예전 루브릭에 있었으므로 Show GN 소개에서 lint가 빼더라도(스킴 없는 도메인) 예전 판정으로 센다.
+  const facts = draftLintFacts(test.candidate as CandidateLike, undefined, test.introduction ? "introduction" : "update");
+  if (test.channel === "show_gn" && facts.preferLink && !checks.some((c) => c.rule === "preferred_link")) checks.push(preferredLinkCheck(draft.body, facts.preferLink));
   const text = `${draft.title}\n${draft.body}`.toLowerCase();
   for (const phrase of test.required) checks.push({ rule: `required:${phrase}`, ok: text.includes(phrase.toLowerCase()), detail: `필수 사실: ${phrase}` });
   for (const group of test.requiredAny ?? []) checks.push({ rule: `required_any:${group.id}`, ok: group.phrases.some((phrase) => text.includes(phrase.toLowerCase())), detail: `필수 개념: ${group.phrases.join(" / ")}` });
