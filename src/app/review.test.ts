@@ -405,7 +405,7 @@ describe("approved one-liner waiver on save (2026-11-29)", () => {
   const failed = (d: { lint: { rule: string; ok: boolean }[] }) => d.lint.filter((r) => !r.ok).map((r) => r.rule);
   it("keeps an editor-instructed introduction's waiver through save and copy", () => {
     withProfile();
-    const id = introDraft([{ rule: "approved_waived", ok: true }]);
+    const id = introDraft([{ rule: "editor_instruction", ok: true }]);
     const saved = saveDraftEdit(ctx, OWNER, id, { body: "tool은 기록을 줄여 줍니다. https://github.com/me/tool", markCopied: false });
     expect(failed(saved)).not.toContain("approved_oneliner_changed");
     expect(failed(saveDraftEdit(ctx, OWNER, id, { body: saved.body, markCopied: true }))).not.toContain("approved_oneliner_changed");

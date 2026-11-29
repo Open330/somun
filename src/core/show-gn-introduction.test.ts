@@ -431,11 +431,30 @@ describe("Codex review round 16", () => {
   it("records an editor waiver and honours it when the draft is saved again", () => {
     const rewritten = "Haejo는 Mac 앱을 대신 다룹니다.\n\nhttps://github.com/Open330/haejo";
     const generated = lintDraft("show_gn", "Haejo - 도구", rewritten, [], { ...facts, editorInstruction: "첫 문단을 새로 써 주세요" });
-    expect(generated.find((r) => r.rule === "approved_waived")?.ok).toBe(true);
-    const saved = lintDraft("show_gn", "Haejo - 도구", rewritten, [], { ...facts, approvedWaived: true });
+    expect(generated.find((r) => r.rule === "editor_instruction")?.ok).toBe(true);
+    const saved = lintDraft("show_gn", "Haejo - 도구", rewritten, [], { ...facts, editorOverride: true });
     expect(saved.find((r) => r.rule === "approved_oneliner_changed")).toBeUndefined();
-    expect(saved.find((r) => r.rule === "approved_waived")?.ok).toBe(true);
+    expect(saved.find((r) => r.rule === "editor_instruction")?.ok).toBe(true);
     // 표시가 없는 소개(승인 문장이 나중에 생긴 경우 포함)는 저장할 때도 검사한다.
     expect(lintDraft("show_gn", "Haejo - 도구", rewritten, [], facts).find((r) => r.rule === "approved_oneliner_changed")?.ok).toBe(false);
+  });
+});
+
+describe("Codex review round 17", () => {
+  it("keeps a heading override through save", () => {
+    const body = `${approved}\n\n## 써 보기\nDMG를 받습니다.\n\nhttps://github.com/Open330/haejo`;
+    const noApproved = { ...facts, oneLiners: undefined };
+    expect(lintDraft("show_gn", "Haejo - 도구", body, [], { ...noApproved, editorInstruction: "절 제목" }).find((r) => r.rule === "editor_instruction")?.ok).toBe(true);
+    expect(rule("sections", "Haejo - 도구", body, { ...noApproved, editorOverride: true })?.ok).toBe(true);
+  });
+  it("exempts the approved Show GN paragraph from the opening-style rules", () => {
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    expect(draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile }).system).toContain("The opening-style rules above do not apply to its wording");
+    expect(draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: "" } }).system).not.toContain("opening-style rules above do not apply");
+  });
+  it("needs a blank line before the final link", () => {
+    const noApproved = { ...facts, oneLiners: undefined };
+    expect(rule("paragraphs", "Haejo - 도구", "Haejo는 앱을 다룹니다. DMG를 받습니다.\nhttps://github.com/Open330/haejo", noApproved)?.ok).toBe(false);
+    expect(rule("paragraphs", "Haejo - 도구", "Haejo는 앱을 다룹니다.\n\nhttps://github.com/Open330/haejo", noApproved)?.ok).toBe(true);
   });
 });
