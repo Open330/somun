@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest";
+import { channelSpec, draftChannelSpec, submittedTitle } from "./channels.js";
+import { lintDraft } from "./lint.js";
+import { approvedOneLiner, draftPrompt } from "./prompts.js";
+import { readDraft } from "../app/draft-repair.js";
+
+// 58-oss-intro-drafts.md 기준(2026-11-29): GeekNews Show 게시판이 "Show GN:"을 붙이고, 소개 첫 문단은 승인 문장, 그다음 가입 없이 써 보는 경로.
+const approved = "Haejo는 Claude와 Codex가 Mac과 브라우저 앱을 대신 쓰게 해 줍니다. 앱을 열고 클릭하고 입력한 뒤 결과까지 확인합니다.";
+const profile = { what: "", audience: "", claims: [], stage: "stable" as const, limitations: [], naming: "Haejo", avoid: [], oneLinerKo: approved, oneLinerEn: "Haejo lets Claude and Codex use your Mac apps." };
+const facts = { language: "ko", purpose: "introduction" as const, publicName: "Haejo", repo: "Open330/haejo", oneLiners: { ko: approved } };
+const rule = (name: string, title: string | undefined, body: string, f: Parameters<typeof lintDraft>[4] = facts) => lintDraft("show_gn", title, body, [], f).find((r) => r.rule === name);
+
+describe("Show GN title", () => {
+  it("drops the prefix the board adds, only for Show GN", () => {
+    expect(submittedTitle("show_gn", "Show GN: Haejo - Mac 앱을 대신 다루는 도구")).toBe("Haejo - Mac 앱을 대신 다루는 도구");
+    expect(submittedTitle("show_gn", " show gn： Haejo - 도구")).toBe("Haejo - 도구");
+    expect(submittedTitle("show_hn", "Show HN: Haejo – tool")).toBe("Show HN: Haejo – tool");
+    expect(readDraft("show_gn", { title: "Show GN: Haejo - 도구", body: "본문" }).title).toBe("Haejo - 도구");
+  });
+  it("asks for '<name> - <description>' without the prefix", () => {
+    expect(rule("title_format", "Haejo - Mac 앱을 대신 다루는 도구", approved)?.ok).toBe(true);
+    expect(rule("title_format", "Haejo – Mac 앱을 대신 다루는 도구", approved)?.ok).toBe(true);
+    expect(rule("title_format", "Show GN: Haejo - Mac 앱을 대신 다루는 도구", approved)?.ok).toBe(false);
+    expect(rule("title_format", "Mac 앱을 대신 다루는 Haejo", approved)?.ok).toBe(false);
+    expect(rule("title_format", "Haejo: Mac 앱 자동화", approved)?.ok).toBe(false);
+  });
+  it("no longer tells the model to write the prefix", () => {
+    expect(channelSpec("show_gn").rules).not.toMatch(/Title: 'Show GN:/);
+    expect(draftChannelSpec(channelSpec("show_gn"), "introduction").rules).toContain("without a 'Show GN:' prefix");
+  });
+});
+
+describe("Show GN first introduction", () => {
+  const body = `${approved}\n\n릴리스 페이지의 DMG를 받아 Haejo.app을 응용 프로그램 폴더로 옮기면 됩니다.\n\nhttps://open330.github.io/haejo/`;
+  it("keeps the approved line as the first paragraph and allows the try-it paragraph after it", () => {
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", body)?.ok).toBe(true);
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", body.replace("대신 쓰게 해 줍니다", "자동화합니다"))?.ok).toBe(false);
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", `Mac 사용자를 위한 도구입니다. ${body}`)?.ok).toBe(false);
+    // 편집 지시가 있으면 사람이 고르는 것이므로 강제하지 않는다. 업데이트 글에도 적용하지 않는다.
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", "다른 글", { ...facts, editorInstruction: "짧게" })).toBeUndefined();
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", "다른 글", { ...facts, purpose: "update" })).toBeUndefined();
+  });
+  it("does not demand a change-list section from an introduction, but still does from an update", () => {
+    expect(rule("sections", "Haejo - 도구", body)).toBeUndefined();
+    expect(rule("sections", "Haejo - 도구", body, { ...facts, purpose: "update", limitations: [] })?.ok).toBe(false);
+  });
+  it("puts the approved line first and the try-it path next in the prompt", () => {
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo", homepage: "https://open330.github.io/haejo/", readmeForChecks: "# Haejo\nDownload the DMG from Releases.", readmeTruncated: false } };
+    const user = draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile }).user;
+    expect(user).toContain(approved);
+    expect(user).toContain("entire first paragraph");
+    expect(user).toContain("without signing up");
+    expect(user).not.toContain("무엇이 달라졌나");
+  });
+});
+
+describe("approved line per channel", () => {
+  it("tells Threads the line is the whole body, with the link in the reply", () => {
+    expect(approvedOneLiner(profile, "ko", "alone")).toContain("nothing else; the link goes in the first reply");
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo", homepage: "https://open330.github.io/haejo/" } };
+    expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user).toContain("overrides the sentence and paragraph guide");
+    expect(draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile }).user).toContain("followed by the link line");
+  });
+});
+
+describe("approved line and the channel register", () => {
+  const threads = { ...facts, publicName: "Haejo" };
+  const lintThreads = (body: string) => lintDraft("threads", undefined, body, [], threads, "ko");
+  it("does not ask Threads to rewrite the approved line into 해요체", () => {
+    expect(lintThreads(approved).filter((r) => !r.ok).map((r) => r.rule)).not.toContain("register_mismatch");
+    // 승인 문장을 고쳐 쓴 글에도 해요체를 요구하지 않는다. 고칠 것은 승인 문장으로 되돌리는 것 하나다.
+    const reworded = approved.replace("확인합니다", "확인해요");
+    const failed = lintThreads(reworded).filter((r) => !r.ok).map((r) => r.rule);
+    expect(failed).toContain("approved_oneliner_changed");
+    expect(failed).not.toContain("register_mismatch");
+  });
+  it("still checks the register of Threads posts without an approved line", () => {
+    expect(lintDraft("threads", undefined, "Haejo는 Mac 앱을 대신 다룹니다.", [], { ...threads, oneLiners: undefined }, "ko").find((r) => r.rule === "register_mismatch")?.ok).toBe(false);
+  });
+  it("keeps the approved line as its own Show GN paragraph", () => {
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", `${approved} 릴리스 페이지에서 DMG를 받습니다.\nhttps://open330.github.io/haejo/`)?.ok).toBe(false);
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", `${approved}\n\n릴리스 페이지에서 DMG를 받습니다.`)?.ok).toBe(true);
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", approved)?.ok).toBe(true);
+  });
+  it("tells the Korean X/Threads writer to keep the approved endings", () => {
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    const user = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user;
+    expect(user).toContain("승인한 한 줄 소개의 종결어미를 그대로");
+    expect(user).not.toContain("이 채널의 문체: 해요체");
+    expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: "" } }).user).toContain("이 채널의 문체: 해요체");
+  });
+});
+
+describe("the 해요체 ending pass leaves the approved line alone", () => {
+  it("converts endings after the approved line but not inside it", async () => {
+    const { prepareIntroduction } = await import("./introduction-edit.js");
+    const { approvedLineOf } = await import("./prompts.js");
+    const options = { channel: "threads", language: "ko", purpose: "introduction", tone: "편안한 대화체, 한국어는 해요체. 과장 없이" };
+    expect(prepareIntroduction(approved, options)).not.toBe(approved);
+    expect(prepareIntroduction(approved, { ...options, approved })).toBe(approved);
+    expect(prepareIntroduction(`${approved} 기록이 저장됩니다.`, { ...options, approved })).toBe(`${approved} 기록이 저장돼요.`);
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    expect(approvedLineOf(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user)).toBe(approved);
+    expect(approvedLineOf(draftPrompt(c, "x", "en", [], undefined, { introduction: true, profile }).user)).toBe(profile.oneLinerEn);
+    expect(approvedLineOf("no heading")).toBeUndefined();
+  });
+});
+
+describe("Japanese script in a Korean post", () => {
+  it("flags kana in the title or body, but not inside code or links", () => {
+    const failed = (title: string | undefined, body: string) => lintDraft("show_gn", title, body, [], facts).find((r) => r.rule === "foreign_script")?.ok;
+    expect(failed("Tend - 코딩 에ージェント 세션 관리", approved)).toBe(false);
+    expect(failed("Tend - 코딩 에이전트 세션 관리", `${approved}\n\n기존 에ージェント를 확인합니다.`)).toBe(false);
+    expect(failed("Tend - 코딩 에이전트 세션 관리", `${approved}\n\n\`echo こんにちは\`를 실행합니다.\nhttps://a.dev/こんにちは`)).toBe(true);
+  });
+});

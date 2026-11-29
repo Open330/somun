@@ -337,9 +337,28 @@ export const INTRODUCTION_SHAPE_EN = [
 ].join("\n");
 
 /** 사용자가 승인한 첫 소개 한 줄. 사람이 확인한 사실과 주어·서술어 관계를 그대로 첫 문장으로 쓴다(2026-11-15 실험 b). */
-export function approvedOneLiner(profile: ProfileLike | undefined, lang: string): string {
+/**
+ * 승인 문장을 어디에 어떻게 쓰는지는 채널이 정한다. 짧은 채널은 그 문장이 글 전부이고(링크는 채널 위치대로),
+ * 긴 채널(Show GN)은 첫 문단으로 그대로 쓰고 뒤에 근거 있는 문단을 잇는다.
+ */
+const APPROVED_HEADING = "## Approved one-line introduction (the author wrote and approved this)\n";
+
+/** 생성 요청에 넣은 승인 문장. 후처리(어미 변환)가 사람이 고른 문장을 바꾸지 않게 할 때 쓴다. */
+export function approvedLineOf(user: string): string | undefined {
+  const at = user.indexOf(APPROVED_HEADING);
+  if (at < 0) return undefined;
+  const rest = user.slice(at + APPROVED_HEADING.length);
+  const end = rest.indexOf("\n");
+  return (end < 0 ? rest : rest.slice(0, end)).trim() || undefined;
+}
+
+export function approvedOneLiner(profile: ProfileLike | undefined, lang: string, use: "with_link" | "alone" | "first_paragraph" = "with_link"): string {
   const line = (lang.toLowerCase().startsWith("ko") ? profile?.oneLinerKo : profile?.oneLinerEn)?.trim();
-  return line ? `## Approved one-line introduction (the author wrote and approved this)\n${line}\nThe post is this text word for word, followed by the link line. Add nothing before or after it: no audience preface, no platform sentence, no extra feature. Added sentences repeated it or overran the length in the fixed measurement.` : "";
+  if (!line) return "";
+  const head = `${APPROVED_HEADING}${line}\n`;
+  if (use === "first_paragraph") return `${head}Use this text word for word as the entire first paragraph of the body. Do not reword, shorten or extend it, and add nothing before it. The following paragraphs add only what it does not say (how to try it, its conditions) and must not restate it.`;
+  if (use === "alone") return `${head}The body is this text word for word and nothing else; the link goes in the first reply. This overrides the sentence and paragraph guide above. Add nothing before or after it: no audience preface, no platform sentence, no extra feature, no rewording of its second sentence.`;
+  return `${head}The post is this text word for word, followed by the link line. Add nothing before or after it: no audience preface, no platform sentence, no extra feature. Added sentences repeated it or overran the length in the fixed measurement.`;
 }
 
 export type DraftOptions = { channelSpec?: ChannelSpec; guide?: string; instruction?: string; previous?: { title?: string; body: string }; profile?: ProfileLike; profileClaimsEdited?: boolean; profileEditedFields?: (keyof ProfileLike)[]; disputed?: string[]; introduction?: boolean };
@@ -436,10 +455,10 @@ export function draftPrompt(c: CandidateLike, channel: Channel, lang: string, ex
         spec.rules,
         lengthInstruction(spec),
         spec.maxSentences ? `Maximum ${spec.maxSentences} sentences.` : "",
-        approvedOneLiner(opts.profile, lang),
+        approvedOneLiner(opts.profile, lang, spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "alone" : "with_link"),
         "## First introduction",
         lang === "ko"
-          ? `${INTRODUCTION_SHAPE_KO}\n이 채널의 문체: ${koreanRegister(spec.identity?.tone)}.`
+          ? `${INTRODUCTION_SHAPE_KO}\n${opts.profile?.oneLinerKo?.trim() ? "문체: 승인한 한 줄 소개의 종결어미를 그대로 둡니다. 채널 문체에 맞춰 바꾸지 않습니다." : `이 채널의 문체: ${koreanRegister(spec.identity?.tone)}.`}`
           : INTRODUCTION_SHAPE_EN,
         `Do not combine independent capabilities into a simultaneous behavior. No hype, hashtags, emoji, exclamation marks or closing questions. ${spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "No URLs in the body; the link goes in the first reply." : c.evidence.homepage ? `Put the homepage ${c.evidence.homepage} alone on the final line; do not use the repository URL.` : "Put the repository URL alone on the final line."} Historical PR changes belong in updates, not a general introduction.`,
         opts.previous ? `## Previous version\n${opts.previous.body}` : "",
@@ -514,6 +533,7 @@ Hard rules:
       "## Selected channel contract",
       spec.identity ? `Write for this audience: ${spec.identity.audience}\nThe post must serve this purpose: ${spec.identity.purpose}\nUse this tone in every sentence: ${spec.identity.tone}\nFollow this composition and closing: ${spec.identity.structure}` : "",
       `Rules: ${spec.rules}`,
+      opts.introduction && channel === "show_gn" ? approvedOneLiner(opts.profile, lang, "first_paragraph") : "",
       publicName ? `Keep the project name exactly as ${publicName}, including its original spelling. Never translate or transliterate it.` : "",
       "Before returning JSON, remove any personal endorsement or predicted user benefit that Facts does not establish. Friendly wording must describe the supported operation, not invent an opinion. Keep a capability’s stated prerequisites AND exclusions with that capability, or omit it. Read the result as a post for this audience: can the first sentence alone tell them what they can do? Delete repeated explanations, implementation inventory and unrelated numbers. A closing question must concern the exact task described, not just the project's general domain; omit an optional question if there is nothing specific to ask. Check the body against this channel’s tone, total sentence budget and closing structure. Count the closing question within that budget; remove optional detail before a mandatory condition. Optional limitations belong only when requested and relevant; eligibility and exclusions are mandatory regardless of channel. Apply an explicit Editor instruction if supplied. Keep every claim supported by Facts; never invent evidence to satisfy the format.",
       spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "Keep supplied URLs out of the body; the UI offers a separate reply link when appropriate." : "",

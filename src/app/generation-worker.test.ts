@@ -758,3 +758,32 @@ it("critiques an introduction against the sources, fixes the quoted problems, an
   await processServerJob(ctx);
   expect(ctx.db.select().from(schema.drafts).all().at(-1)!.body).toBe(first.body);
 });
+
+// 2026-11-29 실측: Threads 첫 소개에서 flash-lite가 승인 문장의 어미를 해요체로 바꿔 보정 11회를 다 썼다. 승인 문장 판이 더 나으면 그 판을 쓴다.
+const approvedLine = "b는 소스 코드의 줄바꿈 위치를 바로잡아 줍니다.";
+const withProfile = () => {
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", homepage: "https://b.dev", readmeExcerpt: "b fixes CRLF positions.", highlights: [], highlightsAt: 1 } }).run();
+  ctx.db.insert(schema.repoProfiles).values({ ownerId: "local", repo: "a/b", readmeHash: "h", profile: { what: "b", audience: "", why: "", claims: [], stage: "stable", limitations: [], naming: "b", avoid: [] }, edits: { oneLinerKo: approvedLine }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+};
+
+it("restores the approved one-liner when repairs keep rewriting it", async () => {
+  withProfile();
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "", body: "b는 소스 코드의 줄바꿈 위치를 바로잡아 줘요." }));
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "threads", lang: "ko" }], introduction: true });
+  await processServerJob(ctx);
+  const saved = ctx.db.select().from(schema.drafts).get()!;
+  expect(saved.body).toBe(approvedLine);
+  expect(saved.lint.filter((l) => !l.ok).map((l) => l.rule)).not.toContain("approved_oneliner_changed");
+});
+
+it("puts the homepage after the restored line on X, and leaves an edited request alone", async () => {
+  withProfile();
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "", body: "개발자를 위해 b는 줄바꿈 위치를 고칩니다. https://b.dev" }));
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true });
+  await processServerJob(ctx);
+  expect(ctx.db.select().from(schema.drafts).get()!.body).toBe(`${approvedLine}\nhttps://b.dev`);
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true, instruction: "짧게 써 주세요" });
+  await processServerJob(ctx);
+  const edited = ctx.db.select().from(schema.drafts).all().find((d) => d.version === 2)!;
+  expect(edited.body).toBe("개발자를 위해 b는 줄바꿈 위치를 고칩니다. https://b.dev");
+});

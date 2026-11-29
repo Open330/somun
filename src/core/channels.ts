@@ -58,7 +58,7 @@ export const CHANNELS: Record<BuiltinChannel, ChannelSpec> = {
   },
   show_gn: {
     id: "show_gn", label: "Show GN", fixedLang: "ko", defaultLangs: ["ko"], maxChars: 3000, hasTitle: true, titleMaxChars: 80,
-    rules: "Title: 'Show GN: <이름> - <한 줄 설명>'. Use one concise Korean section about the main change, with its heading on its own line (plain text or Markdown): 무엇이 달라졌나 or 변경 내용. Do not repeat the same fact under both headings or append the full release list unless the Editor instruction requests it. Add 왜 / 기존 도구와 다른 점 / 기술 결정 / 한계 only when Facts explicitly supports that section; the profile's 'why it exists' supports a 왜 section. Do not present a release change as a comparison with other tools. Facts only, no marketing words. Include a runnable command only if Facts supplies that exact command. Omit unsupported sections. Never ask for votes or comments.",
+    rules: "Title: '<이름> - <한 줄 설명>' without a 'Show GN:' prefix (the Show board adds it). Use one concise Korean section about the main change, with its heading on its own line (plain text or Markdown): 무엇이 달라졌나 or 변경 내용. Do not repeat the same fact under both headings or append the full release list unless the Editor instruction requests it. Add 왜 / 기존 도구와 다른 점 / 기술 결정 / 한계 only when Facts explicitly supports that section; the profile's 'why it exists' supports a 왜 section. Do not present a release change as a comparison with other tools. Facts only, no marketing words. Include a runnable command only if Facts supplies that exact command. Omit unsupported sections. Never ask for votes or comments.",
     mediaHint: "링크는 GitHub 저장소 또는 데모 페이지",
     composeUrl: "https://news.hada.io/new",
     runbook: ["평일 오전 9~11시 등록이 첫 화면에 오래 남음", "사실만, 마케팅 어휘 없이 (GeekNews 가이드)", "지인에게 추천·댓글 부탁 금지", "버전마다 재등록 금지. 큰 변화가 있을 때만"],
@@ -91,6 +91,12 @@ export function composeLink(spec: Pick<ChannelSpec, "id" | "composeUrl">, text?:
   if (spec.id === "x") return `https://x.com/intent/post?text=${encodeURIComponent(body)}`;
   if (spec.id === "threads") return `https://www.threads.net/intent/post?text=${encodeURIComponent(body)}`;
   return spec.composeUrl;
+}
+
+/** 게시판이 스스로 붙이는 접두어("Show GN:")를 뺀 입력 제목. 모델이 접두어를 넣어도 입력 칸에 두 번 들어가지 않게 한다. */
+export function submittedTitle(channel: Channel, title: string): string {
+  const value = title.trim();
+  return channel === "show_gn" ? value.replace(/^show\s*gn\s*[:：]\s*/i, "") : value;
 }
 
 export const ALL_CHANNELS = Object.keys(CHANNELS) as BuiltinChannel[];
@@ -126,6 +132,7 @@ export function lengthInstruction(spec: Pick<ChannelSpec, "id" | "maxChars">): s
 
 /** 소개는 변경 알림보다 맥락이 필요하다. 플랫폼 글자 수·링크 위치와 커스텀 프리셋은 보존한다. */
 export function draftChannelSpec(spec: ChannelSpec, purpose?: "introduction" | "update" | null): ChannelSpec {
+  if (purpose === "introduction" && spec.id === "show_gn") return showGnIntroduction(spec);
   if (purpose !== "introduction" || (spec.id !== "threads" && spec.id !== "x")) return spec;
   const threads = spec.id === "threads";
   const maxSentences = threads
@@ -143,6 +150,18 @@ export function draftChannelSpec(spec: ChannelSpec, purpose?: "introduction" | "
       purpose: "처음 보는 독자가 사용 상황과 핵심 기능을 이해할 수 있게 프로젝트 소개",
       structure: threads ? "독자의 상황(선택) → 제품 이름이 주어인 문장으로 하는 일과 보이는 결과. 짧은 문단. 링크는 첫 답글" : "독자의 상황(선택) → 제품 이름이 주어인 문장으로 하는 일과 보이는 결과 → 링크. 글자 수 안에서",
     } : undefined,
+  };
+}
+
+/**
+ * Show GN 첫 소개: 변경 내용 절이 아니라 처음 보는 독자를 위한 소개다(58번 기준, 2026-11-29).
+ * 승인 문장 → README의 가입 없이 써 보는 경로 → 근거 있는 조건 → 링크. 만든 사람이라는 관계는 근거가 없으면 쓰지 않는다.
+ */
+function showGnIntroduction(spec: ChannelSpec): ChannelSpec {
+  return {
+    ...spec,
+    rules: "Title: '<이름> - <what it does, in plain Korean>' without a 'Show GN:' prefix (the Show board adds it); no adjectives. Body: 2-4 short paragraphs separated by blank lines, no section headings. Paragraph 1: what the product does for the reader, with the product name as the subject. Paragraph 2: how a reader can try it without signing up, using only the exact install, download or run commands and links the README supplies, with the prerequisites the README states for that path (required tools, OS, hardware). Never invent a command. Write commands in backticks; do not copy README Markdown link syntax, list numbering or headings. Optional paragraph 3: one more source-backed capability or limitation that matters when trying it. Last line: the supplied link alone (the homepage when supplied). Do not claim the author made it unless Facts establish that. Facts only, no marketing words. Never ask for votes, stars or comments.",
+    identity: spec.identity ? { ...spec.identity, purpose: "처음 보는 독자가 무엇을 하는 도구인지 알고 가입 없이 바로 써 보게 하기", structure: "제목(<이름> - <하는 일>) → 제품이 하는 일 → README의 설치·실행 경로와 그 조건 → 근거 있는 조건 하나(선택) → 링크" } : undefined,
   };
 }
 

@@ -175,6 +175,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   const results: LintResult[] = [];
   // 사람이 승인한 한 줄은 문체·전제 규칙으로 다시 고치게 하지 않는다. 승인 문장을 지킨 본문은 그 뒤에 덧붙인 부분만 본다(r20: Mac→macOS, 대시 삭제).
   let voiceBody = body;
+  // 승인 문장을 써야 하는 글이면 문체는 승인 문장이 정한다. 고쳐 쓴 본문에 채널 해요체를 요구하면 보정이 승인 문장에서 더 멀어진다(Threads, 2026-11-29).
+  let approvedApplies = false;
   // 관찰 가능한 편집 패턴만 검사한다. 연결 동사나 문장의 의미적 유사도를 판정하지 않는다.
   if (facts.purpose === "introduction" && (channel === "x" || channel === "threads") && !facts.editorInstruction?.trim()) {
     const publicName = facts.publicName?.trim();
@@ -195,6 +197,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
       // 뒤에 덧붙인 조건("…only on paid plans")도 승인 문장의 뜻을 바꾼다. 승인 문장 뒤에는 링크만 온다.
       const start = normalizeForMatch(body).trimStart();
       const kept = start.startsWith(normalizeForMatch(approved)) && !start.slice(normalizeForMatch(approved).length).replace(/https?:\/\/\S+/g, "").trim();
+      approvedApplies = true;
       if (kept) voiceBody = afterApproved(body, approved);
       results.push({ rule: "approved_oneliner_changed", ok: kept, detail: kept ? undefined : say(`승인한 한 줄 소개를 앞뒤에 아무것도 덧붙이지 말고 그대로 쓰고 링크만 붙여 주세요: “${approved}”`, `Use the approved one-liner exactly as written, followed only by the link: “${approved}”`), args: kept ? undefined : { phrases: approved } });
     }
@@ -204,8 +207,20 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const repeated = normalizedSentences.length !== new Set(normalizedSentences).size;
     results.push({ rule: "introduction_repeated_sentence", ok: !repeated, detail: repeated ? say("소개에 같은 문장이 반복됩니다. 중복 문장을 삭제하고 원문의 조건은 유지하세요.", "The introduction repeats an identical sentence. Remove the duplicate while preserving source conditions.") : undefined });
   }
+  // Show GN 첫 소개는 승인 문장을 첫 문단으로 그대로 쓰고, 그 뒤에 써 보는 경로 같은 문단을 잇는다(58번 기준). 뒤 문단은 검사 대상으로 남긴다.
+  if (facts.purpose === "introduction" && channel === "show_gn" && !facts.editorInstruction?.trim()) {
+    const approved = facts.oneLiners?.ko?.trim();
+    if (approved) {
+      approvedApplies = true;
+      const rest = normalizeForMatch(body).trimStart().startsWith(normalizeForMatch(approved)) ? afterApproved(body, approved) : undefined;
+      // 승인 문장은 그 자체로 첫 문단이다. 같은 문단에 다른 문장을 이으면 승인 문장의 범위가 흐려진다.
+      const kept = rest !== undefined && (!rest.trim() || /^[\t ]*\r?\n[\t ]*\r?\n/.test(rest));
+      if (kept) voiceBody = rest;
+      results.push({ rule: "approved_oneliner_changed", ok: kept, detail: kept ? undefined : say(`본문 첫 문단을 승인한 한 줄 소개 그대로 쓰고 빈 줄로 다음 문단과 나눠 주세요. 앞에 아무것도 붙이지 말고, 고쳐 쓰지 마세요: “${approved}”`, `Use the approved one-liner, word for word, as the whole first paragraph, followed by a blank line: “${approved}”`), args: kept ? undefined : { phrases: approved } });
+    }
+  }
   // 승인 문장의 종결어미도 사람이 고른 것이라 문체 규칙에서 뺀다(Threads 해요체).
-  const register = registerCheck(voiceBody, spec, facts, locale);
+  const register = approvedApplies && voiceBody === body ? undefined : registerCheck(voiceBody, spec, facts, locale);
   if (register) results.push(register);
   results.push(...humanVoiceChecks(channel, voiceBody, voiceBody === body ? facts : { ...facts, prerequisites: undefined }, locale, { registerChecked: register !== undefined }));
   // README·홈페이지만으로 쓴 소개는 PR 원문을 쓰지 않았으므로 PR 조건 확인을 붙이지 않는다(readmeOnlyIntroduction).
@@ -242,6 +257,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   if (/[가-힣]/.test(body)) {
     const found = TRANSLITERATED.flatMap(([re, en]) => [...text.matchAll(re)].map((m) => `${m[0]} → ${en}`));
     results.push({ rule: "no_transliterated_names", ok: found.length === 0, detail: found.length ? say(`이름은 원래 철자로 씁니다: ${[...new Set(found)].join(", ")}`, `Keep names in their original spelling: ${[...new Set(found)].join(", ")}`) : undefined });
+    // 한국어 글에 섞인 일본어 가나(“에ージェント”, 2026-11-29 flash-lite). 코드·링크 안은 본문 언어가 아니다.
+    const kana = [...new Set([...text.replace(/```[\s\S]*?(?:```|$)|`[^`]*`|https?:\/\/\S+/g, "").matchAll(/[^\s]*[\p{Script=Hiragana}\p{Script=Katakana}][^\s]*/gu)].map((m) => m[0]))];
+    results.push({ rule: "foreign_script", ok: kana.length === 0, detail: kana.length ? say(`한국어 글에 일본어 글자가 섞였습니다: ${kana.slice(0, 3).join(", ")}. 한국어로 고쳐 주세요.`, `Japanese characters appear in the Korean post: ${kana.slice(0, 3).join(", ")}. Rewrite them in Korean.`) : undefined, args: kana.length ? { phrases: kana.slice(0, 3).join(", ") } : undefined });
     const mixed = [...text.matchAll(/소셜[\t ]+media\b|마케팅[\t ]+copy\b/gi)].map((m) => m[0]);
     const english = englishSentences(body);
     results.push({ rule: "mixed_language", ok: english.length === 0, detail: english.length ? say(`한국어 글에 영어 문장이 그대로 있습니다: ${english.join(" / ")}`, `An English sentence was left in the Korean post: ${english.join(" / ")}`) : undefined });
@@ -339,7 +357,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     results.push({ rule: "outline_structure", ok: outline, detail: outline ? undefined : say("개요로 작성해 주세요: 제목 후보 3줄, 사실을 배치할 절 4~6줄, 마지막에 독자에게 물을 실제 질문 1줄. 문단형 본문을 쓰지 말고 각 항목을 줄바꿈해 주세요.", "Write an outline: three title candidates, four to six section lines assigning supplied facts, and an actual reader question on the last line. Put each item on its own line rather than writing the article.") });
   }
 
-  if (channel === "show_gn") {
+  // 첫 소개는 변경 내용 절이 아니라 소개 문단으로 쓴다(showGnIntroduction). 절 요구는 업데이트 글에만 둔다.
+  if (channel === "show_gn" && facts.purpose !== "introduction") {
     const need: [string, RegExp][] = [...SHOW_GN_SECTIONS, ...(facts.why ? [["왜", /^[\t ]*(?:#{1,6}[\t ]+)?(?:\*\*)?(왜|why)/im] as [string, RegExp]] : []), ...(facts.limitations?.length ? [["한계", /^[\t ]*(?:#{1,6}[\t ]+)?(?:\*\*)?(한계|limitations?)/im] as [string, RegExp]] : [])];
     const missing = need.filter(([, re]) => !re.test(body)).map(([name]) => name);
     results.push({ rule: "sections", ok: missing.length === 0, detail: missing.length ? say(`빠진 절: ${missing.join(", ")}`, `Missing sections: ${missing.join(", ")}`) : undefined });
@@ -375,6 +394,14 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   if (spec.maxChars !== null) {
     const len = postLength(channel, body);
     results.push({ rule: "length", ok: len <= spec.maxChars, detail: `${len}/${spec.maxChars}` });
+  }
+  // GeekNews Show 게시판이 제목 앞에 "Show GN:"을 붙인다. 입력 제목은 "<이름> - <설명>"이다(58번 기준).
+  if (channel === "show_gn" && title?.trim()) {
+    const value = title.trim();
+    const prefixed = /^show\s*gn\s*[:：]/i.test(value);
+    const name = facts.publicName?.trim();
+    const shaped = !name || normalizeForMatch(value).startsWith(`${normalizeForMatch(name)} - `);
+    results.push({ rule: "title_format", ok: !prefixed && shaped, detail: !prefixed && shaped ? undefined : say(`제목은 “${name ?? "<이름>"} - <하는 일>” 형식으로, 앞에 Show GN:을 붙이지 말고 써 주세요(게시판이 붙입니다).`, `Write the title as “${name ?? "<name>"} - <what it does>” without a “Show GN:” prefix; the board adds it.`) });
   }
   if (spec.hasTitle && spec.titleMaxChars) {
     const len = [...(title ?? "")].length;

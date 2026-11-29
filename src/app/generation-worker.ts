@@ -19,7 +19,7 @@ import { claimJob, completeJob, pendingJobs } from "./jobs.js";
 import { getSettings } from "./settings.js";
 import { keyPoolOps, recentUpstreamFailure } from "./keys.js";
 import { readSourceExcerptResult } from "./source-excerpt.js";
-import { draftIssues, readJobDraft, repairPrompt, repairSchemaJson, SOURCE_EDIT_SYSTEM, worthRepairing } from "./draft-repair.js";
+import { approvedLineFallback, draftIssues, readJobDraft, repairPrompt, repairSchemaJson, SOURCE_EDIT_SYSTEM, worthRepairing } from "./draft-repair.js";
 import type { LlmResult } from "../infra/llm/providers.js";
 import type { Job } from "../shared/types.js";
 
@@ -222,6 +222,11 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
         } else {
           res = await repairDraft(ctx, ownerId, job, res, run);
           res = await editIntroduction(ctx, ownerId, job, res, run);
+        }
+        const approved = approvedLineFallback(ctx, ownerId, job, res.json);
+        if (approved) {
+          ctx.log.info({ jobId: job.id }, "approved one-liner restored");
+          res = { ...res, json: approved };
         }
       }
       ctx.log.info({ jobId: job.id, kind: job.kind, calls }, "generation calls");

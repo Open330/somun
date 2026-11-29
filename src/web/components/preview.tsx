@@ -37,7 +37,7 @@ export function ChannelPreview({ channel, title, body, author }: { channel: Chan
     return (
       <div className="pv pv-gn">
         <div className="pv-gn-title">
-          <b>{title || "Show GN: …"}</b> <span className="tiny muted">(github.com/…)</span>
+          <b>Show GN: {title || "…"}</b> <span className="tiny muted">(github.com/…)</span>
         </div>
         <div className="pv-body">{body}</div>
       </div>
