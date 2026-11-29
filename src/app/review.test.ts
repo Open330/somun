@@ -416,3 +416,10 @@ describe("approved one-liner waiver on save (2026-11-29)", () => {
     expect(failed(saveDraftEdit(ctx, OWNER, id, { body: "tool은 기록을 줄여 줍니다. https://github.com/me/tool", markCopied: false }))).toContain("approved_oneliner_changed");
   });
 });
+
+it("lints the submitted Show GN title, without the board prefix", () => {
+  const now = Date.now();
+  const id = Number(ctx.db.insert(schema.drafts).values({ ownerId: OWNER, candidateId, channel: "show_gn", lang: "ko", version: 1, title: "Show GN: tool - 기록 정리", body: "tool은 기록을 정리합니다.\n\nhttps://github.com/me/tool", lint: [], status: "proposed", model: "test", createdAt: now, updatedAt: now }).run().lastInsertRowid);
+  const saved = saveDraftEdit(ctx, OWNER, id, { title: "Show GN: tool - 기록 정리", body: "tool은 기록을 정리합니다.\n\nhttps://github.com/me/tool", markCopied: true });
+  expect(saved.lint.filter((r) => !r.ok).map((r) => r.rule)).not.toContain("title_format");
+});

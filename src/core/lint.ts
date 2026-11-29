@@ -306,7 +306,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const name = facts.publicName?.trim();
     // 승인 문장을 그대로 지킨 글이면 그 문장은 사람이 고른 것이라 제목과 나머지 본문만 본다.
     // 인용·코드·링크(narration이 빼는 부분)는 본문 언어가 아니다. 검색어 같은 인용 예시는 그대로 둔다.
-    const scanned = `${narration(title ?? "")}\n${narration(voiceBody === body ? body : voiceBody)}`.replace(/(?<![A-Za-z])'[^'\n]*'/g, "");
+    const scanned = `${narration(title ?? "")}\n${narration(voiceBody === body ? body : voiceBody)}`.replace(/https?:\/\/\S+/gi, "").replace(/(?<![A-Za-z])'[^'\n]*'/g, "");
     // 토큰마다 한 번만 검사한다(공백 없는 긴 토큰에서 정규식 되돌림이 제곱 시간이 되지 않게).
     const kana = [...new Set(scanned.split(name || "\u0000").join(" ").split(/\s+/).filter((token) => /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(token)))];
     results.push({ rule: "foreign_script", ok: kana.length === 0, detail: kana.length ? say(`한국어 글에 일본어 글자가 섞였습니다: ${kana.slice(0, 3).join(", ")}. 한국어로 고쳐 주세요.`, `Japanese characters appear in the Korean post: ${kana.slice(0, 3).join(", ")}. Rewrite them in Korean.`) : undefined, args: kana.length ? { phrases: kana.slice(0, 3).join(", ") } : undefined });

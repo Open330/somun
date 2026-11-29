@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { editRatio } from "../core/metrics.js";
-import { channelSpec, type Channel } from "../core/channels.js";
+import { channelSpec, type Channel, submittedTitle } from "../core/channels.js";
 import { draftLintFacts, lintDraft } from "../core/lint.js";
 import { schema } from "../infra/db/index.js";
 import type { Draft, Evidence, Example, FeedbackReason } from "../shared/types.js";
@@ -78,7 +78,8 @@ function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number
   const changed = d.body !== input.body || (d.title ?? "") !== (input.title ?? "");
   const now = Date.now();
   const cand = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, d.candidateId), eq(schema.candidates.ownerId, ownerId))).get();
-  const lint = lintDraft(d.channel as Channel, input.title, input.body, settings.bannedPhrases, { ...(cand ? draftLintFacts({ title: cand.title, type: cand.type, evidence: cand.evidence as Evidence }, getProfile(ctx, ownerId, cand.repo)?.profile, d.purpose as "introduction" | "update" | null) : {}), language: d.lang, readmeOnly: d.sourceScope === "readme", editorOverride: d.lint.some((r) => r.rule === "editor_instruction") }, settings.ui?.locale, channelSpec(d.channel as Channel, settings.customChannels));
+  // 복사·제출하는 제목은 게시판 접두어를 뗀 것이다(submittedTitle). 예전 "Show GN: …" 제목도 같은 기준으로 본다.
+  const lint = lintDraft(d.channel as Channel, input.title === undefined ? undefined : submittedTitle(d.channel as Channel, input.title), input.body, settings.bannedPhrases, { ...(cand ? draftLintFacts({ title: cand.title, type: cand.type, evidence: cand.evidence as Evidence }, getProfile(ctx, ownerId, cand.repo)?.profile, d.purpose as "introduction" | "update" | null) : {}), language: d.lang, readmeOnly: d.sourceScope === "readme", editorOverride: d.lint.some((r) => r.rule === "editor_instruction") }, settings.ui?.locale, channelSpec(d.channel as Channel, settings.customChannels));
   if (d.sourceExcerpt?.adapted) lint.push(...adaptedSourceIssues(input.body, d.sourceExcerpt.sourceBody));
   const review = currentConditionReview(ctx, ownerId, { ...d, title: input.title ?? null, body: input.body, conditionReview: changed ? null : d.conditionReview });
   const needsConditionReview = review.required && review.confirmedAt === undefined;

@@ -502,3 +502,17 @@ describe("Codex review round 19", () => {
     expect(rule("paragraphs", "Haejo - 도구", `${five}\n\nhttps://github.com/Open330/haejo`, { ...facts, oneLiners: undefined })?.ok).toBe(false);
   });
 });
+
+describe("Codex review round 20", () => {
+  it("does not ask to keep an approved line that no longer fits (old prompt)", async () => {
+    const { repairPrompt } = await import("../app/draft-repair.js");
+    const longLine = "가".repeat(200);
+    // 예전 프롬프트 모양: 길이 확인 없이 승인 블록이 들어 있다.
+    const user = `head\n## Facts\nx\n## Selected channel contract\n${approvedOneLiner({ ...profile, oneLinerKo: longLine }, "ko")}\n## First introduction\n`;
+    const p = repairPrompt({ id: 1, candidateId: 1, channel: "x", lang: "ko", user }, { title: "", body: `${longLine} https://a.dev` }, [{ rule: "length", ok: false, detail: "423/280" }]);
+    expect(p).not.toContain("approved one-liner character for character");
+  });
+  it("ignores kana inside an uppercase-scheme URL", () => {
+    expect(rule("foreign_script", "Haejo - 도구", `${approved}\n\nHTTPS://example.org/カナ`)?.ok).toBe(true);
+  });
+});
