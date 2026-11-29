@@ -70,10 +70,10 @@ export const COPY_CONFIRM_RULES = new Set(["numbers_need_review", "claims_need_r
  * copyIfClean은 저장한 본문에 COPY_CONFIRM_RULES 경고가 없을 때만 복사로 기록한다(고친 글을 확인 없이 복사하지 않게; 클라이언트는 응답 status로 복사 여부를 정한다).
  */
 /** 초안을 검사한 승인 문장(lint의 approved_line 기록). 기록이 없는 옛 초안은 지금 프로필을 쓴다. */
-function approvedSnapshot(lint: { rule: string; detail?: string }[], lang: string): { oneLiners?: { ko?: string; en?: string } } {
+function approvedSnapshot(lint: { rule: string; detail?: string }[], lang: string): { oneLiners?: { ko?: string; en?: string }; approvedRequired?: boolean } {
   const used = lint.find((r) => r.rule === "approved_line");
   if (!used) return {};
-  return { oneLiners: lang.toLowerCase().startsWith("ko") ? { ko: used.detail || undefined } : { en: used.detail || undefined } };
+  return { oneLiners: lang.toLowerCase().startsWith("ko") ? { ko: used.detail || undefined } : { en: used.detail || undefined }, approvedRequired: Boolean(used.detail) };
 }
 
 export function saveDraftEdit(ctx: AppContext, ownerId: string, id: number, input: { title?: string; body: string; markCopied: boolean; copyIfClean?: boolean; base?: { title?: string; body: string } }): Draft & { copyHeld?: boolean } {

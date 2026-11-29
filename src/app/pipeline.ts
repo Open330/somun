@@ -363,7 +363,7 @@ export function lintDraftFor(ctx: AppContext, ownerId: string, candidateId: numb
   const { approvedLine, ...rest } = writing;
   const facts = draftLintFacts({ title: c.title, type: c.type, evidence: c.evidence as Evidence }, getProfile(ctx, ownerId, c.repo)?.profile, purpose);
   // 작업의 기록이 있으면(""는 '요구하지 않음') 그것으로 검사한다. 기록이 없는 옛 작업만 지금 프로필을 본다.
-  const frozen = approvedLine !== undefined ? { oneLiners: { ...facts.oneLiners, [rest.language?.toLowerCase().startsWith("ko") ? "ko" : "en"]: approvedLine || undefined } } : {};
+  const frozen = approvedLine !== undefined ? { oneLiners: { ...facts.oneLiners, [rest.language?.toLowerCase().startsWith("ko") ? "ko" : "en"]: approvedLine || undefined }, approvedRequired: Boolean(approvedLine) } : {};
   return lintDraft(channel, title, body, settings.bannedPhrases, { ...facts, ...frozen, ...rest, readmeOnly }, settings.ui?.locale, channelSpec(channel, settings.customChannels));
 }
 

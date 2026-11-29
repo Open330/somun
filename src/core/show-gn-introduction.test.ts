@@ -545,3 +545,17 @@ describe("Codex review round 23", () => {
     expect(rule("approved_line", "Haejo - 도구", "다른 글\n\nhttps://github.com/Open330/haejo", { ...facts, oneLiners: undefined })?.detail).toBe("");
   });
 });
+
+describe("Codex review round 24", () => {
+  it("keeps a recorded approval even if the fit would now be computed differently", () => {
+    const long = "가".repeat(200);
+    const f = { ...facts, oneLiners: { ko: long } };
+    expect(lintDraft("x", undefined, "다른 글 https://a.dev", [], f).find((r) => r.rule === "approved_oneliner_changed")).toBeUndefined();
+    expect(lintDraft("x", undefined, "다른 글 https://a.dev", [], { ...f, approvedRequired: true }).find((r) => r.rule === "approved_oneliner_changed")?.ok).toBe(false);
+  });
+  it("lets an editor instruction choose the Show GN link spacing", () => {
+    const body = "Haejo는 앱을 다룹니다.\nhttps://github.com/Open330/haejo";
+    expect(rule("paragraphs", "Haejo - 도구", body, { ...facts, oneLiners: undefined })?.ok).toBe(false);
+    expect(rule("paragraphs", "Haejo - 도구", body, { ...facts, oneLiners: undefined, editorInstruction: "링크는 바로 다음 줄에" })?.ok).toBe(true);
+  });
+});

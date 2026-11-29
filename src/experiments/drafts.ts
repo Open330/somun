@@ -61,7 +61,7 @@ export type Result = Report["results"][number];
 export type Generate = (variant: Variant, prompt: PromptSpec) => Promise<LlmResult>;
 
 /** 채널 형식(절 구성, 끝맺는 질문, Show GN 제목 형식)은 실험에서 사람이 평가한다. 고정 루브릭에 넣으면 과거 보고서와 비교할 수 없게 된다. */
-const HUMAN_JUDGED_RULES = new Set(["sections", "open_question", "title_format", "foreign_script"]);
+const HUMAN_JUDGED_RULES = new Set(["sections", "open_question", "title_format", "foreign_script", "approved_line", "editor_instruction"]);
 
 export function evaluate(test: ExperimentCase, draft: z.infer<typeof draftSchema>): LintResult[] {
   // Show GN 소개의 마지막 줄 링크 규칙(2026-11-29)도 과거 보고서와 비교할 수 있게 고정 루브릭에서 뺀다.

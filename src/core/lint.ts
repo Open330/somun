@@ -78,7 +78,7 @@ function unsupportedEndorsements(text: string, source: string): string[] {
 /** 근거 없이 덧붙이기 쉬운 한계 표현. 원자료에 같은 말이 있으면 근거가 있는 것이다. */
 const INVENTED_LIMITS = /API가 바뀔|API may (?:still )?change|아직 (?:0\.x|베타|실험)|still (?:0\.x|beta|experimental)|not yet tested|(?:is|are) (?:still )?experimental|in (?:early )?beta|may break|(?:API|it) is unstable|실험 단계/gi;
 
-export type LintFacts = { purpose?: "introduction" | "update" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; /** 편집 지시로 생성한 초안(lint의 editor_instruction 표시). 초안에는 지시 문장이 저장되지 않아, 지시가 있었는지만 보는 검사에 쓴다. */ editorOverride?: boolean; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
+export type LintFacts = { purpose?: "introduction" | "update" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; /** 작업·초안 기록이 이 승인 문장을 요구했다. 글자 수 판단을 다시 하지 않는다(그 사이 홈페이지가 바뀌어도). */ approvedRequired?: boolean; /** 편집 지시로 생성한 초안(lint의 editor_instruction 표시). 초안에는 지시 문장이 저장되지 않아, 지시가 있었는지만 보는 검사에 쓴다. */ editorOverride?: boolean; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
 
 /** 원문의 조건 유무만 알린다. 문안이 조건을 보존했는지 자동 인증하지 않는다. */
 export function sourceConditionReview(prNumbers: number[], locale: Locale = "ko"): LintResult | undefined {
@@ -223,7 +223,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const approved = (facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim();
     // 본문에 들어갈 링크만 센다. Threads처럼 링크가 첫 답글로 가면 본문에 링크가 없고, 홈페이지가 없으면 저장소 링크가 들어간다.
     const bodyLink = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : facts.preferLink ?? (facts.repo ? `https://github.com/${facts.repo}` : "");
-    if (approved && !facts.editorOverride && approvedFits(channel, spec, approved, bodyLink)) {
+    if (approved && !facts.editorOverride && (facts.approvedRequired || approvedFits(channel, spec, approved, bodyLink))) {
       // 앞에 덧붙인 말("…개발자를 위해")도 승인 문장을 바꾼 것이다. 본문은 승인 문장으로 시작해야 한다.
       // 뒤에 덧붙인 조건("…only on paid plans")도 승인 문장의 뜻을 바꾼다. 승인 문장 뒤에는 링크만 온다.
       const start = normalizeForMatch(body).trimStart();
@@ -411,8 +411,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     // 마지막 줄 링크는 앞 문단과 빈 줄로 나눈다. 짧은 소개 한 문단 + 링크도 되고, 문단은 4개까지다(편집 지시가 있으면 구성은 지시를 따른다).
     const separated = /\S[\t ]*\r?\n[\t ]*\r?\n[\t ]*https?:\/\/\S+\s*$/i.test(body);
     const blocks = body.trim().split(/\r?\n[\t ]*\r?\n/).filter((p) => p.trim() && !/^https?:\/\/\S+$/i.test(p.trim())).length;
-    const withinBudget = blocks <= 4 || Boolean(facts.editorInstruction?.trim() || facts.editorOverride);
-    const ok = prose.length > 0 && separated && withinBudget;
+    const instructed = Boolean(facts.editorInstruction?.trim() || facts.editorOverride);
+    // 편집 지시가 구성을 정하면 문단 수와 빈 줄은 지시를 따른다(마지막 줄 링크는 has_link가 본다).
+    const ok = prose.length > 0 && (instructed || (separated && blocks <= 4));
     results.push({ rule: "paragraphs", ok, detail: ok ? undefined : say(`제품이 하는 일을 설명하는 문단(최대 4개)을 쓰고, 빈 줄 다음 마지막 줄에 링크를 두세요. 지금 문단 ${blocks}개.`, `Write up to four paragraphs about the product, then a blank line and the link on the last line. Now ${blocks} paragraph(s).`) });
   }
   if (channel === "show_gn" && facts.purpose !== "introduction") {
