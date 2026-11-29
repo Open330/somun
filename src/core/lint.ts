@@ -77,7 +77,7 @@ function unsupportedEndorsements(text: string, source: string): string[] {
 /** 근거 없이 덧붙이기 쉬운 한계 표현. 원자료에 같은 말이 있으면 근거가 있는 것이다. */
 const INVENTED_LIMITS = /API가 바뀔|API may (?:still )?change|아직 (?:0\.x|베타|실험)|still (?:0\.x|beta|experimental)|not yet tested|(?:is|are) (?:still )?experimental|in (?:early )?beta|may break|(?:API|it) is unstable|실험 단계/gi;
 
-export type LintFacts = { purpose?: "introduction" | "update" | null; language?: string; editorInstruction?: string; repo?: string; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
+export type LintFacts = { purpose?: "introduction" | "update" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
 
 /** 원문의 조건 유무만 알린다. 문안이 조건을 보존했는지 자동 인증하지 않는다. */
 export function sourceConditionReview(prNumbers: number[], locale: Locale = "ko"): LintResult | undefined {
@@ -110,7 +110,7 @@ export function draftLintFacts(candidate: CandidateLike, profile?: ProfileLike, 
   // Legacy profiles may combine the public name with owner/repo. Do not require that whole string in prose.
   const publicName = naming && repo.includes("/") && normalizeForMatch(naming).includes(normalizeForMatch(repo))
     ? undefined : naming || repo.split("/").at(-1);
-  return { purpose, repo: candidate.evidence.repo, publicName, limitations: [...(candidate.evidence.limitations ?? []), ...(profile?.limitations ?? [])], sourceText: groundingText(candidate, profile), avoid: profile?.avoid ?? [], unreleased: profile?.unreleased ?? [], prerequisites: purpose === "introduction" && candidate.evidence.introFacts?.hash === introFactsHash(publicName ?? repo.split("/").at(-1)!, candidate.evidence) ? candidate.evidence.introFacts.facts.prerequisites.map((p) => p.term) : undefined, preferLink, why: profile?.why || undefined, sourceConditionPrs: sourceConditionPrNumbers(candidate.evidence), oneLiners: purpose === "introduction" && (profile?.oneLinerKo || profile?.oneLinerEn) ? { ko: profile?.oneLinerKo || undefined, en: profile?.oneLinerEn || undefined } : undefined };
+  return { purpose, repo: candidate.evidence.repo, repoUrl: candidate.evidence.repoUrl, publicName, limitations: [...(candidate.evidence.limitations ?? []), ...(profile?.limitations ?? [])], sourceText: groundingText(candidate, profile), avoid: profile?.avoid ?? [], unreleased: profile?.unreleased ?? [], prerequisites: purpose === "introduction" && candidate.evidence.introFacts?.hash === introFactsHash(publicName ?? repo.split("/").at(-1)!, candidate.evidence) ? candidate.evidence.introFacts.facts.prerequisites.map((p) => p.term) : undefined, preferLink, why: profile?.why || undefined, sourceConditionPrs: sourceConditionPrNumbers(candidate.evidence), oneLiners: purpose === "introduction" && (profile?.oneLinerKo || profile?.oneLinerEn) ? { ko: profile?.oneLinerKo || undefined, en: profile?.oneLinerEn || undefined } : undefined };
 }
 
 /**
@@ -313,7 +313,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
 
   // Show GN 첫 소개는 마지막 줄이 받은 링크 하나다(홈페이지, 없으면 저장소). 업데이트 글은 제출 링크 칸을 쓴다.
   if (channel === "show_gn" && facts.purpose === "introduction") {
-    const expected = (facts.preferLink ?? (facts.repo ? `https://github.com/${facts.repo}` : "")).replace(/\/+$/, "");
+    const expected = (facts.preferLink ?? facts.repoUrl ?? (facts.repo?.includes("/") && !facts.repo.includes(":") ? `https://github.com/${facts.repo}` : "")).replace(/\/+$/, "");
     const last = (body.trim().split(/\r?\n/).at(-1) ?? "").trim().replace(/\/+$/, "");
     const ok = expected ? last === expected : hasUsableLink(last) && !/\s/.test(last);
     results.push({ rule: "has_link", ok, detail: ok ? undefined : say(`마지막 줄에 링크만 따로 두세요: ${expected || "https://…"}`, `Put the link alone on the last line: ${expected || "https://…"}`) });

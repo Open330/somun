@@ -176,3 +176,23 @@ describe("Codex review round 4", () => {
     expect(prepareIntroduction("Haejo는 앱을 엽니다.\r\n입력을 실행합니다.", options)).toBe("Haejo는 앱을 엽니다.\r\n입력을 실행합니다.");
   });
 });
+
+describe("Codex review round 5", () => {
+  it("accepts the collected source URL when there is no homepage (RSS)", () => {
+    const rss = { ...facts, repo: "blog:example.dev", repoUrl: "https://example.dev/posts/haejo", oneLiners: { ko: approved } };
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://example.dev/posts/haejo`, rss)?.ok).toBe(true);
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://github.com/blog:example.dev`, rss)?.ok).toBe(false);
+  });
+  it("does not ask the Threads repair for 해요체 while restoring the approved line", async () => {
+    const { repairPrompt } = await import("../app/draft-repair.js");
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    const user = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user;
+    const job = { id: 1, candidateId: 1, channel: "threads" as const, lang: "ko", user };
+    const restore = repairPrompt(job, { title: "", body: approved.replace("확인합니다", "확인해요") }, [{ rule: "approved_oneliner_changed", ok: false }]);
+    expect(restore).toContain("override any channel tone");
+    expect(restore).not.toContain("한국어는 해요체");
+    expect(restore).not.toContain("해요·돼요·있어요로 끝내세요");
+    const other = repairPrompt(job, { title: "", body: "다른 글" }, [{ rule: "register_mismatch", ok: false }]);
+    expect(other).toContain("한국어는 해요체");
+  });
+});
