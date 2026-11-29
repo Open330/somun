@@ -226,3 +226,30 @@ describe("Codex review round 7", () => {
     expect(draftChannelSpec(channelSpec("show_gn"), "introduction").rules).toContain("only when the README supplies a way to try it");
   });
 });
+
+describe("Codex review round 8", () => {
+  it("uses one link rule for Show GN introductions", () => {
+    const bare = { ...facts, preferLink: "tool.example", repoUrl: "https://github.com/Open330/haejo" };
+    const failed = lintDraft("show_gn", "Haejo - 도구", `${approved}\n\nDMG를 받습니다.\n\nhttps://github.com/Open330/haejo`, [], bare).filter((r) => !r.ok).map((r) => r.rule);
+    expect(failed).not.toContain("preferred_link");
+    expect(failed).not.toContain("has_link");
+  });
+  it("protects the approved line when it is wrapped at a space", async () => {
+    const { prepareIntroduction } = await import("./introduction-edit.js");
+    const wrapped = approved.replace("앱을 열고", "앱을\n열고");
+    const out = prepareIntroduction(wrapped, { channel: "threads", language: "ko", purpose: "introduction", tone: "편안한 대화체, 한국어는 해요체. 과장 없이", approved });
+    expect(out).toBe(wrapped);
+  });
+  it("does not give the Threads writer a 해요체 tone next to a formal approved line", () => {
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    const user = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user;
+    expect(user).toContain("Tone: the approved one-liner's own wording and sentence endings");
+    expect(user).not.toContain("Tone: 편안한 대화체");
+  });
+  it("does not add a mixed-register warning while the approved line needs restoring", () => {
+    const half = approved.replace("확인합니다", "확인해요");
+    const failed = lintDraft("threads", undefined, half, [], facts, "ko").filter((r) => !r.ok).map((r) => r.rule);
+    expect(failed).toContain("approved_oneliner_changed");
+    expect(failed).not.toContain("register_mixed");
+  });
+});

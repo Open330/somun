@@ -453,7 +453,8 @@ export function draftPrompt(c: CandidateLike, channel: Channel, lang: string, ex
         exampleText,
         prConditionsBlock(publicCandidate.evidence),
         "## Selected channel contract",
-        spec.identity ? `Audience: ${spec.identity.audience}\nPurpose: ${spec.identity.purpose}\nTone: ${spec.identity.tone}\nComposition: ${spec.identity.structure}` : "",
+        // 승인 문장이 있으면 그 문장의 문체가 글의 문체다. 채널 어조(해요체)를 함께 주면 같은 문장에 두 문체를 요구하게 된다.
+        spec.identity ? `Audience: ${spec.identity.audience}\nPurpose: ${spec.identity.purpose}\nTone: ${approvedOneLiner(opts.profile, lang) ? "the approved one-liner's own wording and sentence endings" : spec.identity.tone}\nComposition: ${spec.identity.structure}` : "",
         spec.rules,
         lengthInstruction(spec),
         spec.maxSentences ? `Maximum ${spec.maxSentences} sentences.` : "",

@@ -1,6 +1,6 @@
 import { introFactsHash } from "./intro-facts.js";
 import { postLength } from "./post-length.js";
-import { normalizeForMatch } from "./text-match.js";
+import { approvedPrefixEnd, normalizeForMatch } from "./text-match.js";
 import { channelSpec, draftChannelSpec, type Channel, type ChannelSpec } from "./channels.js";
 import { say as sayIn, type Locale } from "../shared/locale.js";
 import { humanVoiceChecks, narration } from "./human-voice.js";
@@ -160,11 +160,8 @@ export function requestsQuestion(instruction = ""): boolean {
 /** 승인 문장으로 시작하는 본문에서 승인 문장 뒤의 나머지(링크 등)를 돌려준다. 비교는 normalizeForMatch 기준이다. */
 function afterApproved(body: string, approved: string): string {
   // 승인 일치 판정과 같은 기준으로 자른다. 정규화로 사라지는 앞부분(공백, 폭 없는 문자)도 함께 건너뛴다.
-  const target = normalizeForMatch(approved);
-  for (let end = 1; end <= body.length; end++) {
-    if (normalizeForMatch(body.slice(0, end)).trimStart() === target) return body.slice(end);
-  }
-  return body;
+  const end = approvedPrefixEnd(body, approved);
+  return end === undefined ? body : body.slice(end);
 }
 
 export function lintDraft(channel: Channel, title: string | undefined, body: string, banned: string[] = DEFAULT_BANNED_PHRASES, facts: LintFacts = {}, locale: Locale = "ko", channelPreset?: ChannelSpec): LintResult[] {
@@ -225,7 +222,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   // 승인 문장의 종결어미도 사람이 고른 것이라 문체 규칙에서 뺀다(Threads 해요체).
   const register = approvedApplies && voiceBody === body ? undefined : registerCheck(voiceBody, spec, facts, locale);
   if (register) results.push(register);
-  results.push(...humanVoiceChecks(channel, voiceBody, voiceBody === body ? facts : { ...facts, prerequisites: undefined }, locale, { registerChecked: register !== undefined }));
+  // 승인 문장을 되돌려야 하는 글에는 문체 혼용 경고도 내지 않는다. 고칠 것은 승인 문장으로 되돌리는 것 하나다.
+  results.push(...humanVoiceChecks(channel, voiceBody, voiceBody === body ? facts : { ...facts, prerequisites: undefined }, locale, { registerChecked: register !== undefined || approvedApplies }));
   // README·홈페이지만으로 쓴 소개는 PR 원문을 쓰지 않았으므로 PR 조건 확인을 붙이지 않는다(readmeOnlyIntroduction).
   const conditionReview = facts.readmeOnly ? undefined : sourceConditionReview(facts.sourceConditionPrs ?? [], locale);
   if (conditionReview) results.push(conditionReview);
@@ -325,7 +323,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     results.push({ rule: "has_link", ok: hasUsableLink(body) });
   }
   if (spec.linkPlacement === "reply" || spec.linkPlacement === "none") results.push({ rule: "no_body_link", ok: !LINK.test(body), detail: say("이 채널의 링크 위치 설정에 따라 본문에서 URL을 빼 주세요.", "Remove URLs from the body to match this channel’s link placement.") });
-  if (facts.preferLink && channel !== "blog" && spec.linkPlacement !== "reply" && spec.linkPlacement !== "none" && channel !== "threads") {
+  // Show GN 소개는 위의 마지막 줄 링크 규칙 하나로 본다(열 수 없는 홈페이지 값이면 저장소).
+  if (facts.preferLink && channel !== "blog" && spec.linkPlacement !== "reply" && spec.linkPlacement !== "none" && channel !== "threads" && !(channel === "show_gn" && facts.purpose === "introduction")) {
     const link = facts.preferLink.replace(/\/+$/, "");
     const canonical = (value: string): string | undefined => {
       try {
