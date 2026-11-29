@@ -788,6 +788,15 @@ it("puts the homepage after the restored line on X, and leaves an edited request
   expect(edited.body).toBe("개발자를 위해 b는 줄바꿈 위치를 고칩니다. https://b.dev");
 });
 
+it("does not swap one unreleased feature for another when restoring", async () => {
+  withProfile();
+  ctx.db.update(schema.repoProfiles).set({ edits: { oneLinerKo: approvedLine, unreleased: ["줄바꿈 위치", "자동 배포"] } }).run();
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "", body: "b는 자동 배포를 해 줍니다. https://b.dev" }));
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true });
+  await processServerJob(ctx);
+  expect(ctx.db.select().from(schema.drafts).get()!.body).toBe("b는 자동 배포를 해 줍니다. https://b.dev");
+});
+
 it("does not restore an approved line that brings in a new violation", async () => {
   withProfile();
   // 승인 문장에 나중에 '공개하지 않은 기능'으로 표시한 낱말이 있으면 복원판은 새 위반을 들여온다.

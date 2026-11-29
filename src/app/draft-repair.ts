@@ -4,7 +4,6 @@ import { and, eq } from "drizzle-orm";
 import { channelSpec, draftChannelSpec, lengthInstruction, submittedTitle, type Channel, type CustomChannel } from "../core/channels.js";
 import { draftLintFacts, requestsQuestion, type LintResult } from "../core/lint.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
-import { isBetterRepair } from "../core/draft-repair.js";
 import { prepareIntroduction } from "../core/introduction-edit.js";
 import { approvedLineOf, draftPurposeOf, instructionOf } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
@@ -23,7 +22,7 @@ import type { Evidence } from "../shared/types.js";
  */
 
 /** 모델이 다시 쓰면 고칠 수 있는 린트. 사람이 판단할 일(사실 확인 등)이 아니라 형식·표현·근거 위반이다. */
-export const REPAIRABLE = new Set(["introduction_name_missing", "approved_oneliner_changed", "introduction_repeated_sentence", "introduction_habit_question", "register_mismatch", "no_body_link", "question_specificity", "endorsement_need_review", "sentence_count", "length", "title_length", "outline_structure", "sections", "open_question", "avoid_terms", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_transliterated_names", "mixed_korean_terms", "mixed_language", "wrong_language", "banned_phrases", "paragraphs", "has_link", "preferred_link", "no_exclamation", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "author_role_need_review", "no_invented_limit", "repo_name", "no_vote_request", "title_format", "foreign_script"]);
+export const REPAIRABLE = new Set(["introduction_name_missing", "approved_oneliner_changed", "introduction_repeated_sentence", "introduction_habit_question", "register_mismatch", "no_body_link", "question_specificity", "endorsement_need_review", "sentence_count", "length", "title_length", "outline_structure", "sections", "open_question", "avoid_terms", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_transliterated_names", "mixed_korean_terms", "mixed_language", "wrong_language", "banned_phrases", "paragraphs", "has_link", "preferred_link", "no_exclamation", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "author_role_need_review", "no_invented_limit", "repo_name", "no_vote_request", "title_format", "foreign_script", "introduction_try_path"]);
 
 type DraftJob = { id: number; candidateId: number; channel?: Channel | null; lang?: string; editorInstruction?: string; user: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string };
 
@@ -75,8 +74,9 @@ export function approvedLineFallback(ctx: AppContext, ownerId: string, job: Draf
   const link = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : facts.preferLink ?? (facts.repo ? `https://github.com/${facts.repo}` : "");
   const composed = { title: "", body: link ? `${approved}\n${link}` : approved };
   const after = draftIssues(ctx, ownerId, job, composed);
-  // 일반 보정과 같은 기준: 위반이 줄고 새 위반(공개하지 않은 기능 등)이 없어야 한다.
-  if (!after || after.some((issue) => issue.rule === "approved_oneliner_changed") || !isBetterRepair(issues, after)) return undefined;
+  // 고칠 수 있는 위반이 하나도 없는 판만 쓴다. 위반을 맞바꾸는 비교(공개하지 않은 기능 A↔B 등)는 경계 사례가 끝없이 나왔다(Codex 검토 2회).
+  // 승인 문장은 전제어 검사에서 빠진다(PR #102): X·Threads 소개는 승인 문장+링크가 글 전부라는 결정이다.
+  if (!after || after.length > 0) return undefined;
   return composed;
 }
 

@@ -140,3 +140,23 @@ describe("Codex review round 1", () => {
     expect(prepareIntroduction(multi, { channel: "threads", language: "ko", purpose: "introduction", tone: "편안한 대화체, 한국어는 해요체. 과장 없이", approved: approvedLineOf(user) })).toBe(multi);
   });
 });
+
+describe("Codex review round 2", () => {
+  const readme = { ...facts, preferLink: "https://open330.github.io/haejo/", sourceText: "Download the DMG from Releases." };
+  it("requires the expected link alone on the last line", () => {
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nDMG를 받습니다.\n\nhttps://open330.github.io/haejo`, readme)?.ok).toBe(true);
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://open330.github.io/haejo/ 에서 DMG를 받습니다.`, readme)?.ok).toBe(false);
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nDMG를 받습니다.\n\nhttps://evil.example`, readme)?.ok).toBe(false);
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://github.com/Open330/haejo`)?.ok).toBe(true);
+  });
+  it("asks for a try-it paragraph when the README has install or download steps", () => {
+    expect(rule("introduction_try_path", "Haejo - 도구", `${approved}\n\nhttps://open330.github.io/haejo/`, readme)?.ok).toBe(false);
+    expect(rule("introduction_try_path", "Haejo - 도구", `${approved}\n\n릴리스 페이지에서 DMG를 받습니다.\n\nhttps://open330.github.io/haejo/`, readme)?.ok).toBe(true);
+    expect(rule("introduction_try_path", "Haejo - 도구", `${approved}\n\nhttps://open330.github.io/haejo/`, { ...readme, sourceText: "A tool." })).toBeUndefined();
+  });
+  it("does not flag kana in the exact project name", () => {
+    const kanaFacts = { ...facts, publicName: "カナ", oneLiners: undefined };
+    expect(rule("foreign_script", "カナ - 작업 상태 관리", "カナ는 작업 상태를 보여 줍니다.", kanaFacts)?.ok).toBe(true);
+    expect(rule("foreign_script", "カナ - 작업 エージェント", "カナ는 작업 상태를 보여 줍니다.", kanaFacts)?.ok).toBe(false);
+  });
+});

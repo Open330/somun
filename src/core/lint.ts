@@ -259,7 +259,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   }
   // 한국어 글에 섞인 일본어 가나(“에ージェント”, 2026-11-29 flash-lite). 본문에 한글이 없어도(링크만) 제목을 본다. 코드·링크 안은 본문 언어가 아니다.
   if (/[가-힣]/.test(body) || facts.language?.toLowerCase().split("-")[0] === "ko") {
-    const kana = [...new Set([...text.replace(/```[\s\S]*?(?:```|$)|`[^`]*`|https?:\/\/\S+/g, "").matchAll(/[^\s]*[\p{Script=Hiragana}\p{Script=Katakana}][^\s]*/gu)].map((m) => m[0]))];
+    const name = facts.publicName?.trim();
+    const kana = [...new Set([...text.replace(/```[\s\S]*?(?:```|$)|`[^`]*`|https?:\/\/\S+/g, "").split(name || "\u0000").join(" ").matchAll(/[^\s]*[\p{Script=Hiragana}\p{Script=Katakana}][^\s]*/gu)].map((m) => m[0]))];
     results.push({ rule: "foreign_script", ok: kana.length === 0, detail: kana.length ? say(`한국어 글에 일본어 글자가 섞였습니다: ${kana.slice(0, 3).join(", ")}. 한국어로 고쳐 주세요.`, `Japanese characters appear in the Korean post: ${kana.slice(0, 3).join(", ")}. Rewrite them in Korean.`) : undefined, args: kana.length ? { phrases: kana.slice(0, 3).join(", ") } : undefined });
   }
   if (/[가-힣]/.test(body)) {
@@ -308,8 +309,19 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     results.push({ rule: "no_invented_limit", ok: !invented, detail: invented ? say("제공된 근거에 없는 한계 표현입니다. 원문을 확인해 주세요.", "This limitation is not in the evidence. Check the source.") : undefined });
   }
 
-  // Show GN 첫 소개는 마지막 줄에 링크가 있어야 한다(홈페이지가 없으면 저장소). 업데이트 글은 제출 링크 칸을 쓴다.
-  if (channel === "x" || channel === "linkedin" || channel === "disquiet" || (channel === "show_gn" && facts.purpose === "introduction") || (channel.startsWith("custom_") && spec.linkPlacement === "body")) {
+  // Show GN 첫 소개는 마지막 줄이 받은 링크 하나다(홈페이지, 없으면 저장소). 업데이트 글은 제출 링크 칸을 쓴다.
+  if (channel === "show_gn" && facts.purpose === "introduction") {
+    const expected = (facts.preferLink ?? (facts.repo ? `https://github.com/${facts.repo}` : "")).replace(/\/+$/, "");
+    const last = (body.trim().split(/\r?\n/).at(-1) ?? "").trim().replace(/\/+$/, "");
+    const ok = expected ? last === expected : hasUsableLink(last) && !/\s/.test(last);
+    results.push({ rule: "has_link", ok, detail: ok ? undefined : say(`마지막 줄에 링크만 따로 두세요: ${expected || "https://…"}`, `Put the link alone on the last line: ${expected || "https://…"}`) });
+    // README에 설치·내려받기 단서가 있으면 승인 문장 다음에 써 보는 경로 문단이 있어야 한다. 문단이 그 경로인지는 판정하지 않는다.
+    const tryable = /\b(?:install|download|brew|npm|npx|pip|cargo|curl|releases?)\b|설치|내려받|다운로드/i.test(facts.sourceText ?? "");
+    if (tryable && voiceBody !== body) {
+      const middle = voiceBody.replace(/https?:\/\/\S+/g, "").trim();
+      results.push({ rule: "introduction_try_path", ok: middle.length > 0, detail: middle ? undefined : say("승인 문장 다음 문단에 README에 있는 설치·실행 방법(가입 없이 써 보는 경로)을 써 주세요.", "Add a paragraph after the approved line with the README's install or run steps (a way to try it without signing up).") });
+    }
+  } else if (channel === "x" || channel === "linkedin" || channel === "disquiet" || (channel.startsWith("custom_") && spec.linkPlacement === "body")) {
     results.push({ rule: "has_link", ok: hasUsableLink(body) });
   }
   if (spec.linkPlacement === "reply" || spec.linkPlacement === "none") results.push({ rule: "no_body_link", ok: !LINK.test(body), detail: say("이 채널의 링크 위치 설정에 따라 본문에서 URL을 빼 주세요.", "Remove URLs from the body to match this channel’s link placement.") });
