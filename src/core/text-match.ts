@@ -10,8 +10,14 @@ export function approvedPrefixEnd(body: string, approved: string): number | unde
   const target = normalizeForMatch(approved).trim();
   // 정규화한 본문이 승인 문장으로 시작하지 않으면 위치를 찾지 않는다(긴 본문에서 제곱 시간이 걸린다, Codex 검토 10회).
   if (!target || !normalizeForMatch(body).trimStart().startsWith(target)) return undefined;
-  for (let end = 1; end <= body.length; end++) {
-    if (normalizeForMatch(body.slice(0, end)).trimStart() === target) return end;
+  // 정규화한 접두어의 길이는 end에 따라 줄지 않는다. 승인 문장 길이에 닿는 가장 작은 end를 이분 탐색으로 찾는다(긴 공백에서도 n log n).
+  const at = (end: number) => normalizeForMatch(body.slice(0, end)).trimStart();
+  let lo = 1, hi = body.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (at(mid).length >= target.length) hi = mid; else lo = mid + 1;
   }
+  // 경계에서 NFKC 조합이 달라질 수 있어 몇 글자 뒤까지 확인한다.
+  for (let end = lo; end <= Math.min(body.length, lo + 4); end++) if (at(end) === target) return end;
   return undefined;
 }

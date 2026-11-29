@@ -7,7 +7,7 @@ import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { approvedPrefixEnd } from "../core/text-match.js";
 import { approvedFits } from "../core/post-length.js";
 import { prepareIntroduction } from "../core/introduction-edit.js";
-import { approvedLineOf, draftPurposeOf, instructionOf } from "../core/prompts.js";
+import { draftPurposeOf, instructionOf } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
 import type { AppContext } from "./context.js";
 import { NotFoundError } from "./context.js";
@@ -23,7 +23,7 @@ import { lintDraftFor } from "./pipeline.js";
 /** 모델이 다시 쓰면 고칠 수 있는 린트. 사람이 판단할 일(사실 확인 등)이 아니라 형식·표현·근거 위반이다. */
 export const REPAIRABLE = new Set(["introduction_name_missing", "approved_oneliner_changed", "introduction_repeated_sentence", "introduction_habit_question", "register_mismatch", "no_body_link", "question_specificity", "endorsement_need_review", "sentence_count", "length", "title_length", "outline_structure", "sections", "open_question", "avoid_terms", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_transliterated_names", "mixed_korean_terms", "mixed_language", "wrong_language", "banned_phrases", "paragraphs", "has_link", "preferred_link", "no_exclamation", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "author_role_need_review", "no_invented_limit", "repo_name", "no_vote_request", "title_format", "foreign_script"]);
 
-type DraftJob = { id: number; candidateId: number; channel?: Channel | null; lang?: string; editorInstruction?: string; user: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string };
+type DraftJob = { id: number; candidateId: number; channel?: Channel | null; lang?: string; editorInstruction?: string; /** 요청이 그대로 쓰라고 한 승인 문장(job meta). */ approvedLine?: string; user: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string };
 
 export function readDraft(channel: Channel, json: unknown, customChannels: CustomChannel[] = []): { title?: string; body: string } {
   const r = (json ?? {}) as { title?: unknown; body?: unknown };
@@ -36,7 +36,7 @@ export function readJobDraft(job: DraftJob, json: unknown, customChannels: Custo
     return job.sourceExcerpt.adapted ? { ...draft, body: prepareIntroduction(draft.body, { channel: job.channel ?? "x", language: job.lang ?? "ko", purpose: "introduction", tone: channelSpec(job.channel ?? "x", customChannels).identity?.tone, bannedPhrases }) } : draft;
   }
   const draft = readDraft(job.channel as Channel, json, customChannels);
-  return { ...draft, body: prepareIntroduction(draft.body, { channel: job.channel ?? "", language: job.lang, purpose: draftPurposeOf(null, job.user), tone: channelSpec(job.channel as Channel, customChannels).identity?.tone, editorInstruction: instructionOf(job.user, job), bannedPhrases, approved: instructionOf(job.user, job)?.trim() ? undefined : approvedLineOf(job.user) }) };
+  return { ...draft, body: prepareIntroduction(draft.body, { channel: job.channel ?? "", language: job.lang, purpose: draftPurposeOf(null, job.user), tone: channelSpec(job.channel as Channel, customChannels).identity?.tone, editorInstruction: instructionOf(job.user, job), bannedPhrases, approved: instructionOf(job.user, job)?.trim() ? undefined : job.approvedLine }) };
 }
 
 /** 고칠 수 있는 린트 위반. 본문이 비었으면 null(비교할 수 없는 결과). */
@@ -114,7 +114,7 @@ export function repairPrompt(job: DraftJob, json: unknown, issues: LintResult[],
     // 승인 문장이 있는 작업은 다른 위반을 고칠 때도 승인 문장의 어미를 지킨다(채널 해요체를 요구하면 고친 판이 승인 위반으로 버려진다).
     // lint가 승인 문장을 요구하는 경우에만 그대로 두라고 한다. 프롬프트에 승인 문장이 있다는 것은 편집 지시가 없고 승인 문장+링크가 글자 수 안이라는 뜻이다(draftPrompt).
     // 이미 어겼거나, 지금 지키고 있을 때(다른 이유의 길이 초과는 덧붙은 부분을 지우면 된다).
-    const approvedLine = instructionOf(job.user, job)?.trim() ? undefined : approvedLineOf(job.user);
+    const approvedLine = instructionOf(job.user, job)?.trim() ? undefined : job.approvedLine;
     // 예전 프롬프트에는 글자 수 확인 없이 승인 문장이 들어 있을 수 있어 lint와 같은 판단(approvedFits)을 다시 한다. X 링크는 주소와 상관없이 23자로 센다.
     const approvedFix = issues.some((l) => l.rule === "approved_oneliner_changed") || Boolean(approvedLine && approvedPrefixEnd(prev.body, approvedLine) !== undefined && approvedFits(job.channel, spec, approvedLine, spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : "https://a.co"));
     return [
@@ -176,7 +176,7 @@ export function repairPrompt(job: DraftJob, json: unknown, issues: LintResult[],
     spec.identity ? `Use this tone in every sentence: ${spec.identity.tone}.\nKeep this composition and closing: ${spec.identity.structure}.` : "Keep the original draft’s register and the requested channel structure.",
     spec.maxSentences ? `Maximum ${spec.maxSentences} sentences including the closing question.` : "",
     // Show GN 소개의 승인 첫 문단: 그 문단을 그대로 두고 뒤 문단을 그 문단의 문체에 맞춘다(이전 초안의 문체가 아니라).
-    job.channel === "show_gn" && purpose === "introduction" && !instructionOf(job.user, job)?.trim() && approvedLineOf(job.user)
+    job.channel === "show_gn" && purpose === "introduction" && !instructionOf(job.user, job)?.trim() && job.approvedLine
       ? "Keep the approved first paragraph word for word, and write every later paragraph in the same register (sentence endings) as that paragraph. Preserve factual grounding, title/length limits and link placement."
       : issues.some((l) => l.rule === "register_mismatch")
       ? "Use the selected channel’s 해요체 rather than the previous draft’s incorrect formal register. Preserve factual grounding, title/length limits and link placement."
@@ -206,7 +206,7 @@ function checkLocalResultInTransaction(ctx: AppContext, ownerId: string, id: num
   if (j.kind !== "draft" || !j.channel || !worthRepairing(ctx, ownerId, j.candidateId)) return { issues: [] };
   let json: unknown;
   try { json = JSON.parse(input.resultJson); } catch { return { issues: [] }; }
-  const job = { id: j.id, candidateId: j.candidateId, channel: j.channel as Channel, lang: j.lang ?? undefined, editorInstruction: j.meta?.editorInstruction, sourceExcerpt: j.meta?.sourceExcerpt, schemaJson: j.schemaJson, user: j.user };
+  const job = { id: j.id, candidateId: j.candidateId, channel: j.channel as Channel, lang: j.lang ?? undefined, editorInstruction: j.meta?.editorInstruction, approvedLine: j.meta?.approvedLine, sourceExcerpt: j.meta?.sourceExcerpt, schemaJson: j.schemaJson, user: j.user };
   const introductionEdit = Boolean(job.sourceExcerpt?.adapted && job.sourceExcerpt.sourceBody === undefined);
   if (job.sourceExcerpt?.adapted && job.sourceExcerpt.sourceBody === undefined) {
     const selected = readSourceExcerptResult(json, job.sourceExcerpt, job.schemaJson);

@@ -50,8 +50,10 @@ function retireSeeds(ctx: AppContext, ownerId: string, channel: string, lang: st
 /** 복사한 초안 하나 = 내 예시 하나. 다시 복사하면 같은 예시를 최신 본문으로 바꾼다. */
 function upsertOwnExample(ctx: AppContext, ownerId: string, d: { id: number; channel: string; lang: string; candidateId: number; version: number }, input: { title?: string; body: string }, source: "approved" | "edited", now: number) {
   const existing = ctx.db.select({ id: schema.examples.id }).from(schema.examples).where(and(eq(schema.examples.ownerId, ownerId), eq(schema.examples.draftId, d.id))).get();
-  if (existing) ctx.db.update(schema.examples).set({ title: input.title ?? null, body: input.body, source, active: true, createdAt: now }).where(eq(schema.examples.id, existing.id)).run();
-  else ctx.db.insert(schema.examples).values({ ownerId, channel: d.channel, lang: d.lang, title: input.title ?? null, body: input.body, source, note: `candidate ${d.candidateId} v${d.version}`, draftId: d.id, active: true, createdAt: now }).run();
+  // 예시에는 실제로 제출하는 제목을 남긴다(Show GN 게시판 접두어 제외).
+  const title = input.title === undefined ? null : submittedTitle(d.channel as Channel, input.title) || null;
+  if (existing) ctx.db.update(schema.examples).set({ title, body: input.body, source, active: true, createdAt: now }).where(eq(schema.examples.id, existing.id)).run();
+  else ctx.db.insert(schema.examples).values({ ownerId, channel: d.channel, lang: d.lang, title, body: input.body, source, note: `candidate ${d.candidateId} v${d.version}`, draftId: d.id, active: true, createdAt: now }).run();
   retireSeeds(ctx, ownerId, d.channel, d.lang);
 }
 

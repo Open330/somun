@@ -360,9 +360,11 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   // Show GN 첫 소개는 마지막 줄이 받은 링크 하나다(홈페이지, 없으면 저장소). 업데이트 글은 제출 링크 칸을 쓴다.
   if (channel === "show_gn" && facts.purpose === "introduction") {
     // 생성 프롬프트와 같은 값(introductionLink)을 기대한다.
-    const expected = introductionLink({ homepage: facts.preferLink, repoUrl: facts.repoUrl, repo: facts.repo }).replace(/\/+$/, "");
-    const last = (body.trim().split(/\r?\n/).at(-1) ?? "").trim().replace(/\/+$/, "");
-    const ok = expected ? last === expected : hasUsableLink(last) && !/\s/.test(last);
+    const expected = introductionLink({ homepage: facts.preferLink, repoUrl: facts.repoUrl, repo: facts.repo });
+    const last = (body.trim().split(/\r?\n/).at(-1) ?? "").trim();
+    // 경로 끝의 /만 무시한다. 쿼리·조각은 목적지를 바꾸므로 그대로 비교한다.
+    const canonical = (value: string) => { try { const url = new URL(value); url.pathname = url.pathname.replace(/\/+$/, "") || "/"; return url.href; } catch { return undefined; } };
+    const ok = expected ? !/\s/.test(last) && canonical(last) !== undefined && canonical(last) === canonical(expected) : hasUsableLink(last) && !/\s/.test(last);
     results.push({ rule: "has_link", ok, detail: ok ? undefined : say(`마지막 줄에 링크만 따로 두세요: ${expected || "https://…"}`, `Put the link alone on the last line: ${expected || "https://…"}`) });
   } else if (channel === "x" || channel === "linkedin" || channel === "disquiet" || (channel.startsWith("custom_") && spec.linkPlacement === "body")) {
     results.push({ rule: "has_link", ok: hasUsableLink(body) });

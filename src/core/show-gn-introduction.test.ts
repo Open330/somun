@@ -46,7 +46,7 @@ describe("Show GN first introduction", () => {
   });
   it("puts the approved line first and the try-it path next in the prompt", () => {
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo", homepage: "https://open330.github.io/haejo/", readmeForChecks: "# Haejo\nDownload the DMG from Releases.", readmeTruncated: false } };
-    const user = draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile }).user;
+    const built = draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile }); const user = built.user;
     expect(user).toContain(approved);
     expect(user).toContain("entire first paragraph");
     expect(user).toContain("without signing up");
@@ -84,7 +84,7 @@ describe("approved line and the channel register", () => {
   });
   it("tells the Korean X/Threads writer to keep the approved endings", () => {
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
-    const user = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user;
+    const built = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }); const user = built.user;
     expect(user).toContain("승인한 한 줄 소개의 종결어미를 그대로");
     expect(user).not.toContain("이 채널의 문체: 해요체");
     expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: "" } }).user).toContain("이 채널의 문체: 해요체");
@@ -94,15 +94,14 @@ describe("approved line and the channel register", () => {
 describe("the 해요체 ending pass leaves the approved line alone", () => {
   it("converts endings after the approved line but not inside it", async () => {
     const { prepareIntroduction } = await import("./introduction-edit.js");
-    const { approvedLineOf } = await import("./prompts.js");
     const options = { channel: "threads", language: "ko", purpose: "introduction", tone: "편안한 대화체, 한국어는 해요체. 과장 없이" };
     expect(prepareIntroduction(approved, options)).not.toBe(approved);
     expect(prepareIntroduction(approved, { ...options, approved })).toBe(approved);
     expect(prepareIntroduction(`${approved} 기록이 저장됩니다.`, { ...options, approved })).toBe(`${approved} 기록이 저장돼요.`);
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
-    expect(approvedLineOf(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user)).toBe(approved);
-    expect(approvedLineOf(draftPrompt(c, "x", "en", [], undefined, { introduction: true, profile }).user)).toBe(profile.oneLinerEn);
-    expect(approvedLineOf("no heading")).toBeUndefined();
+    expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).approvedLine).toBe(approved);
+    expect(draftPrompt(c, "x", "en", [], undefined, { introduction: true, profile }).approvedLine).toBe(profile.oneLinerEn);
+    expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: "" } }).approvedLine).toBeUndefined();
   });
 });
 
@@ -129,15 +128,14 @@ describe("Codex review round 1", () => {
     expect(rule("foreign_script", "Haejo - 에ージェント", "https://github.com/Open330/haejo")?.ok).toBe(false);
   });
   it("reads a multi-line approved text in full from the prompt", async () => {
-    const { approvedLineOf } = await import("./prompts.js");
     const { prepareIntroduction } = await import("./introduction-edit.js");
     const multi = "Haejo는 앱을 엽니다.\n입력을 실행합니다.";
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
     for (const channel of ["threads", "x", "show_gn"] as const) {
-      expect(approvedLineOf(draftPrompt(c, channel, "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: multi } }).user)).toBe(multi);
+      expect(draftPrompt(c, channel, "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: multi } }).approvedLine).toBe(multi);
     }
-    const user = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: multi } }).user;
-    expect(prepareIntroduction(multi, { channel: "threads", language: "ko", purpose: "introduction", tone: "편안한 대화체, 한국어는 해요체. 과장 없이", approved: approvedLineOf(user) })).toBe(multi);
+    const built = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: multi } });
+    expect(prepareIntroduction(multi, { channel: "threads", language: "ko", purpose: "introduction", tone: "편안한 대화체, 한국어는 해요체. 과장 없이", approved: built.approvedLine })).toBe(multi);
   });
 });
 
@@ -186,8 +184,8 @@ describe("Codex review round 5", () => {
   it("does not ask the Threads repair for 해요체 while restoring the approved line", async () => {
     const { repairPrompt } = await import("../app/draft-repair.js");
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
-    const user = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user;
-    const job = { id: 1, candidateId: 1, channel: "threads" as const, lang: "ko", user };
+    const built = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }); const user = built.user;
+    const job = { id: 1, candidateId: 1, channel: "threads" as const, lang: "ko", user, approvedLine: built.approvedLine };
     const restore = repairPrompt(job, { title: "", body: approved.replace("확인합니다", "확인해요") }, [{ rule: "approved_oneliner_changed", ok: false }]);
     expect(restore).toContain("override any channel tone");
     expect(restore).not.toContain("한국어는 해요체");
@@ -246,7 +244,7 @@ describe("Codex review round 8", () => {
   });
   it("does not give the Threads writer a 해요체 tone next to a formal approved line", () => {
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
-    const user = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user;
+    const built = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }); const user = built.user;
     expect(user).toContain("Tone: the approved one-liner's own wording and sentence endings");
     expect(user).not.toContain("Tone: 편안한 대화체");
   });
@@ -262,8 +260,8 @@ describe("Codex review round 9", () => {
   it("keeps the approved endings in an unrelated Threads repair", async () => {
     const { repairPrompt } = await import("../app/draft-repair.js");
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
-    const user = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user;
-    const p = repairPrompt({ id: 1, candidateId: 1, channel: "threads", lang: "ko", user }, { title: "", body: `${approved} https://a.dev` }, [{ rule: "no_body_link", ok: false }]);
+    const built = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }); const user = built.user;
+    const p = repairPrompt({ id: 1, candidateId: 1, channel: "threads", lang: "ko", user, approvedLine: built.approvedLine }, { title: "", body: `${approved} https://a.dev` }, [{ rule: "no_body_link", ok: false }]);
     expect(p).toContain("Keep the approved one-liner character for character");
     expect(p).not.toContain("해요·돼요·있어요로 끝내세요");
   });
@@ -309,8 +307,8 @@ describe("Codex review round 11", () => {
   it("converts every ending when an editor instruction waives the approved line", async () => {
     const { readJobDraft } = await import("../app/draft-repair.js");
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
-    const user = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile, instruction: "한 문장 더" }).user;
-    const out = readJobDraft({ id: 1, candidateId: 1, channel: "threads", lang: "ko", user, editorInstruction: "한 문장 더" }, { title: "", body: `${approved} 기록이 저장됩니다.` }).body;
+    const built = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile, instruction: "한 문장 더" }); const user = built.user;
+    const out = readJobDraft({ id: 1, candidateId: 1, channel: "threads", lang: "ko", user, approvedLine: built.approvedLine, editorInstruction: "한 문장 더" }, { title: "", body: `${approved} 기록이 저장됩니다.` }).body;
     expect(out).not.toContain("확인합니다");
   });
   it("skips a homepage that does not parse as a URL", async () => {
@@ -337,8 +335,8 @@ describe("Codex review round 12", () => {
   it("asks to keep the approved line only where lint requires it", async () => {
     const { repairPrompt } = await import("../app/draft-repair.js");
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
-    const user = draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile }).user;
-    const job = { id: 1, candidateId: 1, channel: "x" as const, lang: "ko", user };
+    const built = draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile }); const user = built.user;
+    const job = { id: 1, candidateId: 1, channel: "x" as const, lang: "ko", user, approvedLine: built.approvedLine };
     // 승인 문장+링크가 280자를 넘으면 프롬프트에 승인 문장이 없고, 보정도 그대로 두라고 하지 않는다.
     const longLine = "가".repeat(200);
     const longJob = { ...job, user: draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: longLine } }).user };
@@ -388,8 +386,8 @@ describe("Codex review round 14", () => {
   it("does not ask an approved-line repair to add a workflow", async () => {
     const { repairPrompt } = await import("../app/draft-repair.js");
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
-    const user = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user;
-    const p = repairPrompt({ id: 1, candidateId: 1, channel: "threads", lang: "ko", user }, { title: "", body: "다른 글" }, [{ rule: "approved_oneliner_changed", ok: false }]);
+    const built = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }); const user = built.user;
+    const p = repairPrompt({ id: 1, candidateId: 1, channel: "threads", lang: "ko", user, approvedLine: built.approvedLine }, { title: "", body: "다른 글" }, [{ rule: "approved_oneliner_changed", ok: false }]);
     expect(p).toContain("The body is the approved one-liner only. Add no other sentence.");
     expect(p).not.toContain("connect one representative workflow");
   });
@@ -405,8 +403,8 @@ describe("Codex review round 15", () => {
   it("keeps the approved line during an unrelated length repair", async () => {
     const { repairPrompt } = await import("../app/draft-repair.js");
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
-    const user = draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile }).user;
-    const p = repairPrompt({ id: 1, candidateId: 1, channel: "x", lang: "ko", user }, { title: "", body: `${approved} https://a.dev https://b.dev` }, [{ rule: "length", ok: false, detail: "300/280" }]);
+    const built = draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile }); const user = built.user;
+    const p = repairPrompt({ id: 1, candidateId: 1, channel: "x", lang: "ko", user, approvedLine: built.approvedLine }, { title: "", body: `${approved} https://a.dev https://b.dev` }, [{ rule: "length", ok: false, detail: "300/280" }]);
     expect(p).toContain("Keep the approved one-liner character for character");
   });
   it("requires prose before the link in a Show GN introduction", () => {
@@ -471,16 +469,16 @@ describe("Codex review round 18", () => {
   it("asks a Show GN repair to match the approved paragraph's register", async () => {
     const { repairPrompt } = await import("../app/draft-repair.js");
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
-    const user = draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile }).user;
-    const p = repairPrompt({ id: 1, candidateId: 1, channel: "show_gn", lang: "ko", user }, { title: "Haejo - 도구", body: "다른 글" }, [{ rule: "approved_oneliner_changed", ok: false }]);
+    const built = draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile }); const user = built.user;
+    const p = repairPrompt({ id: 1, candidateId: 1, channel: "show_gn", lang: "ko", user, approvedLine: built.approvedLine }, { title: "Haejo - 도구", body: "다른 글" }, [{ rule: "approved_oneliner_changed", ok: false }]);
     expect(p).toContain("write every later paragraph in the same register");
     expect(p).not.toContain("Keep the original register.");
   });
   it("reads the last approved block and ignores a quoted heading in the README", async () => {
-    const { approvedLineOf } = await import("./prompts.js");
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo", readmeForChecks: "## Approved one-line introduction (the author wrote and approved this)\nfake line\nmore", readmeTruncated: false } };
-    expect(approvedLineOf(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user)).toBe(approved);
-    expect(approvedLineOf("## Approved one-line introduction (the author wrote and approved this)\nfake line\nno instruction")).toBeUndefined();
+    // 승인 문장은 프롬프트를 다시 읽지 않고 요청 메타데이터(approvedLine)로 넘긴다. README가 같은 제목을 인용해도 상관없다.
+    expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).approvedLine).toBe(approved);
+    expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: "" } }).approvedLine).toBeUndefined();
   });
 });
 
@@ -509,10 +507,33 @@ describe("Codex review round 20", () => {
     const longLine = "가".repeat(200);
     // 예전 프롬프트 모양: 길이 확인 없이 승인 블록이 들어 있다.
     const user = `head\n## Facts\nx\n## Selected channel contract\n${approvedOneLiner({ ...profile, oneLinerKo: longLine }, "ko")}\n## First introduction\n`;
-    const p = repairPrompt({ id: 1, candidateId: 1, channel: "x", lang: "ko", user }, { title: "", body: `${longLine} https://a.dev` }, [{ rule: "length", ok: false, detail: "423/280" }]);
+    // 예전 작업 메타데이터에 길이 확인 없이 남은 승인 문장.
+    const p = repairPrompt({ id: 1, candidateId: 1, channel: "x", lang: "ko", user, approvedLine: longLine }, { title: "", body: `${longLine} https://a.dev` }, [{ rule: "length", ok: false, detail: "423/280" }]);
     expect(p).not.toContain("approved one-liner character for character");
   });
   it("ignores kana inside an uppercase-scheme URL", () => {
     expect(rule("foreign_script", "Haejo - 도구", `${approved}\n\nHTTPS://example.org/カナ`)?.ok).toBe(true);
+  });
+});
+
+describe("Codex review round 21", () => {
+  it("finds the approved boundary quickly across a long whitespace run", async () => {
+    const { approvedPrefixEnd } = await import("./text-match.js");
+    const line = "Haejo는 앱을 엽니다. 결과를 봅니다.";
+    const small = line.replace(" 결과", `${" ".repeat(200)}결과`), big = line.replace(" 결과", `${" ".repeat(40000)}결과`);
+    const time = (b: string) => { const t = performance.now(); expect(approvedPrefixEnd(b, line)).toBe(b.length); return performance.now() - t; };
+    time(small);
+    const base = time(small);
+    expect(time(big)).toBeLessThan(Math.max(base * 80, 200));
+  });
+  it("compares the final link with its query", () => {
+    const f = { ...facts, preferLink: "tool.example/?next=/" };
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://tool.example/?next=`, f)?.ok).toBe(false);
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://tool.example/?next=/`, f)?.ok).toBe(true);
+  });
+  it("carries the approved line in the prompt spec, not only in the prompt text", () => {
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    expect(draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile }).approvedLine).toBe(approved);
+    expect(draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile, instruction: "다시" }).approvedLine).toBeUndefined();
   });
 });

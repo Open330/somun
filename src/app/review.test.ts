@@ -423,3 +423,10 @@ it("lints the submitted Show GN title, without the board prefix", () => {
   const saved = saveDraftEdit(ctx, OWNER, id, { title: "Show GN: tool - 기록 정리", body: "tool은 기록을 정리합니다.\n\nhttps://github.com/me/tool", markCopied: true });
   expect(saved.lint.filter((r) => !r.ok).map((r) => r.rule)).not.toContain("title_format");
 });
+
+it("stores the submitted Show GN title in the voice example", () => {
+  const now = Date.now();
+  const id = Number(ctx.db.insert(schema.drafts).values({ ownerId: OWNER, candidateId, channel: "show_gn", lang: "ko", version: 1, title: "Show GN: tool - 기록 정리", body: "tool은 기록을 정리합니다.\n\nhttps://github.com/me/tool", lint: [], status: "proposed", model: "test", createdAt: now, updatedAt: now }).run().lastInsertRowid);
+  saveDraftEdit(ctx, OWNER, id, { title: "Show GN: tool - 기록 정리", body: "tool은 기록을 정리합니다.\n\nhttps://github.com/me/tool", markCopied: true });
+  expect(examples().find((e) => e.draftId === id)?.title).toBe("tool - 기록 정리");
+});
