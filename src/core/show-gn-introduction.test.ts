@@ -502,14 +502,9 @@ describe("Codex review round 19", () => {
 });
 
 describe("Codex review round 20", () => {
-  it("does not ask to keep an approved line that no longer fits (old prompt)", async () => {
-    const { repairPrompt } = await import("../app/draft-repair.js");
-    const longLine = "가".repeat(200);
-    // 예전 프롬프트 모양: 길이 확인 없이 승인 블록이 들어 있다.
-    const user = `head\n## Facts\nx\n## Selected channel contract\n${approvedOneLiner({ ...profile, oneLinerKo: longLine }, "ko")}\n## First introduction\n`;
-    // 예전 작업 메타데이터에 길이 확인 없이 남은 승인 문장.
-    const p = repairPrompt({ id: 1, candidateId: 1, channel: "x", lang: "ko", user, approvedLine: longLine }, { title: "", body: `${longLine} https://a.dev` }, [{ rule: "length", ok: false, detail: "423/280" }]);
-    expect(p).not.toContain("approved one-liner character for character");
+  it("never stores an approved line that does not fit, so repair need not re-estimate", () => {
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo", homepage: "https://x.music/a" } };
+    expect(draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: "가".repeat(200) } }).approvedLine).toBeUndefined();
   });
   it("ignores kana inside an uppercase-scheme URL", () => {
     expect(rule("foreign_script", "Haejo - 도구", `${approved}\n\nHTTPS://example.org/カナ`)?.ok).toBe(true);

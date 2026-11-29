@@ -5,7 +5,6 @@ import { channelSpec, draftChannelSpec, lengthInstruction, submittedTitle, type 
 import { requestsQuestion, type LintResult } from "../core/lint.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { approvedPrefixEnd } from "../core/text-match.js";
-import { approvedFits } from "../core/post-length.js";
 import { prepareIntroduction } from "../core/introduction-edit.js";
 import { draftPurposeOf, instructionOf } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
@@ -48,7 +47,7 @@ export function draftIssues(ctx: AppContext, ownerId: string, job: DraftJob, jso
   if (!d.body) return null;
   // 원문을 그대로 옮기는 발췌(adapted가 아님)는 문장을 바꿀 수 없으므로 말투 규칙을 보정 대상으로 삼지 않는다. 경고는 초안 린트에 남는다.
   const verbatim = Boolean(job.sourceExcerpt && !job.sourceExcerpt.adapted);
-  const issues = lintDraftFor(ctx, ownerId, job.candidateId, channel, d.title, d.body, purpose, { language: job.lang, editorInstruction: instructionOf(job.user, job) }).filter((l) => !l.ok && REPAIRABLE.has(l.rule) && !(verbatim && HUMAN_VOICE_RULES.has(l.rule)));
+  const issues = lintDraftFor(ctx, ownerId, job.candidateId, channel, d.title, d.body, purpose, { language: job.lang, editorInstruction: instructionOf(job.user, job), approvedLine: job.approvedLine }).filter((l) => !l.ok && REPAIRABLE.has(l.rule) && !(verbatim && HUMAN_VOICE_RULES.has(l.rule)));
   if (job.sourceExcerpt?.adapted) issues.push(...adaptedSourceIssues(d.body, (json as { sourceBody: string }).sourceBody));
   // A pending editing step, not an automatically detected semantic defect.
   // Never let this signal mask an existing repairable violation in comparison.
@@ -115,8 +114,8 @@ export function repairPrompt(job: DraftJob, json: unknown, issues: LintResult[],
     // lint가 승인 문장을 요구하는 경우에만 그대로 두라고 한다. 프롬프트에 승인 문장이 있다는 것은 편집 지시가 없고 승인 문장+링크가 글자 수 안이라는 뜻이다(draftPrompt).
     // 이미 어겼거나, 지금 지키고 있을 때(다른 이유의 길이 초과는 덧붙은 부분을 지우면 된다).
     const approvedLine = instructionOf(job.user, job)?.trim() ? undefined : job.approvedLine;
-    // 예전 프롬프트에는 글자 수 확인 없이 승인 문장이 들어 있을 수 있어 lint와 같은 판단(approvedFits)을 다시 한다. X 링크는 주소와 상관없이 23자로 센다.
-    const approvedFix = issues.some((l) => l.rule === "approved_oneliner_changed") || Boolean(approvedLine && approvedPrefixEnd(prev.body, approvedLine) !== undefined && approvedFits(job.channel, spec, approvedLine, spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : "https://a.co"));
+    // 작업 메타데이터의 승인 문장은 만들 때 이미 lint와 같은 판단(approvedFits, 실제 링크)을 거친 것이다. 다시 어림하지 않는다.
+    const approvedFix = issues.some((l) => l.rule === "approved_oneliner_changed") || Boolean(approvedLine && approvedPrefixEnd(prev.body, approvedLine) !== undefined);
     return [
       context,
       conditions,
