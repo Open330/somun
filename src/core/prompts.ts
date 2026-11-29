@@ -342,13 +342,15 @@ export const INTRODUCTION_SHAPE_EN = [
  * 긴 채널(Show GN)은 첫 문단으로 그대로 쓰고 뒤에 근거 있는 문단을 잇는다.
  */
 const APPROVED_HEADING = "## Approved one-line introduction (the author wrote and approved this)\n";
+const APPROVED_USE = /\n(?:Use this text word for word as the entire first paragraph|The body is this text word for word|The post is this text word for word)/;
 
 /** 생성 요청에 넣은 승인 문장. 후처리(어미 변환)가 사람이 고른 문장을 바꾸지 않게 할 때 쓴다. */
 export function approvedLineOf(user: string): string | undefined {
   const at = user.indexOf(APPROVED_HEADING);
   if (at < 0) return undefined;
   const rest = user.slice(at + APPROVED_HEADING.length);
-  const end = rest.indexOf("\n");
+  // 승인 문장은 여러 줄일 수 있다. 바로 뒤에 붙인 사용 지시(approvedOneLiner) 앞까지가 문장이다.
+  const end = rest.search(APPROVED_USE);
   return (end < 0 ? rest : rest.slice(0, end)).trim() || undefined;
 }
 

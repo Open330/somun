@@ -114,3 +114,29 @@ describe("Japanese script in a Korean post", () => {
     expect(failed("Tend - 코딩 에이전트 세션 관리", `${approved}\n\n\`echo こんにちは\`를 실행합니다.\nhttps://a.dev/こんにちは`)).toBe(true);
   });
 });
+
+describe("Codex review round 1", () => {
+  it("compares the Show GN approved paragraph as written", () => {
+    const lower = approved.replace("Haejo", "haejo").replace("Mac", "mac");
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", `${lower}\n\nhttps://open330.github.io/haejo/`)?.ok).toBe(false);
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", `\n  ${approved}\r\n\r\nhttps://open330.github.io/haejo/`)?.ok).toBe(true);
+  });
+  it("requires a link in a Show GN introduction even without a homepage", () => {
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\n릴리스 페이지에서 받습니다.`)?.ok).toBe(false);
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://github.com/Open330/haejo`)?.ok).toBe(true);
+  });
+  it("checks a Korean title for kana when the body has no Hangul", () => {
+    expect(rule("foreign_script", "Haejo - 에ージェント", "https://github.com/Open330/haejo")?.ok).toBe(false);
+  });
+  it("reads a multi-line approved text in full from the prompt", async () => {
+    const { approvedLineOf } = await import("./prompts.js");
+    const { prepareIntroduction } = await import("./introduction-edit.js");
+    const multi = "Haejo는 앱을 엽니다.\n입력을 실행합니다.";
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    for (const channel of ["threads", "x", "show_gn"] as const) {
+      expect(approvedLineOf(draftPrompt(c, channel, "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: multi } }).user)).toBe(multi);
+    }
+    const user = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: multi } }).user;
+    expect(prepareIntroduction(multi, { channel: "threads", language: "ko", purpose: "introduction", tone: "편안한 대화체, 한국어는 해요체. 과장 없이", approved: approvedLineOf(user) })).toBe(multi);
+  });
+});

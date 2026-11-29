@@ -212,7 +212,10 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const approved = facts.oneLiners?.ko?.trim();
     if (approved) {
       approvedApplies = true;
-      const rest = normalizeForMatch(body).trimStart().startsWith(normalizeForMatch(approved)) ? afterApproved(body, approved) : undefined;
+      // 사람이 고른 철자·대소문자·문장부호 그대로 비교한다. 앞 공백과 줄바꿈 형식만 허용한다.
+      const asWritten = (value: string) => value.normalize("NFC").replace(/\r\n?/g, "\n");
+      const opening = asWritten(body).trimStart(), line = asWritten(approved);
+      const rest = opening.startsWith(line) ? opening.slice(line.length) : undefined;
       // 승인 문장은 그 자체로 첫 문단이다. 같은 문단에 다른 문장을 이으면 승인 문장의 범위가 흐려진다.
       const kept = rest !== undefined && (!rest.trim() || /^[\t ]*\r?\n[\t ]*\r?\n/.test(rest));
       if (kept) voiceBody = rest;
@@ -254,12 +257,14 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
       .map((s) => s.segment.trim()).filter((s) => (s.match(/[가-힣]/g) ?? []).length >= 4);
     results.push({ rule: "wrong_language", ok: korean.length === 0, detail: korean.length ? say(`선택한 언어(${facts.language})가 아닌 한국어 문장이 있습니다: ${korean.slice(0, 2).join(" / ")}`, `Sentences are in Korean, not the selected language (${facts.language}): ${korean.slice(0, 2).join(" / ")}`) : undefined, args: korean.length ? { language: facts.language!, sentences: korean.slice(0, 2).join(" / ") } : undefined });
   }
+  // 한국어 글에 섞인 일본어 가나(“에ージェント”, 2026-11-29 flash-lite). 본문에 한글이 없어도(링크만) 제목을 본다. 코드·링크 안은 본문 언어가 아니다.
+  if (/[가-힣]/.test(body) || facts.language?.toLowerCase().split("-")[0] === "ko") {
+    const kana = [...new Set([...text.replace(/```[\s\S]*?(?:```|$)|`[^`]*`|https?:\/\/\S+/g, "").matchAll(/[^\s]*[\p{Script=Hiragana}\p{Script=Katakana}][^\s]*/gu)].map((m) => m[0]))];
+    results.push({ rule: "foreign_script", ok: kana.length === 0, detail: kana.length ? say(`한국어 글에 일본어 글자가 섞였습니다: ${kana.slice(0, 3).join(", ")}. 한국어로 고쳐 주세요.`, `Japanese characters appear in the Korean post: ${kana.slice(0, 3).join(", ")}. Rewrite them in Korean.`) : undefined, args: kana.length ? { phrases: kana.slice(0, 3).join(", ") } : undefined });
+  }
   if (/[가-힣]/.test(body)) {
     const found = TRANSLITERATED.flatMap(([re, en]) => [...text.matchAll(re)].map((m) => `${m[0]} → ${en}`));
     results.push({ rule: "no_transliterated_names", ok: found.length === 0, detail: found.length ? say(`이름은 원래 철자로 씁니다: ${[...new Set(found)].join(", ")}`, `Keep names in their original spelling: ${[...new Set(found)].join(", ")}`) : undefined });
-    // 한국어 글에 섞인 일본어 가나(“에ージェント”, 2026-11-29 flash-lite). 코드·링크 안은 본문 언어가 아니다.
-    const kana = [...new Set([...text.replace(/```[\s\S]*?(?:```|$)|`[^`]*`|https?:\/\/\S+/g, "").matchAll(/[^\s]*[\p{Script=Hiragana}\p{Script=Katakana}][^\s]*/gu)].map((m) => m[0]))];
-    results.push({ rule: "foreign_script", ok: kana.length === 0, detail: kana.length ? say(`한국어 글에 일본어 글자가 섞였습니다: ${kana.slice(0, 3).join(", ")}. 한국어로 고쳐 주세요.`, `Japanese characters appear in the Korean post: ${kana.slice(0, 3).join(", ")}. Rewrite them in Korean.`) : undefined, args: kana.length ? { phrases: kana.slice(0, 3).join(", ") } : undefined });
     const mixed = [...text.matchAll(/소셜[\t ]+media\b|마케팅[\t ]+copy\b/gi)].map((m) => m[0]);
     const english = englishSentences(body);
     results.push({ rule: "mixed_language", ok: english.length === 0, detail: english.length ? say(`한국어 글에 영어 문장이 그대로 있습니다: ${english.join(" / ")}`, `An English sentence was left in the Korean post: ${english.join(" / ")}`) : undefined });
@@ -303,7 +308,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     results.push({ rule: "no_invented_limit", ok: !invented, detail: invented ? say("제공된 근거에 없는 한계 표현입니다. 원문을 확인해 주세요.", "This limitation is not in the evidence. Check the source.") : undefined });
   }
 
-  if (channel === "x" || channel === "linkedin" || channel === "disquiet" || (channel.startsWith("custom_") && spec.linkPlacement === "body")) {
+  // Show GN 첫 소개는 마지막 줄에 링크가 있어야 한다(홈페이지가 없으면 저장소). 업데이트 글은 제출 링크 칸을 쓴다.
+  if (channel === "x" || channel === "linkedin" || channel === "disquiet" || (channel === "show_gn" && facts.purpose === "introduction") || (channel.startsWith("custom_") && spec.linkPlacement === "body")) {
     results.push({ rule: "has_link", ok: hasUsableLink(body) });
   }
   if (spec.linkPlacement === "reply" || spec.linkPlacement === "none") results.push({ rule: "no_body_link", ok: !LINK.test(body), detail: say("이 채널의 링크 위치 설정에 따라 본문에서 URL을 빼 주세요.", "Remove URLs from the body to match this channel’s link placement.") });

@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { channelSpec, draftChannelSpec, lengthInstruction, submittedTitle, type Channel, type CustomChannel } from "../core/channels.js";
 import { draftLintFacts, requestsQuestion, type LintResult } from "../core/lint.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
+import { isBetterRepair } from "../core/draft-repair.js";
 import { prepareIntroduction } from "../core/introduction-edit.js";
 import { approvedLineOf, draftPurposeOf, instructionOf } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
@@ -74,7 +75,8 @@ export function approvedLineFallback(ctx: AppContext, ownerId: string, job: Draf
   const link = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : facts.preferLink ?? (facts.repo ? `https://github.com/${facts.repo}` : "");
   const composed = { title: "", body: link ? `${approved}\n${link}` : approved };
   const after = draftIssues(ctx, ownerId, job, composed);
-  if (!after || after.some((issue) => issue.rule === "approved_oneliner_changed") || after.length >= issues.length) return undefined;
+  // 일반 보정과 같은 기준: 위반이 줄고 새 위반(공개하지 않은 기능 등)이 없어야 한다.
+  if (!after || after.some((issue) => issue.rule === "approved_oneliner_changed") || !isBetterRepair(issues, after)) return undefined;
   return composed;
 }
 

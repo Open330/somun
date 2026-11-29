@@ -1,7 +1,7 @@
 import { postLength } from "@core/post-length";
 import { useEffect, useRef, useState } from "react";
 import { Link, useBlocker } from "react-router-dom";
-import { channelSpec, composeLink, draftChannelSpec, type Channel, type ChannelSpec } from "@core/channels";
+import { channelSpec, composeLink, draftChannelSpec, submittedTitle, type Channel, type ChannelSpec } from "@core/channels";
 import { trackLinks } from "@core/links";
 import type { ConditionReviewState, Draft, Evidence, Publication } from "@shared/types";
 import { LintBadges, Menu, REASONS, lintDetail, targetLabel } from "../../components/ui";
@@ -182,7 +182,8 @@ export default function DraftPanel({
     setStep(latest?.status === "copied" ? "post" : "draft");
   }, [latest?.id, latest?.title, latest?.body, latest?.status, editing, initialDraftId]);
 
-  const full = spec.hasTitle ? `${title}\n\n${body}` : body;
+  // 예전에 저장된 Show GN 제목에 남은 "Show GN:"은 게시판이 다시 붙이므로 복사할 때 뺀다.
+  const full = spec.hasTitle ? `${submittedTitle(channel, title)}\n\n${body}` : body;
   // 클립보드로 가는 글. 저장된 초안은 그대로 두고 링크에만 채널 표시를 붙인다.
   const outgoing = track ? trackLinks(full, { channel, homepage }) : full;
   // 복사 전에 확인할 경고: 원자료에서 찾지 못한 수치·주장(서버의 COPY_CONFIRM_RULES). 게시하면 되돌리기 어렵다.
