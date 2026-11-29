@@ -53,6 +53,11 @@ export function introductionLink(source: { homepage?: string; repoUrl?: string; 
     // 스킴을 적은 주소는 URL로 풀리면 쓴다(IPv6 등). 점 있는 도메인 규칙은 스킴 없는 값을 고를 때만 위에서 적용했다.
     try { if (new URL(homepage).hostname) return homepage; } catch { /* 원래 주소로 */ }
   }
-  if (source.repoUrl?.trim()) return source.repoUrl.trim();
+  // 원래 주소도 절대 http(s) 주소일 때만 요구한다(RSS 항목의 상대 주소 등은 요구하지 않는다).
+  const original = source.repoUrl?.trim();
+  if (original && /^https?:\/\/\S+$/i.test(original)) {
+    try { if (new URL(original).hostname) return original; } catch { /* 요구하지 않음 */ }
+  }
+  if (original) return "";
   return source.repo?.includes("/") && !source.repo.includes(":") ? `https://github.com/${source.repo}` : "";
 }

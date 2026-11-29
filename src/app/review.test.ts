@@ -440,3 +440,12 @@ it("re-lints a saved introduction against the approved line it was checked with"
   const none = Number(ctx.db.insert(schema.drafts).values({ ownerId: OWNER, candidateId, channel: "x", lang: "ko", version: 2, body, lint: [{ rule: "approved_line", ok: true, detail: "" }], status: "proposed", model: "test", purpose: "introduction", createdAt: now, updatedAt: now }).run().lastInsertRowid);
   expect(saveDraftEdit(ctx, OWNER, none, { body, markCopied: false }).lint.filter((r) => !r.ok).map((r) => r.rule)).not.toContain("approved_oneliner_changed");
 });
+
+it("treats the recorded approved line as evidence on save", () => {
+  ctx.db.insert(schema.repoProfiles).values({ ownerId: OWNER, repo: "me/tool", readmeHash: "h", profile: { what: "", audience: "", why: "", claims: [], stage: "stable", limitations: [], naming: "tool", avoid: [] }, edits: { oneLinerKo: "tool은 새 문장입니다." }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+  const now = Date.now();
+  const line = "tool은 기록 37개를 정리해 줍니다.";
+  const body = `${line} https://github.com/me/tool`;
+  const id = Number(ctx.db.insert(schema.drafts).values({ ownerId: OWNER, candidateId, channel: "x", lang: "ko", version: 1, body, lint: [{ rule: "approved_line", ok: true, detail: line }], status: "proposed", model: "test", purpose: "introduction", createdAt: now, updatedAt: now }).run().lastInsertRowid);
+  expect(saveDraftEdit(ctx, OWNER, id, { body, markCopied: false }).lint.filter((r) => !r.ok).map((r) => r.rule)).not.toContain("numbers_need_review");
+});

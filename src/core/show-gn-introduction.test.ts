@@ -460,7 +460,8 @@ describe("Codex review round 17", () => {
 describe("Codex review round 18", () => {
   it("scans a long token without kana in linear time", () => {
     const short = "가" + "a".repeat(2000), long = "가" + "a".repeat(40000);
-    const time = (body: string) => { const t = performance.now(); lintDraft("linkedin", undefined, body, [], { language: "ko" }); return performance.now() - t; };
+    // 부하가 있는 기계에서도 흔들리지 않게 세 번 재고 가장 빠른 값을 쓴다.
+    const time = (body: string) => Math.min(...[0, 1, 2].map(() => { const t = performance.now(); lintDraft("linkedin", undefined, body, [], { language: "ko" }); return performance.now() - t; }));
     time(short);
     const base = time(short);
     // 같은 기계의 기준과 비교한다. 20배 긴 입력이 제곱이면 400배다.
@@ -589,5 +590,13 @@ describe("Codex review round 27", () => {
   });
   it("rejects a multi-line Show GN title", () => {
     expect(rule("title_format", "Haejo - 기록을 정리하는\n도구", approved)?.ok).toBe(false);
+  });
+});
+
+describe("Codex review round 28", () => {
+  it("does not require a relative source URL as the final link", async () => {
+    const { introductionLink } = await import("./links.js");
+    expect(introductionLink({ repoUrl: "/posts/launch", repo: "blog:example.dev" })).toBe("");
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://example.dev/posts/launch`, { ...facts, repo: "blog:example.dev", repoUrl: "/posts/launch" })?.ok).toBe(true);
   });
 });
