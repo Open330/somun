@@ -34,7 +34,7 @@ export function readJobDraft(job: DraftJob, json: unknown, customChannels: Custo
     return job.sourceExcerpt.adapted ? { ...draft, body: prepareIntroduction(draft.body, { channel: job.channel ?? "x", language: job.lang ?? "ko", purpose: "introduction", tone: channelSpec(job.channel ?? "x", customChannels).identity?.tone, bannedPhrases }) } : draft;
   }
   const draft = readDraft(job.channel as Channel, json, customChannels);
-  return { ...draft, body: prepareIntroduction(draft.body, { channel: job.channel ?? "", language: job.lang, purpose: draftPurposeOf(null, job.user), tone: channelSpec(job.channel as Channel, customChannels).identity?.tone, editorInstruction: instructionOf(job.user, job), bannedPhrases, approved: approvedLineOf(job.user) }) };
+  return { ...draft, body: prepareIntroduction(draft.body, { channel: job.channel ?? "", language: job.lang, purpose: draftPurposeOf(null, job.user), tone: channelSpec(job.channel as Channel, customChannels).identity?.tone, editorInstruction: instructionOf(job.user, job), bannedPhrases, approved: instructionOf(job.user, job)?.trim() ? undefined : approvedLineOf(job.user) }) };
 }
 
 /** 고칠 수 있는 린트 위반. 본문이 비었으면 null(비교할 수 없는 결과). */

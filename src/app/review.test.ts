@@ -395,3 +395,24 @@ it("withholds a mixed-register Korean Threads post from voice examples now that 
   saveDraftEdit(ctx, OWNER, id, { body: "tool은 창을 묶어요. 알림도 와요.", markCopied: true });
   expect(examples()).toHaveLength(1);
 });
+
+describe("approved one-liner on save (2026-11-29)", () => {
+  const approvedLine = "tool은 기록을 정리해 줍니다.";
+  const withProfile = () => ctx.db.insert(schema.repoProfiles).values({ ownerId: OWNER, repo: "me/tool", readmeHash: "h", profile: { what: "", audience: "", why: "", claims: [], stage: "stable", limitations: [], naming: "tool", avoid: [] }, edits: { oneLinerKo: approvedLine }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+  const introDraft = (lint: { rule: string; ok: boolean }[]) => {
+    const now = Date.now();
+    return Number(ctx.db.insert(schema.drafts).values({ ownerId: OWNER, candidateId, channel: "x", lang: "ko", version: 1, body: "tool은 기록을 줄여 줍니다. https://github.com/me/tool", lint, status: "proposed", model: "test", purpose: "introduction", createdAt: now, updatedAt: now }).run().lastInsertRowid);
+  };
+  const rules = (d: { lint: { rule: string; ok: boolean }[] }) => d.lint.filter((r) => !r.ok).map((r) => r.rule);
+  it("keeps an editor-instructed introduction free of the approved-line check when copied", () => {
+    withProfile();
+    // 편집 지시로 생성한 초안: 생성 lint에 승인 문장 규칙이 없다.
+    const id = introDraft([{ rule: "has_link", ok: true }]);
+    expect(rules(saveDraftEdit(ctx, OWNER, id, { body: "tool은 기록을 줄여 줍니다. https://github.com/me/tool", markCopied: true }))).not.toContain("approved_oneliner_changed");
+  });
+  it("still checks the approved line for a normal introduction", () => {
+    withProfile();
+    const id = introDraft([{ rule: "approved_oneliner_changed", ok: false }]);
+    expect(rules(saveDraftEdit(ctx, OWNER, id, { body: "tool은 기록을 줄여 줍니다. https://github.com/me/tool", markCopied: false }))).toContain("approved_oneliner_changed");
+  });
+});

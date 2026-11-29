@@ -78,7 +78,7 @@ function unsupportedEndorsements(text: string, source: string): string[] {
 /** 근거 없이 덧붙이기 쉬운 한계 표현. 원자료에 같은 말이 있으면 근거가 있는 것이다. */
 const INVENTED_LIMITS = /API가 바뀔|API may (?:still )?change|아직 (?:0\.x|베타|실험)|still (?:0\.x|beta|experimental)|not yet tested|(?:is|are) (?:still )?experimental|in (?:early )?beta|may break|(?:API|it) is unstable|실험 단계/gi;
 
-export type LintFacts = { purpose?: "introduction" | "update" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
+export type LintFacts = { purpose?: "introduction" | "update" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; /** 편집 지시로 만든 초안이라 승인 문장을 요구하지 않는다(저장 시점에는 지시가 남아 있지 않다). */ approvedWaived?: boolean; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
 
 /** 원문의 조건 유무만 알린다. 문안이 조건을 보존했는지 자동 인증하지 않는다. */
 export function sourceConditionReview(prNumbers: number[], locale: Locale = "ko"): LintResult | undefined {
@@ -190,7 +190,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const approved = (facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim();
     // 본문에 들어갈 링크만 센다. Threads처럼 링크가 첫 답글로 가면 본문에 링크가 없고, 홈페이지가 없으면 저장소 링크가 들어간다.
     const bodyLink = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : facts.preferLink ?? (facts.repo ? `https://github.com/${facts.repo}` : "");
-    if (approved && (spec.maxChars === null || postLength(channel, `${approved} ${bodyLink}`.trim()) <= spec.maxChars)) {
+    if (approved && !facts.approvedWaived && (spec.maxChars === null || postLength(channel, `${approved} ${bodyLink}`.trim()) <= spec.maxChars)) {
       // 앞에 덧붙인 말("…개발자를 위해")도 승인 문장을 바꾼 것이다. 본문은 승인 문장으로 시작해야 한다.
       // 뒤에 덧붙인 조건("…only on paid plans")도 승인 문장의 뜻을 바꾼다. 승인 문장 뒤에는 링크만 온다.
       const start = normalizeForMatch(body).trimStart();
@@ -206,7 +206,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     results.push({ rule: "introduction_repeated_sentence", ok: !repeated, detail: repeated ? say("소개에 같은 문장이 반복됩니다. 중복 문장을 삭제하고 원문의 조건은 유지하세요.", "The introduction repeats an identical sentence. Remove the duplicate while preserving source conditions.") : undefined });
   }
   // Show GN 첫 소개는 승인 문장을 첫 문단으로 그대로 쓰고, 그 뒤에 써 보는 경로 같은 문단을 잇는다(58번 기준). 뒤 문단은 검사 대상으로 남긴다.
-  if (facts.purpose === "introduction" && channel === "show_gn" && !facts.editorInstruction?.trim()) {
+  if (facts.purpose === "introduction" && channel === "show_gn" && !facts.editorInstruction?.trim() && !facts.approvedWaived) {
     const approved = facts.oneLiners?.ko?.trim();
     if (approved) {
       approvedApplies = true;
@@ -224,7 +224,14 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   const register = approvedApplies && voiceBody === body ? undefined : registerCheck(voiceBody, spec, facts, locale);
   if (register) results.push(register);
   // 승인 문장을 되돌려야 하는 글에는 문체 혼용 경고도 내지 않는다. 고칠 것은 승인 문장으로 되돌리는 것 하나다.
-  results.push(...humanVoiceChecks(channel, voiceBody, voiceBody === body ? facts : { ...facts, prerequisites: undefined }, locale, { registerChecked: register !== undefined || (approvedApplies && voiceBody === body) }));
+  const voice = humanVoiceChecks(channel, voiceBody, voiceBody === body ? facts : { ...facts, prerequisites: undefined }, locale, { registerChecked: register !== undefined || (approvedApplies && voiceBody === body) });
+  // Show GN은 승인 문장 뒤에 문단이 이어진다. 문체 혼용은 승인 문장의 문체를 기준으로 본문 전체에서 본다.
+  if (channel === "show_gn" && approvedApplies && voiceBody !== body) {
+    const whole = humanVoiceChecks(channel, body, { ...facts, prerequisites: undefined }, locale, { registerChecked: false }).find((r) => r.rule === "register_mixed");
+    const at = voice.findIndex((r) => r.rule === "register_mixed");
+    if (whole) { if (at >= 0) voice[at] = whole; else voice.push(whole); }
+  }
+  results.push(...voice);
   // README·홈페이지만으로 쓴 소개는 PR 원문을 쓰지 않았으므로 PR 조건 확인을 붙이지 않는다(readmeOnlyIntroduction).
   const conditionReview = facts.readmeOnly ? undefined : sourceConditionReview(facts.sourceConditionPrs ?? [], locale);
   if (conditionReview) results.push(conditionReview);

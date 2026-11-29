@@ -46,9 +46,12 @@ export function trackLinks(text: string, opts: { channel: Channel; homepage?: st
  * 홈페이지가 주소 하나면 그대로, 스킴 없는 도메인(GitHub 홈페이지 칸의 "tool.example")이면 https://를 붙이고, 아니면 수집한 원래 주소(저장소, RSS 글).
  */
 export function introductionLink(source: { homepage?: string; repoUrl?: string; repo?: string }): string {
-  const homepage = source.homepage?.trim();
-  if (homepage && /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(homepage)) return homepage;
-  if (homepage && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?$/i.test(homepage)) return `https://${homepage}`;
+  const given = source.homepage?.trim();
+  const homepage = given && /^https?:\/\//i.test(given) ? given : given && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?$/i.test(given) ? `https://${given}` : undefined;
+  // 주소로 풀리지 않는 값(https://example.org:nope 등)은 쓰지 않는다. lint의 preferred_link도 new URL로 본다.
+  if (homepage && !/\s/.test(homepage)) {
+    try { if (/\./.test(new URL(homepage).hostname)) return homepage; } catch { /* 원래 주소로 */ }
+  }
   if (source.repoUrl?.trim()) return source.repoUrl.trim();
   return source.repo?.includes("/") && !source.repo.includes(":") ? `https://github.com/${source.repo}` : "";
 }
