@@ -8,7 +8,8 @@ export const normalizeForMatch = (value: string) =>
  */
 export function approvedPrefixEnd(body: string, approved: string): number | undefined {
   const target = normalizeForMatch(approved).trim();
-  if (!target) return undefined;
+  // 정규화한 본문이 승인 문장으로 시작하지 않으면 위치를 찾지 않는다(긴 본문에서 제곱 시간이 걸린다, Codex 검토 10회).
+  if (!target || !normalizeForMatch(body).trimStart().startsWith(target)) return undefined;
   for (let end = 1; end <= body.length; end++) {
     if (normalizeForMatch(body.slice(0, end)).trimStart() === target) return end;
   }

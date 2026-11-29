@@ -40,3 +40,15 @@ export function trackLinks(text: string, opts: { channel: Channel; homepage?: st
     return url.toString() + tail;
   });
 }
+
+/**
+ * 첫 소개 글의 마지막 줄 링크. 생성 프롬프트와 lint가 같은 값을 쓴다.
+ * 홈페이지가 주소 하나면 그대로, 스킴 없는 도메인(GitHub 홈페이지 칸의 "tool.example")이면 https://를 붙이고, 아니면 수집한 원래 주소(저장소, RSS 글).
+ */
+export function introductionLink(source: { homepage?: string; repoUrl?: string; repo?: string }): string {
+  const homepage = source.homepage?.trim();
+  if (homepage && /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(homepage)) return homepage;
+  if (homepage && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?$/i.test(homepage)) return `https://${homepage}`;
+  if (source.repoUrl?.trim()) return source.repoUrl.trim();
+  return source.repo?.includes("/") && !source.repo.includes(":") ? `https://github.com/${source.repo}` : "";
+}

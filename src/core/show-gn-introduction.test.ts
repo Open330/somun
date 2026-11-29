@@ -208,9 +208,10 @@ describe("Codex review round 6", () => {
 });
 
 describe("Codex review round 7", () => {
-  it("falls back to the repository when the homepage value is not a usable URL", () => {
+  it("reads a bare-domain homepage as https and falls back to the repository for other values", () => {
     const bare = { ...facts, preferLink: "tool.example", repoUrl: "https://github.com/Open330/haejo" };
-    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://github.com/Open330/haejo`, bare)?.ok).toBe(true);
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://tool.example`, bare)?.ok).toBe(true);
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://github.com/Open330/haejo`, { ...bare, preferLink: "see the site" })?.ok).toBe(true);
   });
   it("does not ask to rewrite kana inside a kept approved paragraph", () => {
     const withKana = "Haejo는 カナ 같은 앱을 대신 다뤄 줍니다.";
@@ -232,7 +233,7 @@ describe("Codex review round 7", () => {
 describe("Codex review round 8", () => {
   it("uses one link rule for Show GN introductions", () => {
     const bare = { ...facts, preferLink: "tool.example", repoUrl: "https://github.com/Open330/haejo" };
-    const failed = lintDraft("show_gn", "Haejo - 도구", `${approved}\n\nDMG를 받습니다.\n\nhttps://github.com/Open330/haejo`, [], bare).filter((r) => !r.ok).map((r) => r.rule);
+    const failed = lintDraft("show_gn", "Haejo - 도구", `${approved}\n\nDMG를 받습니다.\n\nhttps://tool.example`, [], bare).filter((r) => !r.ok).map((r) => r.rule);
     expect(failed).not.toContain("preferred_link");
     expect(failed).not.toContain("has_link");
   });
@@ -276,5 +277,29 @@ describe("Codex review round 9", () => {
   });
   it("leaves quoted kana examples alone", () => {
     expect(lintDraft("linkedin", undefined, "“こんにちは”를 검색합니다.\n\nhttps://a.dev", [], { language: "ko" }).find((r) => r.rule === "foreign_script")?.ok).toBe(true);
+  });
+});
+
+describe("Codex review round 10", () => {
+  it("finds no approved prefix quickly in a long rewritten body", async () => {
+    const { approvedPrefixEnd } = await import("./text-match.js");
+    const long = "다른 문장입니다. ".repeat(600);
+    const t0 = performance.now();
+    approvedPrefixEnd(approved, approved);
+    const base = performance.now() - t0;
+    const t1 = performance.now();
+    expect(approvedPrefixEnd(long, approved)).toBeUndefined();
+    // 같은 기계의 기준과 비교한다(절대 ms 기준은 CI에서 흔들린다).
+    expect(performance.now() - t1).toBeLessThan(Math.max(base * 50, 50));
+  });
+  it("keeps the homepage check for a valid homepage, as the old rubric did", () => {
+    const f = { ...facts, preferLink: "https://open330.github.io/haejo/" };
+    expect(lintDraft("show_gn", "Haejo - 도구", `${approved}\n\nhttps://github.com/Open330/haejo`, [], f).find((r) => r.rule === "preferred_link")?.ok).toBe(false);
+  });
+  it("drops the approved-paragraph directive when the editor gives an instruction, and names the final link", () => {
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo", homepage: "somun.jiun.dev" } };
+    const edited = draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile, instruction: "첫 문단을 짧게" }).user;
+    expect(edited).not.toContain("entire first paragraph");
+    expect(draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile }).user).toContain("Put https://somun.jiun.dev alone on the final line.");
   });
 });

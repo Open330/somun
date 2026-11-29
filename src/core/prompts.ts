@@ -5,6 +5,7 @@
  * 첫 소개 초안은 프로필이 없으면 README를 직접 참고한다.
  * 판단과 초안에는 highlights + 기본 사실과 PR 본문을 전달해 요약에서 빠진 조건을 보존한다.
  */
+import { introductionLink } from "./links.js";
 import { channelSpec, draftChannelSpec, lengthInstruction, langInstruction, langName, type Channel, type ChannelSpec } from "./channels.js";
 import { KO_FLUENCY_RULES } from "./voice.js";
 import type { Locale } from "../shared/locale.js";
@@ -536,7 +537,9 @@ Hard rules:
       "## Selected channel contract",
       spec.identity ? `Write for this audience: ${spec.identity.audience}\nThe post must serve this purpose: ${spec.identity.purpose}\nUse this tone in every sentence: ${spec.identity.tone}\nFollow this composition and closing: ${spec.identity.structure}` : "",
       `Rules: ${spec.rules}`,
-      opts.introduction && channel === "show_gn" ? approvedOneLiner(opts.profile, lang, "first_paragraph") : "",
+      // 편집 지시가 있으면 사람이 첫 문단을 고르는 것이다(lint도 같은 조건에서 승인 문장을 요구하지 않는다).
+      opts.introduction && channel === "show_gn" && !opts.instruction?.trim() ? approvedOneLiner(opts.profile, lang, "first_paragraph") : "",
+      opts.introduction && channel === "show_gn" && introductionLink(c.evidence) ? `Put ${introductionLink(c.evidence)} alone on the final line.` : "",
       publicName ? `Keep the project name exactly as ${publicName}, including its original spelling. Never translate or transliterate it.` : "",
       "Before returning JSON, remove any personal endorsement or predicted user benefit that Facts does not establish. Friendly wording must describe the supported operation, not invent an opinion. Keep a capability’s stated prerequisites AND exclusions with that capability, or omit it. Read the result as a post for this audience: can the first sentence alone tell them what they can do? Delete repeated explanations, implementation inventory and unrelated numbers. A closing question must concern the exact task described, not just the project's general domain; omit an optional question if there is nothing specific to ask. Check the body against this channel’s tone, total sentence budget and closing structure. Count the closing question within that budget; remove optional detail before a mandatory condition. Optional limitations belong only when requested and relevant; eligibility and exclusions are mandatory regardless of channel. Apply an explicit Editor instruction if supplied. Keep every claim supported by Facts; never invent evidence to satisfy the format.",
       spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "Keep supplied URLs out of the body; the UI offers a separate reply link when appropriate." : "",

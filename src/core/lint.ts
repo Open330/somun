@@ -1,6 +1,7 @@
 import { introFactsHash } from "./intro-facts.js";
 import { postLength } from "./post-length.js";
 import { approvedPrefixEnd, normalizeForMatch } from "./text-match.js";
+import { introductionLink } from "./links.js";
 import { channelSpec, draftChannelSpec, type Channel, type ChannelSpec } from "./channels.js";
 import { say as sayIn, type Locale } from "../shared/locale.js";
 import { humanVoiceChecks, narration } from "./human-voice.js";
@@ -314,10 +315,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
 
   // Show GN 첫 소개는 마지막 줄이 받은 링크 하나다(홈페이지, 없으면 저장소). 업데이트 글은 제출 링크 칸을 쓴다.
   if (channel === "show_gn" && facts.purpose === "introduction") {
-    // 열 수 없는 홈페이지 값(스킴 없는 도메인 등)은 기대 링크로 쓰지 않는다.
-    const given = facts.preferLink?.trim();
-    const homepage = given && /^https?:\/\/\S+$/i.test(given) && hasUsableLink(given) ? given : undefined;
-    const expected = (homepage ?? facts.repoUrl ?? (facts.repo?.includes("/") && !facts.repo.includes(":") ? `https://github.com/${facts.repo}` : "")).replace(/\/+$/, "");
+    // 생성 프롬프트와 같은 값(introductionLink)을 기대한다.
+    const expected = introductionLink({ homepage: facts.preferLink, repoUrl: facts.repoUrl, repo: facts.repo }).replace(/\/+$/, "");
     const last = (body.trim().split(/\r?\n/).at(-1) ?? "").trim().replace(/\/+$/, "");
     const ok = expected ? last === expected : hasUsableLink(last) && !/\s/.test(last);
     results.push({ rule: "has_link", ok, detail: ok ? undefined : say(`마지막 줄에 링크만 따로 두세요: ${expected || "https://…"}`, `Put the link alone on the last line: ${expected || "https://…"}`) });
@@ -325,8 +324,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     results.push({ rule: "has_link", ok: hasUsableLink(body) });
   }
   if (spec.linkPlacement === "reply" || spec.linkPlacement === "none") results.push({ rule: "no_body_link", ok: !LINK.test(body), detail: say("이 채널의 링크 위치 설정에 따라 본문에서 URL을 빼 주세요.", "Remove URLs from the body to match this channel’s link placement.") });
-  // Show GN 소개는 위의 마지막 줄 링크 규칙 하나로 본다(열 수 없는 홈페이지 값이면 저장소).
-  if (facts.preferLink && channel !== "blog" && spec.linkPlacement !== "reply" && spec.linkPlacement !== "none" && channel !== "threads" && !(channel === "show_gn" && facts.purpose === "introduction")) {
+  // 홈페이지 값이 주소 하나가 아니면(스킴 없는 도메인 등) Show GN 소개는 위의 마지막 줄 규칙만 본다. 둘이 다른 값을 요구하지 않게 한다.
+  if (facts.preferLink && channel !== "blog" && spec.linkPlacement !== "reply" && spec.linkPlacement !== "none" && channel !== "threads" && !(channel === "show_gn" && facts.purpose === "introduction" && introductionLink({ homepage: facts.preferLink }) !== facts.preferLink.trim())) {
     const link = facts.preferLink.replace(/\/+$/, "");
     const canonical = (value: string): string | undefined => {
       try {
