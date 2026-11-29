@@ -262,7 +262,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   const korean = facts.language ? facts.language.toLowerCase().split("-")[0] === "ko" : /[가-힣]/.test(body);
   if (korean) {
     const name = facts.publicName?.trim();
-    const kana = [...new Set([...text.replace(/```[\s\S]*?(?:```|$)|`[^`]*`|https?:\/\/\S+/g, "").split(name || "\u0000").join(" ").matchAll(/[^\s]*[\p{Script=Hiragana}\p{Script=Katakana}][^\s]*/gu)].map((m) => m[0]))];
+    // 승인 문장을 그대로 지킨 글이면 그 문장은 사람이 고른 것이라 제목과 나머지 본문만 본다.
+    const scanned = voiceBody === body ? text : `${title ?? ""}\n${voiceBody}`;
+    const kana = [...new Set([...scanned.replace(/```[\s\S]*?(?:```|$)|`[^`]*`|https?:\/\/\S+/g, "").split(name || "\u0000").join(" ").matchAll(/[^\s]*[\p{Script=Hiragana}\p{Script=Katakana}][^\s]*/gu)].map((m) => m[0]))];
     results.push({ rule: "foreign_script", ok: kana.length === 0, detail: kana.length ? say(`한국어 글에 일본어 글자가 섞였습니다: ${kana.slice(0, 3).join(", ")}. 한국어로 고쳐 주세요.`, `Japanese characters appear in the Korean post: ${kana.slice(0, 3).join(", ")}. Rewrite them in Korean.`) : undefined, args: kana.length ? { phrases: kana.slice(0, 3).join(", ") } : undefined });
   }
   if (/[가-힣]/.test(body)) {
@@ -313,15 +315,12 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
 
   // Show GN 첫 소개는 마지막 줄이 받은 링크 하나다(홈페이지, 없으면 저장소). 업데이트 글은 제출 링크 칸을 쓴다.
   if (channel === "show_gn" && facts.purpose === "introduction") {
-    const expected = (facts.preferLink ?? facts.repoUrl ?? (facts.repo?.includes("/") && !facts.repo.includes(":") ? `https://github.com/${facts.repo}` : "")).replace(/\/+$/, "");
+    // 열 수 없는 홈페이지 값(스킴 없는 도메인 등)은 기대 링크로 쓰지 않는다.
+    const homepage = facts.preferLink && hasUsableLink(facts.preferLink) ? facts.preferLink : undefined;
+    const expected = (homepage ?? facts.repoUrl ?? (facts.repo?.includes("/") && !facts.repo.includes(":") ? `https://github.com/${facts.repo}` : "")).replace(/\/+$/, "");
     const last = (body.trim().split(/\r?\n/).at(-1) ?? "").trim().replace(/\/+$/, "");
     const ok = expected ? last === expected : hasUsableLink(last) && !/\s/.test(last);
     results.push({ rule: "has_link", ok, detail: ok ? undefined : say(`마지막 줄에 링크만 따로 두세요: ${expected || "https://…"}`, `Put the link alone on the last line: ${expected || "https://…"}`) });
-    // 소개 문단과 링크 사이에 써 보는 경로 문단이 있어야 한다. 구조만 본다: 그 문단이 실제 설치 방법인지는 판정하지 않는다.
-    if (!facts.editorInstruction?.trim()) {
-      const prose = body.trim().split(/\r?\n[\t ]*\r?\n/).map((p) => p.trim()).filter((p) => p && !/^https?:\/\/\S+$/.test(p));
-      results.push({ rule: "paragraphs", ok: prose.length >= 2, detail: prose.length >= 2 ? undefined : say("소개 문단 다음에 빈 줄로 나눈 문단을 하나 더 두고, README에 있는 설치·실행 방법(가입 없이 써 보는 경로)을 써 주세요.", "Add a separate paragraph after the introduction with the README's install or run steps (a way to try it without signing up).") });
-    }
   } else if (channel === "x" || channel === "linkedin" || channel === "disquiet" || (channel.startsWith("custom_") && spec.linkPlacement === "body")) {
     results.push({ rule: "has_link", ok: hasUsableLink(body) });
   }

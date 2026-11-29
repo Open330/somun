@@ -203,11 +203,26 @@ describe("Codex review round 6", () => {
     expect(rule("title_format", "Haejo - Mac 앱 자동화", approved, rss)?.ok).toBe(true);
     expect(rule("title_format", "Mac 앱 자동화", approved, rss)?.ok).toBe(false);
   });
-  it("needs a paragraph between the introduction and the final link", () => {
-    const link = "https://github.com/Open330/haejo";
-    expect(rule("paragraphs", "Haejo - 도구", `${approved}\n\n${link}`)?.ok).toBe(false);
-    expect(rule("paragraphs", "Haejo - 도구", `${approved}\n\n릴리스 페이지에서 DMG를 받습니다.\n\n${link}`)?.ok).toBe(true);
-    expect(rule("paragraphs", "Haejo - 도구", `${approved}\n\n${link}`, { ...facts, editorInstruction: "짧게" })).toBeUndefined();
-    expect(rule("paragraphs", "Haejo - 도구", `${approved}\n\n${link}`, { ...facts, purpose: "update" })).toBeUndefined();
+});
+
+describe("Codex review round 7", () => {
+  it("falls back to the repository when the homepage value is not a usable URL", () => {
+    const bare = { ...facts, preferLink: "tool.example", repoUrl: "https://github.com/Open330/haejo" };
+    expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://github.com/Open330/haejo`, bare)?.ok).toBe(true);
+  });
+  it("does not ask to rewrite kana inside a kept approved paragraph", () => {
+    const withKana = "Haejo는 カナ 같은 앱을 대신 다뤄 줍니다.";
+    const f = { ...facts, oneLiners: { ko: withKana } };
+    expect(rule("foreign_script", "Haejo - 도구", `${withKana}\n\nhttps://github.com/Open330/haejo`, f)?.ok).toBe(true);
+    expect(rule("foreign_script", "Haejo - 도구", `${withKana}\n\nエージェント를 엽니다.`, f)?.ok).toBe(false);
+  });
+  it("protects a decomposed-Hangul copy of the approved line", async () => {
+    const { prepareIntroduction } = await import("./introduction-edit.js");
+    const line = "Haejo는 기록을 정리합니다.";
+    const out = prepareIntroduction(line.normalize("NFD"), { channel: "threads", language: "ko", purpose: "introduction", tone: "편안한 대화체, 한국어는 해요체. 과장 없이", approved: line });
+    expect(out).toBe(line);
+  });
+  it("makes the try-it paragraph conditional on the sources", () => {
+    expect(draftChannelSpec(channelSpec("show_gn"), "introduction").rules).toContain("only when the README supplies a way to try it");
   });
 });

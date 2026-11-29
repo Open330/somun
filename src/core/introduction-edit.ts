@@ -10,6 +10,8 @@ export function prepareIntroduction(body: string, options: { channel: string; la
   // 링크 줄 앞의 빈 줄은 하나로 줄인다. 생성본이 빈 줄을 두 개 넣어 검토에서 형식 문제로 걸렸다(2026-11-12 8회차).
   body = body.replace(/\n[\t ]*\n(?:[\t ]*\n)+(?=[\t ]*https?:\/\/\S+\s*$)/, "\n\n");
   if (options.language?.toLowerCase().split("-")[0] !== "ko") return body;
+  // 조합형·분해형 한글을 같은 글자로 맞춰야 승인 문장 범위를 찾을 수 있다(lint도 NFC로 비교한다).
+  body = body.normalize("NFC");
   let prepared = body;
   const normalized = normalizeForMatch(body);
   const hasBannedPhrase = options.bannedPhrases?.some(phrase => {
@@ -19,7 +21,7 @@ export function prepareIntroduction(body: string, options: { channel: string; la
   if (!hasBannedPhrase && /해요체(?=$|[.,;·\s])/.test(options.tone ?? "") && !/합니다체|하십시오체|반말|해요체\s*(?:금지|아님|아닌|말고|대신|사용하지)/.test(options.tone ?? "") && !registerInstruction.test(options.editorInstruction ?? "")) {
     const ranges = [...body.matchAll(protectedText)].map(m => [m.index, m.index + m[0].length]);
     // 사람이 승인한 문장의 종결어미도 그 사람이 고른 것이다(Threads 해요체 변환이 "실행합니다"를 바꿔 승인 문장 위반을 만들었다, 2026-11-29).
-    const approved = options.approved?.trim().replace(/\r\n?/g, "\n");
+    const approved = options.approved?.trim().normalize("NFC").replace(/\r\n?/g, "\n");
     const lead = body.length - body.trimStart().length;
     if (approved) {
       // 줄바꿈 형식(CRLF/LF)만 다른 같은 문장도 보호한다. 원래 본문의 범위를 그대로 쓴다.
