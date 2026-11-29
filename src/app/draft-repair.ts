@@ -2,7 +2,7 @@ import { readSourceExcerptResult, adaptedSourceIssues } from "./source-excerpt.j
 import type { SourceExcerptOrigin } from "../shared/types.js";
 import { and, eq } from "drizzle-orm";
 import { channelSpec, draftChannelSpec, lengthInstruction, submittedTitle, type Channel, type CustomChannel } from "../core/channels.js";
-import { draftLintFacts, requestsQuestion, type LintResult } from "../core/lint.js";
+import { requestsQuestion, type LintResult } from "../core/lint.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { prepareIntroduction } from "../core/introduction-edit.js";
 import { approvedLineOf, draftPurposeOf, instructionOf } from "../core/prompts.js";
@@ -13,7 +13,6 @@ import { JOB_LEASE_MS } from "./jobs.js";
 import { getSettings } from "./settings.js";
 import { lintDraftFor } from "./pipeline.js";
 import { getCandidateRow } from "./candidates.js";
-import { getProfile } from "./profiles.js";
 import type { Evidence } from "../shared/types.js";
 
 /**
@@ -22,7 +21,7 @@ import type { Evidence } from "../shared/types.js";
  */
 
 /** 모델이 다시 쓰면 고칠 수 있는 린트. 사람이 판단할 일(사실 확인 등)이 아니라 형식·표현·근거 위반이다. */
-export const REPAIRABLE = new Set(["introduction_name_missing", "approved_oneliner_changed", "introduction_repeated_sentence", "introduction_habit_question", "register_mismatch", "no_body_link", "question_specificity", "endorsement_need_review", "sentence_count", "length", "title_length", "outline_structure", "sections", "open_question", "avoid_terms", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_transliterated_names", "mixed_korean_terms", "mixed_language", "wrong_language", "banned_phrases", "paragraphs", "has_link", "preferred_link", "no_exclamation", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "author_role_need_review", "no_invented_limit", "repo_name", "no_vote_request", "title_format", "foreign_script", "introduction_try_path"]);
+export const REPAIRABLE = new Set(["introduction_name_missing", "approved_oneliner_changed", "introduction_repeated_sentence", "introduction_habit_question", "register_mismatch", "no_body_link", "question_specificity", "endorsement_need_review", "sentence_count", "length", "title_length", "outline_structure", "sections", "open_question", "avoid_terms", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_transliterated_names", "mixed_korean_terms", "mixed_language", "wrong_language", "banned_phrases", "paragraphs", "has_link", "preferred_link", "no_exclamation", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "author_role_need_review", "no_invented_limit", "repo_name", "no_vote_request", "title_format", "foreign_script"]);
 
 type DraftJob = { id: number; candidateId: number; channel?: Channel | null; lang?: string; editorInstruction?: string; user: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string };
 
@@ -66,12 +65,14 @@ export function approvedLineFallback(ctx: AppContext, ownerId: string, job: Draf
   if (job.sourceExcerpt || (channel !== "x" && channel !== "threads") || draftPurposeOf(null, job.user) !== "introduction" || instructionOf(job.user, job)?.trim()) return undefined;
   const issues = draftIssues(ctx, ownerId, job, json);
   if (!issues?.some((issue) => issue.rule === "approved_oneliner_changed")) return undefined;
-  const c = getCandidateRow(ctx, ownerId, job.candidateId);
-  const facts = draftLintFacts({ title: c.title, type: c.type, evidence: c.evidence as Evidence }, getProfile(ctx, ownerId, c.repo)?.profile, "introduction");
-  const approved = ((job.lang ?? "").toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim();
+  // 작업을 만들 때 프롬프트에 넣은 승인 문장을 쓴다. 후처리(readJobDraft)가 보호하는 문장과 같아야 한다.
+  // 그 뒤 프로필의 승인 문장이 바뀌었으면 lint가 새 문장을 요구하므로 복원판도 통과하지 못하고, 아무것도 바꾸지 않는다.
+  const approved = approvedLineOf(job.user);
   if (!approved) return undefined;
+  const evidence = getCandidateRow(ctx, ownerId, job.candidateId).evidence as Evidence;
   const spec = channelSpec(channel, getSettings(ctx, ownerId).customChannels);
-  const link = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : facts.preferLink ?? (facts.repo ? `https://github.com/${facts.repo}` : "");
+  // 첫 소개는 홈페이지, 없으면 저장소로 보낸다(draftLintFacts의 preferLink와 같은 기준).
+  const link = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : evidence.homepage ?? (evidence.repo ? `https://github.com/${evidence.repo}` : "");
   const composed = { title: "", body: link ? `${approved}\n${link}` : approved };
   const after = draftIssues(ctx, ownerId, job, composed);
   // 고칠 수 있는 위반이 하나도 없는 판만 쓴다. 위반을 맞바꾸는 비교(공개하지 않은 기능 A↔B 등)는 경계 사례가 끝없이 나왔다(Codex 검토 2회).

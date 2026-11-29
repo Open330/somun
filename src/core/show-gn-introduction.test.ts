@@ -149,14 +149,22 @@ describe("Codex review round 2", () => {
     expect(rule("has_link", "Haejo - 도구", `${approved}\n\nDMG를 받습니다.\n\nhttps://evil.example`, readme)?.ok).toBe(false);
     expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://github.com/Open330/haejo`)?.ok).toBe(true);
   });
-  it("asks for a try-it paragraph when the README has install or download steps", () => {
-    expect(rule("introduction_try_path", "Haejo - 도구", `${approved}\n\nhttps://open330.github.io/haejo/`, readme)?.ok).toBe(false);
-    expect(rule("introduction_try_path", "Haejo - 도구", `${approved}\n\n릴리스 페이지에서 DMG를 받습니다.\n\nhttps://open330.github.io/haejo/`, readme)?.ok).toBe(true);
-    expect(rule("introduction_try_path", "Haejo - 도구", `${approved}\n\nhttps://open330.github.io/haejo/`, { ...readme, sourceText: "A tool." })).toBeUndefined();
-  });
   it("does not flag kana in the exact project name", () => {
     const kanaFacts = { ...facts, publicName: "カナ", oneLiners: undefined };
     expect(rule("foreign_script", "カナ - 작업 상태 관리", "カナ는 작업 상태를 보여 줍니다.", kanaFacts)?.ok).toBe(true);
     expect(rule("foreign_script", "カナ - 작업 エージェント", "カナ는 작업 상태를 보여 줍니다.", kanaFacts)?.ok).toBe(false);
+  });
+});
+
+describe("Codex review round 3", () => {
+  it("uses the selected language for the kana check", () => {
+    const ja = lintDraft("x", undefined, "ツールです。`한글` を表示します。 https://a.dev", [], { language: "ja" }).find((r) => r.rule === "foreign_script");
+    expect(ja).toBeUndefined();
+    expect(lintDraft("x", undefined, "에ージェント https://a.dev", [], {}).find((r) => r.rule === "foreign_script")?.ok).toBe(false);
+  });
+  it("checks the title shape when the public name is unknown", () => {
+    const noName = { ...facts, publicName: undefined };
+    expect(rule("title_format", "Mac 앱 자동화 도구", approved, noName)?.ok).toBe(false);
+    expect(rule("title_format", "Haejo - Mac 앱 자동화 도구", approved, noName)?.ok).toBe(true);
   });
 });

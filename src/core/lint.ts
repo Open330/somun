@@ -258,7 +258,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     results.push({ rule: "wrong_language", ok: korean.length === 0, detail: korean.length ? say(`선택한 언어(${facts.language})가 아닌 한국어 문장이 있습니다: ${korean.slice(0, 2).join(" / ")}`, `Sentences are in Korean, not the selected language (${facts.language}): ${korean.slice(0, 2).join(" / ")}`) : undefined, args: korean.length ? { language: facts.language!, sentences: korean.slice(0, 2).join(" / ") } : undefined });
   }
   // 한국어 글에 섞인 일본어 가나(“에ージェント”, 2026-11-29 flash-lite). 본문에 한글이 없어도(링크만) 제목을 본다. 코드·링크 안은 본문 언어가 아니다.
-  if (/[가-힣]/.test(body) || facts.language?.toLowerCase().split("-")[0] === "ko") {
+  // 초안 언어를 우선한다. 언어를 모를 때만 본문의 한글로 한국어 글로 본다(일본어 글 안의 한글 코드 예시는 해당하지 않는다).
+  const korean = facts.language ? facts.language.toLowerCase().split("-")[0] === "ko" : /[가-힣]/.test(body);
+  if (korean) {
     const name = facts.publicName?.trim();
     const kana = [...new Set([...text.replace(/```[\s\S]*?(?:```|$)|`[^`]*`|https?:\/\/\S+/g, "").split(name || "\u0000").join(" ").matchAll(/[^\s]*[\p{Script=Hiragana}\p{Script=Katakana}][^\s]*/gu)].map((m) => m[0]))];
     results.push({ rule: "foreign_script", ok: kana.length === 0, detail: kana.length ? say(`한국어 글에 일본어 글자가 섞였습니다: ${kana.slice(0, 3).join(", ")}. 한국어로 고쳐 주세요.`, `Japanese characters appear in the Korean post: ${kana.slice(0, 3).join(", ")}. Rewrite them in Korean.`) : undefined, args: kana.length ? { phrases: kana.slice(0, 3).join(", ") } : undefined });
@@ -315,12 +317,6 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const last = (body.trim().split(/\r?\n/).at(-1) ?? "").trim().replace(/\/+$/, "");
     const ok = expected ? last === expected : hasUsableLink(last) && !/\s/.test(last);
     results.push({ rule: "has_link", ok, detail: ok ? undefined : say(`마지막 줄에 링크만 따로 두세요: ${expected || "https://…"}`, `Put the link alone on the last line: ${expected || "https://…"}`) });
-    // README에 설치·내려받기 단서가 있으면 승인 문장 다음에 써 보는 경로 문단이 있어야 한다. 문단이 그 경로인지는 판정하지 않는다.
-    const tryable = /\b(?:install|download|brew|npm|npx|pip|cargo|curl|releases?)\b|설치|내려받|다운로드/i.test(facts.sourceText ?? "");
-    if (tryable && voiceBody !== body) {
-      const middle = voiceBody.replace(/https?:\/\/\S+/g, "").trim();
-      results.push({ rule: "introduction_try_path", ok: middle.length > 0, detail: middle ? undefined : say("승인 문장 다음 문단에 README에 있는 설치·실행 방법(가입 없이 써 보는 경로)을 써 주세요.", "Add a paragraph after the approved line with the README's install or run steps (a way to try it without signing up).") });
-    }
   } else if (channel === "x" || channel === "linkedin" || channel === "disquiet" || (channel.startsWith("custom_") && spec.linkPlacement === "body")) {
     results.push({ rule: "has_link", ok: hasUsableLink(body) });
   }
@@ -418,7 +414,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const value = title.trim();
     const prefixed = /^show\s*gn\s*[:：]/i.test(value);
     const name = facts.publicName?.trim();
-    const shaped = !name || normalizeForMatch(value).startsWith(`${normalizeForMatch(name)} - `);
+    // 이름을 모르면(예전 owner/repo 프로필) "<이름> - <설명>" 모양만 본다.
+    const shaped = name ? normalizeForMatch(value).startsWith(`${normalizeForMatch(name)} - `) : /^\S[^]*? - \S/.test(normalizeForMatch(value));
     results.push({ rule: "title_format", ok: !prefixed && shaped, detail: !prefixed && shaped ? undefined : say(`제목은 “${name ?? "<이름>"} - <하는 일>” 형식으로, 앞에 Show GN:을 붙이지 말고 써 주세요(게시판이 붙입니다).`, `Write the title as “${name ?? "<name>"} - <what it does>” without a “Show GN:” prefix; the board adds it.`) });
   }
   if (spec.hasTitle && spec.titleMaxChars) {
