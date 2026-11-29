@@ -258,7 +258,7 @@ export function buildPrompt(ctx: AppContext, ownerId: string, kind: JobKind, can
     // Keep complete task paragraphs even when their original wording exceeds
     // the post budget; the generated body still has the normal channel limit.
     const bodies = sourceCopyBodies(source, facts.publicName, url, lang, Math.max(1200, spec.maxChars ?? 280), true).filter(body =>
-      lintDraft(channel, undefined, body, settings.bannedPhrases, { ...facts, language: lang }, settings.ui?.locale, spec).every(issue => issue.ok || issue.rule === "source_conditions_need_review" || issue.rule === "length" || HUMAN_VOICE_RULES.has(issue.rule)));
+      lintDraft(channel, undefined, body, settings.bannedPhrases, { ...facts, language: lang }, settings.ui?.locale, spec).every(issue => issue.ok || issue.rule === "source_conditions_need_review" || issue.rule === "length" || issue.rule === "foreign_script" || HUMAN_VOICE_RULES.has(issue.rule)));
     if (bodies.length) return adaptedSourcePrompt(prompt, bodies, url, facts.publicName, { planTask: settings.llm.provider !== "local-agent" });
   }
   return prompt;

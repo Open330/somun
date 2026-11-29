@@ -41,7 +41,7 @@ describe("Show GN first introduction", () => {
     expect(rule("approved_oneliner_changed", "Haejo - 도구", "다른 글", { ...facts, purpose: "update" })).toBeUndefined();
   });
   it("does not demand a change-list section from an introduction, but still does from an update", () => {
-    expect(rule("sections", "Haejo - 도구", body)).toBeUndefined();
+    expect(rule("sections", "Haejo - 도구", body)?.ok).toBe(true);
     expect(rule("sections", "Haejo - 도구", body, { ...facts, purpose: "update", limitations: [] })?.ok).toBe(false);
   });
   it("puts the approved line first and the try-it path next in the prompt", () => {
@@ -353,5 +353,25 @@ describe("Codex review round 12", () => {
     const { preferredLinkCheck } = await import("./lint.js");
     expect(preferredLinkCheck("https://tool.example", "tool.example").ok).toBe(false);
     expect(preferredLinkCheck("see https://tool.example/", "https://tool.example").ok).toBe(true);
+  });
+});
+
+describe("Codex review round 13", () => {
+  it("accepts a repair that restores a 해요체 approved line from 합니다체", async () => {
+    const { isBetterRepair } = await import("./draft-repair.js");
+    expect(isBetterRepair([{ rule: "approved_oneliner_changed" }], [], { before: "Haejo는 결과를 확인합니다.", after: "Haejo는 결과를 확인해요." })).toBe(true);
+  });
+  it("does not demand the approved line in the prompt when it cannot fit or the editor overrides it", () => {
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    const long = { ...profile, oneLinerKo: "가".repeat(200) };
+    const tooLong = draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile: long }).user;
+    expect(tooLong).not.toContain("## Approved one-line introduction");
+    expect(tooLong).not.toContain("Tone: the approved one-liner");
+    const instructed = draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile, instruction: "첫 문장을 짧게" }).user;
+    expect(instructed).not.toContain("## Approved one-line introduction");
+    expect(draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile }).user).toContain("## Approved one-line introduction");
+  });
+  it("flags section headings in a Show GN introduction", () => {
+    expect(rule("sections", "Haejo - 도구", `${approved}\n\n## 변경 내용\nDMG를 받습니다.\n\nhttps://github.com/Open330/haejo`)?.ok).toBe(false);
   });
 });

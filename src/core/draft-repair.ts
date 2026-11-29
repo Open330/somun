@@ -35,7 +35,7 @@ export function isBetterRepair(before: { rule: string; detail?: string }[], afte
   const restoresApproved = before.some((issue) => issue.rule === "approved_oneliner_changed") && !after.some((issue) => issue.rule === "approved_oneliner_changed");
   if (haeyo(texts.before) && !formal(texts.before) && formal(texts.after) && !restoresApproved) return false;
   const correctsRegister = before.some((issue) => issue.rule === "register_mismatch") && !after.some((issue) => issue.rule === "register_mismatch");
-  if (formal(texts.before) && !haeyo(texts.before) && haeyo(texts.after) && !correctsRegister) return false;
+  if (formal(texts.before) && !haeyo(texts.before) && haeyo(texts.after) && !correctsRegister && !restoresApproved) return false;
   if (!before.some((issue) => issue.rule === "numbers_need_review")) return true;
   const had = vaguePhrases(texts.before);
   return [...vaguePhrases(texts.after)].every((phrase) => had.has(phrase));

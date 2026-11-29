@@ -388,7 +388,11 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     results.push({ rule: "outline_structure", ok: outline, detail: outline ? undefined : say("개요로 작성해 주세요: 제목 후보 3줄, 사실을 배치할 절 4~6줄, 마지막에 독자에게 물을 실제 질문 1줄. 문단형 본문을 쓰지 말고 각 항목을 줄바꿈해 주세요.", "Write an outline: three title candidates, four to six section lines assigning supplied facts, and an actual reader question on the last line. Put each item on its own line rather than writing the article.") });
   }
 
-  // 첫 소개는 변경 내용 절이 아니라 소개 문단으로 쓴다(showGnIntroduction). 절 요구는 업데이트 글에만 둔다.
+  // 첫 소개는 변경 내용 절이 아니라 소개 문단으로 쓴다(showGnIntroduction). 절 요구는 업데이트 글에만 두고, 소개 글에서는 Markdown 절 제목을 잡는다.
+  if (channel === "show_gn" && facts.purpose === "introduction") {
+    const headings = body.split(/\r?\n/).filter((line) => /^[\t ]*#{1,6}[\t ]+\S/.test(line)).map((line) => line.trim());
+    results.push({ rule: "sections", ok: headings.length === 0, detail: headings.length ? say(`소개 글에는 절 제목을 쓰지 않고 문단으로 씁니다: ${headings.slice(0, 2).join(", ")}`, `Write the introduction as paragraphs without section headings: ${headings.slice(0, 2).join(", ")}`) : undefined });
+  }
   if (channel === "show_gn" && facts.purpose !== "introduction") {
     const need: [string, RegExp][] = [...SHOW_GN_SECTIONS, ...(facts.why ? [["왜", /^[\t ]*(?:#{1,6}[\t ]+)?(?:\*\*)?(왜|why)/im] as [string, RegExp]] : []), ...(facts.limitations?.length ? [["한계", /^[\t ]*(?:#{1,6}[\t ]+)?(?:\*\*)?(한계|limitations?)/im] as [string, RegExp]] : [])];
     const missing = need.filter(([, re]) => !re.test(body)).map(([name]) => name);

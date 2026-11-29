@@ -1,3 +1,4 @@
+import { postLength } from "./post-length.js";
 /**
  * 다이제스트·판단·초안 프롬프트 (순수). 프로바이더와 워커가 같은 텍스트를 쓴다.
  *
@@ -355,9 +356,10 @@ export function approvedLineOf(user: string): string | undefined {
   return (end < 0 ? rest : rest.slice(0, end)).trim() || undefined;
 }
 
-export function approvedOneLiner(profile: ProfileLike | undefined, lang: string, use: "with_link" | "alone" | "first_paragraph" = "with_link"): string {
+export function approvedOneLiner(profile: ProfileLike | undefined, lang: string, use: "with_link" | "alone" | "first_paragraph" = "with_link", fits?: (line: string) => boolean): string {
   const line = (lang.toLowerCase().startsWith("ko") ? profile?.oneLinerKo : profile?.oneLinerEn)?.trim();
-  if (!line) return "";
+  // lint와 같은 조건: 승인 문장(+링크)이 채널 글자 수를 넘으면 그대로 쓰라고 하지 않는다.
+  if (!line || (fits && !fits(line))) return "";
   const head = `${APPROVED_HEADING}${line}\n`;
   if (use === "first_paragraph") return `${head}Use this text word for word as the entire first paragraph of the body. Do not reword, shorten or extend it, and add nothing before it. The following paragraphs add only what it does not say (how to try it, its conditions) and must not restate it.`;
   if (use === "alone") return `${head}The body is this text word for word and nothing else; the link goes in the first reply. This overrides the sentence and paragraph guide above. Add nothing before or after it: no audience preface, no platform sentence, no extra feature, no rewording of its second sentence.`;
@@ -426,6 +428,9 @@ export function draftPrompt(c: CandidateLike, channel: Channel, lang: string, ex
     ? `## Examples of the voice to match (${langName(lang)})\n` + examples.map((e, i) => `### Example ${i + 1}${EXAMPLE_LABEL[e.source] ?? " (author's own)"}\n${e.title ? `Title: ${e.title}\n` : ""}${e.body}`).join("\n\n")
     : "";
   if (opts.introduction && (channel === "x" || channel === "threads")) {
+    // 승인 문장을 요구하는 조건은 lint(approved_oneliner_changed)와 같다: 편집 지시가 없고, 승인 문장과 본문 링크가 글자 수 안에 들어갈 때.
+    const bodyLink = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : c.evidence.homepage ?? `https://github.com/${c.evidence.repo}`;
+    const approvedBlock = opts.instruction?.trim() ? "" : approvedOneLiner(opts.profile, lang, spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "alone" : "with_link", (line) => spec.maxChars === null || postLength(channel, `${line} ${bodyLink}`.trim()) <= spec.maxChars);
     return {
       schemaName: "draft",
       draftPurpose: "introduction",
@@ -455,14 +460,14 @@ export function draftPrompt(c: CandidateLike, channel: Channel, lang: string, ex
         prConditionsBlock(publicCandidate.evidence),
         "## Selected channel contract",
         // 승인 문장이 있으면 그 문장의 문체가 글의 문체다. 채널 어조(해요체)를 함께 주면 같은 문장에 두 문체를 요구하게 된다.
-        spec.identity ? `Audience: ${spec.identity.audience}\nPurpose: ${spec.identity.purpose}\nTone: ${approvedOneLiner(opts.profile, lang) ? "the approved one-liner's own wording and sentence endings" : spec.identity.tone}\nComposition: ${spec.identity.structure}` : "",
+        spec.identity ? `Audience: ${spec.identity.audience}\nPurpose: ${spec.identity.purpose}\nTone: ${approvedBlock ? "the approved one-liner's own wording and sentence endings" : spec.identity.tone}\nComposition: ${spec.identity.structure}` : "",
         spec.rules,
         lengthInstruction(spec),
         spec.maxSentences ? `Maximum ${spec.maxSentences} sentences.` : "",
-        approvedOneLiner(opts.profile, lang, spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "alone" : "with_link"),
+        approvedBlock,
         "## First introduction",
         lang === "ko"
-          ? `${INTRODUCTION_SHAPE_KO}\n${opts.profile?.oneLinerKo?.trim() ? "문체: 승인한 한 줄 소개의 종결어미를 그대로 둡니다. 채널 문체에 맞춰 바꾸지 않습니다." : `이 채널의 문체: ${koreanRegister(spec.identity?.tone)}.`}`
+          ? `${INTRODUCTION_SHAPE_KO}\n${approvedBlock ? "문체: 승인한 한 줄 소개의 종결어미를 그대로 둡니다. 채널 문체에 맞춰 바꾸지 않습니다." : `이 채널의 문체: ${koreanRegister(spec.identity?.tone)}.`}`
           : INTRODUCTION_SHAPE_EN,
         `Do not combine independent capabilities into a simultaneous behavior. No hype, hashtags, emoji, exclamation marks or closing questions. ${spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "No URLs in the body; the link goes in the first reply." : c.evidence.homepage ? `Put the homepage ${c.evidence.homepage} alone on the final line; do not use the repository URL.` : "Put the repository URL alone on the final line."} Historical PR changes belong in updates, not a general introduction.`,
         opts.previous ? `## Previous version\n${opts.previous.body}` : "",
