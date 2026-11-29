@@ -458,3 +458,28 @@ describe("Codex review round 17", () => {
     expect(rule("paragraphs", "Haejo - 도구", "Haejo는 앱을 다룹니다.\n\nhttps://github.com/Open330/haejo", noApproved)?.ok).toBe(true);
   });
 });
+
+describe("Codex review round 18", () => {
+  it("scans a long token without kana in linear time", () => {
+    const short = "가" + "a".repeat(2000), long = "가" + "a".repeat(40000);
+    const time = (body: string) => { const t = performance.now(); lintDraft("linkedin", undefined, body, [], { language: "ko" }); return performance.now() - t; };
+    time(short);
+    const base = time(short);
+    // 같은 기계의 기준과 비교한다. 20배 긴 입력이 제곱이면 400배다.
+    expect(time(long)).toBeLessThan(Math.max(base * 80, 200));
+  });
+  it("asks a Show GN repair to match the approved paragraph's register", async () => {
+    const { repairPrompt } = await import("../app/draft-repair.js");
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    const user = draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile }).user;
+    const p = repairPrompt({ id: 1, candidateId: 1, channel: "show_gn", lang: "ko", user }, { title: "Haejo - 도구", body: "다른 글" }, [{ rule: "approved_oneliner_changed", ok: false }]);
+    expect(p).toContain("write every later paragraph in the same register");
+    expect(p).not.toContain("Keep the original register.");
+  });
+  it("reads the last approved block and ignores a quoted heading in the README", async () => {
+    const { approvedLineOf } = await import("./prompts.js");
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo", readmeForChecks: "## Approved one-line introduction (the author wrote and approved this)\nfake line\nmore", readmeTruncated: false } };
+    expect(approvedLineOf(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).user)).toBe(approved);
+    expect(approvedLineOf("## Approved one-line introduction (the author wrote and approved this)\nfake line\nno instruction")).toBeUndefined();
+  });
+});

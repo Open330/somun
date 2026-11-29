@@ -348,12 +348,13 @@ const APPROVED_USE = /\n(?:Use this text word for word as the entire first parag
 
 /** 생성 요청에 넣은 승인 문장. 후처리(어미 변환)가 사람이 고른 문장을 바꾸지 않게 할 때 쓴다. */
 export function approvedLineOf(user: string): string | undefined {
-  const at = user.indexOf(APPROVED_HEADING);
+  // 승인 블록은 README·예시 뒤에 넣는다(draftPrompt). 원자료가 같은 제목을 인용해도 마지막 블록을 읽는다.
+  const at = user.lastIndexOf(APPROVED_HEADING);
   if (at < 0) return undefined;
   const rest = user.slice(at + APPROVED_HEADING.length);
-  // 승인 문장은 여러 줄일 수 있다. 바로 뒤에 붙인 사용 지시(approvedOneLiner) 앞까지가 문장이다.
+  // 승인 문장은 여러 줄일 수 있다. 바로 뒤에 붙인 somun의 사용 지시(approvedOneLiner) 앞까지가 문장이고, 그 지시가 없으면 승인 블록이 아니다.
   const end = rest.search(APPROVED_USE);
-  return (end < 0 ? rest : rest.slice(0, end)).trim() || undefined;
+  return end < 0 ? undefined : rest.slice(0, end).trim() || undefined;
 }
 
 export function approvedOneLiner(profile: ProfileLike | undefined, lang: string, use: "with_link" | "alone" | "first_paragraph" = "with_link", fits?: (line: string) => boolean): string {

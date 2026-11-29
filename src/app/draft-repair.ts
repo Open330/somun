@@ -173,7 +173,10 @@ export function repairPrompt(job: DraftJob, json: unknown, issues: LintResult[],
     "## Preserve the selected channel during repair",
     spec.identity ? `Use this tone in every sentence: ${spec.identity.tone}.\nKeep this composition and closing: ${spec.identity.structure}.` : "Keep the original draft’s register and the requested channel structure.",
     spec.maxSentences ? `Maximum ${spec.maxSentences} sentences including the closing question.` : "",
-    issues.some((l) => l.rule === "register_mismatch")
+    // Show GN 소개의 승인 첫 문단: 그 문단을 그대로 두고 뒤 문단을 그 문단의 문체에 맞춘다(이전 초안의 문체가 아니라).
+    job.channel === "show_gn" && purpose === "introduction" && !instructionOf(job.user, job)?.trim() && approvedLineOf(job.user)
+      ? "Keep the approved first paragraph word for word, and write every later paragraph in the same register (sentence endings) as that paragraph. Preserve factual grounding, title/length limits and link placement."
+      : issues.some((l) => l.rule === "register_mismatch")
       ? "Use the selected channel’s 해요체 rather than the previous draft’s incorrect formal register. Preserve factual grounding, title/length limits and link placement."
       : "Keep the original register. An explicit Editor instruction in the original request still applies. Preserve factual grounding, title/length limits and link placement.",
   ].join("\n");
