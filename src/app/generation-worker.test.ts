@@ -770,3 +770,12 @@ it("lints a queued introduction against the approved line it was asked to keep",
   const saved = ctx.db.select().from(schema.drafts).get()!;
   expect(saved.lint.filter((l) => !l.ok).map((l) => l.rule)).not.toContain("approved_oneliner_changed");
 });
+
+it("does not require an approved line that was added after the job was queued", async () => {
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", homepage: "https://b.dev", readmeExcerpt: "b fixes CRLF positions.", highlights: [], highlightsAt: 1 } }).run();
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true });
+  ctx.db.insert(schema.repoProfiles).values({ ownerId: "local", repo: "a/b", readmeHash: "h", profile: { what: "b", audience: "", why: "", claims: [], stage: "stable", limitations: [], naming: "b", avoid: [] }, edits: { oneLinerKo: "b는 새로 승인한 문장입니다." }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "", body: "b는 줄바꿈 위치를 바로잡아 줍니다.\nhttps://b.dev" }));
+  await processServerJob(ctx);
+  expect(ctx.db.select().from(schema.drafts).get()!.lint.filter((l) => !l.ok).map((l) => l.rule)).not.toContain("approved_oneliner_changed");
+});

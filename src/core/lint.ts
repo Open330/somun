@@ -241,7 +241,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   // Show GN 첫 소개는 승인 문장을 첫 문단으로 그대로 쓰고, 그 뒤에 써 보는 경로 같은 문단을 잇는다(58번 기준). 뒤 문단은 검사 대상으로 남긴다.
   if (facts.purpose === "introduction" && channel === "show_gn" && !facts.editorInstruction?.trim() && !facts.editorOverride) {
     const approved = facts.oneLiners?.ko?.trim();
-    if (approved) {
+    // 여러 문단짜리 승인 문장은 첫 문단 하나로 쓸 수 없다(showGnApproved와 같은 조건).
+    if (approved && !/\n[\t ]*\n/.test(approved)) {
       approvedApplies = true;
       // 사람이 고른 철자·대소문자·문장부호 그대로 비교한다. 앞 공백과 줄바꿈 형식만 허용한다.
       const asWritten = (value: string) => value.normalize("NFC").replace(/\r\n?/g, "\n");
@@ -252,6 +253,11 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
       if (kept) voiceBody = rest;
       results.push({ rule: "approved_oneliner_changed", ok: kept, detail: kept ? undefined : say(`본문 첫 문단을 승인한 한 줄 소개 그대로 쓰고 빈 줄로 다음 문단과 나눠 주세요. 앞에 아무것도 붙이지 말고, 고쳐 쓰지 마세요: “${approved}”`, `Use the approved one-liner, word for word, as the whole first paragraph, followed by a blank line: “${approved}”`), args: kept ? undefined : { phrases: approved } });
     }
+  }
+  // 이 초안을 검사한 승인 문장 기록(없으면 ""). 저장·복사 때 프로필이 바뀌었어도 같은 문장으로 다시 검사한다. 화면에는 실패만 보인다.
+  if (facts.purpose === "introduction" && (channel === "x" || channel === "threads" || channel === "show_gn")) {
+    const used = approvedApplies ? (channel === "show_gn" || facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim() ?? "" : "";
+    results.push({ rule: "approved_line", ok: true, detail: used });
   }
   // 편집 지시로 생성했다는 기록. 초안에 지시가 저장되지 않으므로 저장·복사 때 이 표시로 같은 판단(승인 문장·절 제목 면제)을 이어 간다. 화면에는 실패만 보인다.
   if (facts.editorInstruction?.trim() || facts.editorOverride) results.push({ rule: "editor_instruction", ok: true });

@@ -69,6 +69,13 @@ export const COPY_CONFIRM_RULES = new Set(["numbers_need_review", "claims_need_r
  * 초안 수정 저장. markCopied는 복사로 기록한다.
  * copyIfClean은 저장한 본문에 COPY_CONFIRM_RULES 경고가 없을 때만 복사로 기록한다(고친 글을 확인 없이 복사하지 않게; 클라이언트는 응답 status로 복사 여부를 정한다).
  */
+/** 초안을 검사한 승인 문장(lint의 approved_line 기록). 기록이 없는 옛 초안은 지금 프로필을 쓴다. */
+function approvedSnapshot(lint: { rule: string; detail?: string }[], lang: string): { oneLiners?: { ko?: string; en?: string } } {
+  const used = lint.find((r) => r.rule === "approved_line");
+  if (!used) return {};
+  return { oneLiners: lang.toLowerCase().startsWith("ko") ? { ko: used.detail || undefined } : { en: used.detail || undefined } };
+}
+
 export function saveDraftEdit(ctx: AppContext, ownerId: string, id: number, input: { title?: string; body: string; markCopied: boolean; copyIfClean?: boolean; base?: { title?: string; body: string } }): Draft & { copyHeld?: boolean } {
   return ctx.db.$client.transaction(() => saveDraftEditInTransaction(ctx, ownerId, id, input)).immediate();
 }
@@ -81,7 +88,7 @@ function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number
   const now = Date.now();
   const cand = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, d.candidateId), eq(schema.candidates.ownerId, ownerId))).get();
   // 복사·제출하는 제목은 게시판 접두어를 뗀 것이다(submittedTitle). 예전 "Show GN: …" 제목도 같은 기준으로 본다.
-  const lint = lintDraft(d.channel as Channel, input.title === undefined ? undefined : submittedTitle(d.channel as Channel, input.title), input.body, settings.bannedPhrases, { ...(cand ? draftLintFacts({ title: cand.title, type: cand.type, evidence: cand.evidence as Evidence }, getProfile(ctx, ownerId, cand.repo)?.profile, d.purpose as "introduction" | "update" | null) : {}), language: d.lang, readmeOnly: d.sourceScope === "readme", editorOverride: d.lint.some((r) => r.rule === "editor_instruction") }, settings.ui?.locale, channelSpec(d.channel as Channel, settings.customChannels));
+  const lint = lintDraft(d.channel as Channel, input.title === undefined ? undefined : submittedTitle(d.channel as Channel, input.title), input.body, settings.bannedPhrases, { ...(cand ? draftLintFacts({ title: cand.title, type: cand.type, evidence: cand.evidence as Evidence }, getProfile(ctx, ownerId, cand.repo)?.profile, d.purpose as "introduction" | "update" | null) : {}), language: d.lang, readmeOnly: d.sourceScope === "readme", editorOverride: d.lint.some((r) => r.rule === "editor_instruction"), ...approvedSnapshot(d.lint, d.lang) }, settings.ui?.locale, channelSpec(d.channel as Channel, settings.customChannels));
   if (d.sourceExcerpt?.adapted) lint.push(...adaptedSourceIssues(input.body, d.sourceExcerpt.sourceBody));
   const review = currentConditionReview(ctx, ownerId, { ...d, title: input.title ?? null, body: input.body, conditionReview: changed ? null : d.conditionReview });
   const needsConditionReview = review.required && review.confirmedAt === undefined;

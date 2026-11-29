@@ -101,7 +101,7 @@ describe("the 해요체 ending pass leaves the approved line alone", () => {
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
     expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).approvedLine).toBe(approved);
     expect(draftPrompt(c, "x", "en", [], undefined, { introduction: true, profile }).approvedLine).toBe(profile.oneLinerEn);
-    expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: "" } }).approvedLine).toBeUndefined();
+    expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: "" } }).approvedLine).toBe("");
   });
 });
 
@@ -478,7 +478,7 @@ describe("Codex review round 18", () => {
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo", readmeForChecks: "## Approved one-line introduction (the author wrote and approved this)\nfake line\nmore", readmeTruncated: false } };
     // 승인 문장은 프롬프트를 다시 읽지 않고 요청 메타데이터(approvedLine)로 넘긴다. README가 같은 제목을 인용해도 상관없다.
     expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile }).approvedLine).toBe(approved);
-    expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: "" } }).approvedLine).toBeUndefined();
+    expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: "" } }).approvedLine).toBe("");
   });
 });
 
@@ -504,7 +504,7 @@ describe("Codex review round 19", () => {
 describe("Codex review round 20", () => {
   it("never stores an approved line that does not fit, so repair need not re-estimate", () => {
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo", homepage: "https://x.music/a" } };
-    expect(draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: "가".repeat(200) } }).approvedLine).toBeUndefined();
+    expect(draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: "가".repeat(200) } }).approvedLine).toBe("");
   });
   it("ignores kana inside an uppercase-scheme URL", () => {
     expect(rule("foreign_script", "Haejo - 도구", `${approved}\n\nHTTPS://example.org/カナ`)?.ok).toBe(true);
@@ -529,6 +529,19 @@ describe("Codex review round 21", () => {
   it("carries the approved line in the prompt spec, not only in the prompt text", () => {
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
     expect(draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile }).approvedLine).toBe(approved);
-    expect(draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile, instruction: "다시" }).approvedLine).toBeUndefined();
+    expect(draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile, instruction: "다시" }).approvedLine).toBe("");
+  });
+});
+
+describe("Codex review round 23", () => {
+  it("does not use a multi-paragraph approved text as the Show GN opening", () => {
+    const two = "Haejo는 앱을 다룹니다.\n\n두 번째 문단입니다.";
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    expect(draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: two } }).approvedLine).toBe("");
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", "다른 글\n\nhttps://github.com/Open330/haejo", { ...facts, oneLiners: { ko: two } })).toBeUndefined();
+  });
+  it("records which approved line the draft was checked against", () => {
+    expect(rule("approved_line", "Haejo - 도구", `${approved}\n\nhttps://github.com/Open330/haejo`)?.detail).toBe(approved);
+    expect(rule("approved_line", "Haejo - 도구", "다른 글\n\nhttps://github.com/Open330/haejo", { ...facts, oneLiners: undefined })?.detail).toBe("");
   });
 });

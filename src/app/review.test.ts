@@ -430,3 +430,13 @@ it("stores the submitted Show GN title in the voice example", () => {
   saveDraftEdit(ctx, OWNER, id, { title: "Show GN: tool - 기록 정리", body: "tool은 기록을 정리합니다.\n\nhttps://github.com/me/tool", markCopied: true });
   expect(examples().find((e) => e.draftId === id)?.title).toBe("tool - 기록 정리");
 });
+
+it("re-lints a saved introduction against the approved line it was checked with", () => {
+  ctx.db.insert(schema.repoProfiles).values({ ownerId: OWNER, repo: "me/tool", readmeHash: "h", profile: { what: "", audience: "", why: "", claims: [], stage: "stable", limitations: [], naming: "tool", avoid: [] }, edits: { oneLinerKo: "tool은 새 문장입니다." }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+  const now = Date.now();
+  const body = "tool은 기록을 정리해 줍니다. https://github.com/me/tool";
+  const old = Number(ctx.db.insert(schema.drafts).values({ ownerId: OWNER, candidateId, channel: "x", lang: "ko", version: 1, body, lint: [{ rule: "approved_line", ok: true, detail: "tool은 기록을 정리해 줍니다." }], status: "proposed", model: "test", purpose: "introduction", createdAt: now, updatedAt: now }).run().lastInsertRowid);
+  expect(saveDraftEdit(ctx, OWNER, old, { body, markCopied: true }).lint.filter((r) => !r.ok).map((r) => r.rule)).not.toContain("approved_oneliner_changed");
+  const none = Number(ctx.db.insert(schema.drafts).values({ ownerId: OWNER, candidateId, channel: "x", lang: "ko", version: 2, body, lint: [{ rule: "approved_line", ok: true, detail: "" }], status: "proposed", model: "test", purpose: "introduction", createdAt: now, updatedAt: now }).run().lastInsertRowid);
+  expect(saveDraftEdit(ctx, OWNER, none, { body, markCopied: false }).lint.filter((r) => !r.ok).map((r) => r.rule)).not.toContain("approved_oneliner_changed");
+});
