@@ -12,8 +12,6 @@ import { NotFoundError } from "./context.js";
 import { JOB_LEASE_MS } from "./jobs.js";
 import { getSettings } from "./settings.js";
 import { lintDraftFor } from "./pipeline.js";
-import { getCandidateRow } from "./candidates.js";
-import type { Evidence } from "../shared/types.js";
 
 /**
  * 초안 자동 보정. 생성한 초안이 모델이 고칠 수 있는 린트에 걸리면, 걸린 내용을 알려 주고 한 번 더 쓰게 한다.
@@ -54,32 +52,6 @@ export function draftIssues(ctx: AppContext, ownerId: string, job: DraftJob, jso
   // Never let this signal mask an existing repairable violation in comparison.
   if (introductionEdit && job.sourceExcerpt?.adapted && !issues.length) issues.push({ rule: "introduction_edit", ok: false, detail: "Edit the introduction once against its selected source." });
   return issues;
-}
-
-/**
- * X·Threads 첫 소개에 승인한 한 줄이 있으면 글은 그 문장(+채널 위치의 링크)이다. 보정을 다 써도 모델이 문장을 고쳐 쓰면(Threads 해요체 어미, 2026-11-29 실측)
- * 승인 문장 그대로의 판을 쓴다. 그 판이 승인 문장 위반 없이 남은 위반도 더 적을 때만 바꾼다. 편집 지시가 있으면 사람이 고른 것이라 건드리지 않는다.
- */
-export function approvedLineFallback(ctx: AppContext, ownerId: string, job: DraftJob, json: unknown): { title: string; body: string } | undefined {
-  const channel = job.channel;
-  if (job.sourceExcerpt || (channel !== "x" && channel !== "threads") || draftPurposeOf(null, job.user) !== "introduction" || instructionOf(job.user, job)?.trim()) return undefined;
-  const issues = draftIssues(ctx, ownerId, job, json);
-  if (!issues?.some((issue) => issue.rule === "approved_oneliner_changed")) return undefined;
-  // 작업을 만들 때 프롬프트에 넣은 승인 문장을 쓴다. 후처리(readJobDraft)가 보호하는 문장과 같아야 한다.
-  // 그 뒤 프로필의 승인 문장이 바뀌었으면 lint가 새 문장을 요구하므로 복원판도 통과하지 못하고, 아무것도 바꾸지 않는다.
-  const approved = approvedLineOf(job.user);
-  // 작성자가 틀렸다고 표시한 내용이 있는 작업은 복원하지 않는다. 승인 문장에 그 내용이 남아 있을 수 있고, 모델이 뺀 것을 되살리면 안 된다.
-  if (!approved || job.user.includes("## Flagged as wrong by the author")) return undefined;
-  const evidence = getCandidateRow(ctx, ownerId, job.candidateId).evidence as Evidence;
-  const spec = channelSpec(channel, getSettings(ctx, ownerId).customChannels);
-  // 첫 소개는 홈페이지, 없으면 수집한 원래 주소(저장소, RSS 글)로 보낸다.
-  const link = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : evidence.homepage ?? evidence.repoUrl ?? "";
-  const composed = { title: "", body: link ? `${approved}\n${link}` : approved };
-  const after = draftIssues(ctx, ownerId, job, composed);
-  // 고칠 수 있는 위반이 하나도 없는 판만 쓴다. 위반을 맞바꾸는 비교(공개하지 않은 기능 A↔B 등)는 경계 사례가 끝없이 나왔다(Codex 검토 2회).
-  // 승인 문장은 전제어 검사에서 빠진다(PR #102): X·Threads 소개는 승인 문장+링크가 글 전부라는 결정이다.
-  if (!after || after.length > 0) return undefined;
-  return composed;
 }
 
 /** The editor sees the original constraints and pinned evidence, without the first-writing example. */

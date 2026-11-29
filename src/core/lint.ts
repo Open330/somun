@@ -317,6 +317,11 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const last = (body.trim().split(/\r?\n/).at(-1) ?? "").trim().replace(/\/+$/, "");
     const ok = expected ? last === expected : hasUsableLink(last) && !/\s/.test(last);
     results.push({ rule: "has_link", ok, detail: ok ? undefined : say(`마지막 줄에 링크만 따로 두세요: ${expected || "https://…"}`, `Put the link alone on the last line: ${expected || "https://…"}`) });
+    // 소개 문단과 링크 사이에 써 보는 경로 문단이 있어야 한다. 구조만 본다: 그 문단이 실제 설치 방법인지는 판정하지 않는다.
+    if (!facts.editorInstruction?.trim()) {
+      const prose = body.trim().split(/\r?\n[\t ]*\r?\n/).map((p) => p.trim()).filter((p) => p && !/^https?:\/\/\S+$/.test(p));
+      results.push({ rule: "paragraphs", ok: prose.length >= 2, detail: prose.length >= 2 ? undefined : say("소개 문단 다음에 빈 줄로 나눈 문단을 하나 더 두고, README에 있는 설치·실행 방법(가입 없이 써 보는 경로)을 써 주세요.", "Add a separate paragraph after the introduction with the README's install or run steps (a way to try it without signing up).") });
+    }
   } else if (channel === "x" || channel === "linkedin" || channel === "disquiet" || (channel.startsWith("custom_") && spec.linkPlacement === "body")) {
     results.push({ rule: "has_link", ok: hasUsableLink(body) });
   }
@@ -414,8 +419,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const value = title.trim();
     const prefixed = /^show\s*gn\s*[:：]/i.test(value);
     const name = facts.publicName?.trim();
-    // 이름을 모르면(예전 owner/repo 프로필) "<이름> - <설명>" 모양만 본다.
-    const shaped = name ? normalizeForMatch(value).startsWith(`${normalizeForMatch(name)} - `) : /^\S[^]*? - \S/.test(normalizeForMatch(value));
+    // 이름을 모르면(예전 owner/repo 프로필, RSS의 blog:<host> 같은 내부 id) "<이름> - <설명>" 모양만 본다.
+    const shaped = name && !/^[a-z]+:/i.test(name) ? normalizeForMatch(value).startsWith(`${normalizeForMatch(name)} - `) : /^\S[^]*? - \S/.test(normalizeForMatch(value));
     results.push({ rule: "title_format", ok: !prefixed && shaped, detail: !prefixed && shaped ? undefined : say(`제목은 “${name ?? "<이름>"} - <하는 일>” 형식으로, 앞에 Show GN:을 붙이지 말고 써 주세요(게시판이 붙입니다).`, `Write the title as “${name ?? "<name>"} - <what it does>” without a “Show GN:” prefix; the board adds it.`) });
   }
   if (spec.hasTitle && spec.titleMaxChars) {

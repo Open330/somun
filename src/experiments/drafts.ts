@@ -65,7 +65,7 @@ const HUMAN_JUDGED_RULES = new Set(["sections", "open_question", "title_format",
 
 export function evaluate(test: ExperimentCase, draft: z.infer<typeof draftSchema>): LintResult[] {
   // Show GN 소개의 마지막 줄 링크 규칙(2026-11-29)도 과거 보고서와 비교할 수 있게 고정 루브릭에서 뺀다.
-  const checks = lintDraft(test.channel, draft.title, draft.body, undefined, draftLintFacts(test.candidate as CandidateLike, undefined, test.introduction ? "introduction" : "update")).filter((c) => !HUMAN_JUDGED_RULES.has(c.rule) && !(test.channel === "show_gn" && c.rule === "has_link"));
+  const checks = lintDraft(test.channel, draft.title, draft.body, undefined, draftLintFacts(test.candidate as CandidateLike, undefined, test.introduction ? "introduction" : "update")).filter((c) => !HUMAN_JUDGED_RULES.has(c.rule) && !(test.channel === "show_gn" && (c.rule === "has_link" || c.rule === "paragraphs")));
   const text = `${draft.title}\n${draft.body}`.toLowerCase();
   for (const phrase of test.required) checks.push({ rule: `required:${phrase}`, ok: text.includes(phrase.toLowerCase()), detail: `필수 사실: ${phrase}` });
   for (const group of test.requiredAny ?? []) checks.push({ rule: `required_any:${group.id}`, ok: group.phrases.some((phrase) => text.includes(phrase.toLowerCase())), detail: `필수 개념: ${group.phrases.join(" / ")}` });

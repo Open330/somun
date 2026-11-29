@@ -196,3 +196,18 @@ describe("Codex review round 5", () => {
     expect(other).toContain("한국어는 해요체");
   });
 });
+
+describe("Codex review round 6", () => {
+  it("does not demand an RSS collector id in the title", () => {
+    const rss = { ...facts, publicName: "blog:example.dev" };
+    expect(rule("title_format", "Haejo - Mac 앱 자동화", approved, rss)?.ok).toBe(true);
+    expect(rule("title_format", "Mac 앱 자동화", approved, rss)?.ok).toBe(false);
+  });
+  it("needs a paragraph between the introduction and the final link", () => {
+    const link = "https://github.com/Open330/haejo";
+    expect(rule("paragraphs", "Haejo - 도구", `${approved}\n\n${link}`)?.ok).toBe(false);
+    expect(rule("paragraphs", "Haejo - 도구", `${approved}\n\n릴리스 페이지에서 DMG를 받습니다.\n\n${link}`)?.ok).toBe(true);
+    expect(rule("paragraphs", "Haejo - 도구", `${approved}\n\n${link}`, { ...facts, editorInstruction: "짧게" })).toBeUndefined();
+    expect(rule("paragraphs", "Haejo - 도구", `${approved}\n\n${link}`, { ...facts, purpose: "update" })).toBeUndefined();
+  });
+});
