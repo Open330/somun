@@ -338,7 +338,10 @@ describe("Codex review round 12", () => {
     const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
     const user = draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile }).user;
     const job = { id: 1, candidateId: 1, channel: "x" as const, lang: "ko", user };
-    const tooLong = repairPrompt(job, { title: "", body: `${approved} https://a.dev` }, [{ rule: "length", ok: false, detail: "300/280" }]);
+    // 승인 문장+링크가 280자를 넘으면 프롬프트에 승인 문장이 없고, 보정도 그대로 두라고 하지 않는다.
+    const longLine = "가".repeat(200);
+    const longJob = { ...job, user: draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile: { ...profile, oneLinerKo: longLine } }).user };
+    const tooLong = repairPrompt(longJob, { title: "", body: `${longLine} https://a.dev` }, [{ rule: "length", ok: false, detail: "420/280" }]);
     expect(tooLong).not.toContain("approved one-liner character for character");
     const instructed = { ...job, user: draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile, instruction: "더 짧게" }).user, editorInstruction: "더 짧게" };
     expect(repairPrompt(instructed, { title: "", body: `${approved} https://a.dev` }, [{ rule: "no_exclamation", ok: false }])).not.toContain("approved one-liner character for character");
@@ -394,5 +397,23 @@ describe("Codex review round 14", () => {
       expect(rule("sections", "Haejo - 도구", `${approved}\n\n${label}\nDMG를 받습니다.\n\nhttps://github.com/Open330/haejo`)?.ok).toBe(false);
     }
     expect(rule("sections", "Haejo - 도구", `${approved}\n\n한계가 있는 경우 README를 봅니다.\n\nhttps://github.com/Open330/haejo`)?.ok).toBe(true);
+  });
+});
+
+describe("Codex review round 15", () => {
+  it("keeps the approved line during an unrelated length repair", async () => {
+    const { repairPrompt } = await import("../app/draft-repair.js");
+    const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo" } };
+    const user = draftPrompt(c, "x", "ko", [], undefined, { introduction: true, profile }).user;
+    const p = repairPrompt({ id: 1, candidateId: 1, channel: "x", lang: "ko", user }, { title: "", body: `${approved} https://a.dev https://b.dev` }, [{ rule: "length", ok: false, detail: "300/280" }]);
+    expect(p).toContain("Keep the approved one-liner character for character");
+  });
+  it("requires prose before the link in a Show GN introduction", () => {
+    const noApproved = { ...facts, oneLiners: undefined };
+    expect(rule("paragraphs", "Haejo - 도구", "https://github.com/Open330/haejo", noApproved)?.ok).toBe(false);
+    expect(rule("paragraphs", "Haejo - 도구", "Haejo는 앱을 다룹니다.\n\nhttps://github.com/Open330/haejo", noApproved)?.ok).toBe(true);
+  });
+  it("treats straight single-quoted kana as a quotation", () => {
+    expect(lintDraft("linkedin", undefined, "'こんにちは'를 검색합니다.\n\nhttps://a.dev", [], { language: "ko" }).find((r) => r.rule === "foreign_script")?.ok).toBe(true);
   });
 });

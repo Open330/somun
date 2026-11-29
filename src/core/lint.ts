@@ -304,7 +304,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const name = facts.publicName?.trim();
     // 승인 문장을 그대로 지킨 글이면 그 문장은 사람이 고른 것이라 제목과 나머지 본문만 본다.
     // 인용·코드·링크(narration이 빼는 부분)는 본문 언어가 아니다. 검색어 같은 인용 예시는 그대로 둔다.
-    const scanned = `${title ?? ""}\n${narration(voiceBody === body ? body : voiceBody)}`;
+    const scanned = `${title ?? ""}\n${narration(voiceBody === body ? body : voiceBody)}`.replace(/(?<![A-Za-z])'[^'\n]*'/g, "");
     const kana = [...new Set([...scanned.split(name || "\u0000").join(" ").matchAll(/[^\s]*[\p{Script=Hiragana}\p{Script=Katakana}][^\s]*/gu)].map((m) => m[0]))];
     results.push({ rule: "foreign_script", ok: kana.length === 0, detail: kana.length ? say(`한국어 글에 일본어 글자가 섞였습니다: ${kana.slice(0, 3).join(", ")}. 한국어로 고쳐 주세요.`, `Japanese characters appear in the Korean post: ${kana.slice(0, 3).join(", ")}. Rewrite them in Korean.`) : undefined, args: kana.length ? { phrases: kana.slice(0, 3).join(", ") } : undefined });
   }
@@ -394,6 +394,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const label = /^[\t ]*(?:\*\*)?(?:무엇이 달라졌나|무엇인가|무엇|변경 내용|왜 만들었나|왜|한계|기존 도구와 다른 점|기술 결정|what|why|limitations?)(?:\*\*)?[\t ]*[:：]?[\t ]*(?:\*\*)?[\t ]*$/i;
     const headings = body.split(/\r?\n/).filter((line) => /^[\t ]*#{1,6}[\t ]+\S/.test(line) || label.test(line)).map((line) => line.trim());
     results.push({ rule: "sections", ok: headings.length === 0, detail: headings.length ? say(`소개 글에는 절 제목을 쓰지 않고 문단으로 씁니다: ${headings.slice(0, 2).join(", ")}`, `Write the introduction as paragraphs without section headings: ${headings.slice(0, 2).join(", ")}`) : undefined });
+    // 링크만 있는 본문은 소개가 아니다. 써 보는 경로 문단은 요구하지 않는다(README에 없을 수 있다).
+    const prose = body.replace(/https?:\/\/\S+/g, "").trim();
+    results.push({ rule: "paragraphs", ok: prose.length > 0, detail: prose ? undefined : say("링크 앞에 제품이 하는 일을 설명하는 문단을 써 주세요.", "Add a paragraph before the link that says what the product does.") });
   }
   if (channel === "show_gn" && facts.purpose !== "introduction") {
     const need: [string, RegExp][] = [...SHOW_GN_SECTIONS, ...(facts.why ? [["왜", /^[\t ]*(?:#{1,6}[\t ]+)?(?:\*\*)?(왜|why)/im] as [string, RegExp]] : []), ...(facts.limitations?.length ? [["한계", /^[\t ]*(?:#{1,6}[\t ]+)?(?:\*\*)?(한계|limitations?)/im] as [string, RegExp]] : [])];

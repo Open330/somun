@@ -111,9 +111,10 @@ export function repairPrompt(job: DraftJob, json: unknown, issues: LintResult[],
     const coverageAt = job.user.indexOf("\n## First introduction\n", contractAt);
     const conditions = conditionsAt >= 0 && coverageAt > conditionsAt ? job.user.slice(conditionsAt, coverageAt) : "";
     // 승인 문장이 있는 작업은 다른 위반을 고칠 때도 승인 문장의 어미를 지킨다(채널 해요체를 요구하면 고친 판이 승인 위반으로 버려진다).
-    // lint가 승인 문장을 요구하는 경우에만 그대로 두라고 한다: 이미 어겼거나, 지켰고 길이 문제도 없을 때. 편집 지시가 있으면 lint도 요구하지 않는다.
+    // lint가 승인 문장을 요구하는 경우에만 그대로 두라고 한다. 프롬프트에 승인 문장이 있다는 것은 편집 지시가 없고 승인 문장+링크가 글자 수 안이라는 뜻이다(draftPrompt).
+    // 이미 어겼거나, 지금 지키고 있을 때(다른 이유의 길이 초과는 덧붙은 부분을 지우면 된다).
     const approvedLine = instructionOf(job.user, job)?.trim() ? undefined : approvedLineOf(job.user);
-    const approvedFix = issues.some((l) => l.rule === "approved_oneliner_changed") || Boolean(approvedLine && approvedPrefixEnd(prev.body, approvedLine) !== undefined && !issues.some((l) => l.rule === "length"));
+    const approvedFix = issues.some((l) => l.rule === "approved_oneliner_changed") || Boolean(approvedLine && approvedPrefixEnd(prev.body, approvedLine) !== undefined);
     return [
       context,
       conditions,
