@@ -459,13 +459,12 @@ describe("Codex review round 17", () => {
 
 describe("Codex review round 18", () => {
   it("scans a long token without kana in linear time", () => {
-    const short = "가" + "a".repeat(2000), long = "가" + "a".repeat(40000);
-    // 부하가 있는 기계에서도 흔들리지 않게 세 번 재고 가장 빠른 값을 쓴다.
-    const time = (body: string) => Math.min(...[0, 1, 2].map(() => { const t = performance.now(); lintDraft("linkedin", undefined, body, [], { language: "ko" }); return performance.now() - t; }));
-    time(short);
-    const base = time(short);
-    // 같은 기계의 기준과 비교한다. 20배 긴 입력이 제곱이면 400배다.
-    expect(time(long)).toBeLessThan(Math.max(base * 80, 200));
+    const long = "가" + "a".repeat(40000);
+    // 같은 본문을 가나 검사가 켜진(ko)·꺼진(en) 상태로 재어 그 차이만 본다. 다른 규칙의 비용과 기계 부하를 덜어 낸다.
+    const time = (language: string) => Math.min(...[0, 1, 2].map(() => { const t = performance.now(); lintDraft("linkedin", undefined, long, [], { language }); return performance.now() - t; }));
+    const off = time("en"), on = time("ko");
+    // 제곱 시간이면 40,000자에서 수 초가 걸린다.
+    expect(on - off).toBeLessThan(Math.max(off * 2, 300));
   });
   it("asks a Show GN repair to match the approved paragraph's register", async () => {
     const { repairPrompt } = await import("../app/draft-repair.js");
