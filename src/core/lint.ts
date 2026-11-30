@@ -330,7 +330,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   }
 
   if (facts.sourceText !== undefined) {
-    const roleClaims = [...text.matchAll(/\b(?:I|we)\s+(?:built|made|developed|released|launched)\b|(?:만들|개발|출시|공개)(?:했습니다|했어요|하였습니다|하였어요|했으며)/gi)].map((m) => m[0]);
+    // 사용자가 확인한 Show GN 첫 문단의 작성자 문장은 뺀다. 그 밖의 정형 작성자 문장("제가 만든 도구입니다")은 확인 대상이다.
+    const roleText = showGnLine && voiceBody !== body ? text.replace(showGnLine, "") : text;
+    const roleClaims = [...roleText.matchAll(/\b(?:I|we)\s+(?:built|made|developed|released|launched)\b|(?:만들|개발|출시|공개)(?:했습니다|했어요|하였습니다|하였어요|했으며)|제가\s*만든\s*(?:도구|앱|제품|프로젝트)(?:입니다|이에요|예요|이고)/gi)].map((m) => m[0]);
     results.push({ rule: "author_role_need_review", ok: roleClaims.length === 0, detail: roleClaims.length ? say(`작성자 역할 확인: ${roleClaims.join(", ")}. 저장소 연결만으로 직접 개발·출시한 역할이 확인되지는 않으니 원문과 작성자의 역할을 확인해 주세요.`, `Review author role: ${roleClaims.join(", ")}. A connected repository does not establish that the poster developed or released the project; review the source and the poster's role.`) : undefined, args: roleClaims.length ? { phrases: roleClaims.join(", ") } : undefined });
   }
 

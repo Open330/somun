@@ -647,7 +647,17 @@ describe("Show GN authorship sentence", () => {
     expect(live).toBe(frozen);
     expect(live).not.toBe(false);
   });
-  it("does not read the sentence as an unsupported author-role claim", () => {
+  it("does not read the confirmed sentence as an unsupported author-role claim, but flags it elsewhere", () => {
     expect(rule("author_role_need_review", "Haejo - 도구", body(opening), { ...facts, authored: true, sourceText: "Haejo" })?.ok).toBe(true);
+    const later = `${approved}\n\n제가 만든 도구입니다. 릴리스 페이지의 DMG를 받으면 됩니다.\n\nhttps://open330.github.io/haejo/`;
+    expect(rule("author_role_need_review", "Haejo - 도구", later, { ...facts, sourceText: "Haejo" })?.ok).toBe(false);
+    expect(rule("author_role_need_review", "Haejo - 도구", `${opening}\n\n제가 만든 앱이에요.\n\nhttps://open330.github.io/haejo/`, { ...facts, authored: true, sourceText: "Haejo" })?.ok).toBe(false);
+  });
+  it("detects the register before a trailing parenthetical and confirms authorship already in the line", () => {
+    expect(showGnOpening("Tool은 로그를 정리해 줘요 (macOS 전용).", true)).toBe("Tool은 로그를 정리해 줘요 (macOS 전용). 제가 만든 도구예요.");
+    const c = { title: "o/tool", type: "release", evidence: { repo: "o/tool", repoUrl: "https://github.com/o/tool", readmeForChecks: "# Tool", readmeTruncated: false } };
+    const already = { ...profile, naming: "Tool", oneLinerKo: "Tool은 로그를 정리해 줍니다. 제가 만든 도구입니다.", authored: true };
+    expect(draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile: already }).user).toContain("owner-confirmed");
+    expect(draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile: { ...already, authored: false } }).user).not.toContain("owner-confirmed");
   });
 });

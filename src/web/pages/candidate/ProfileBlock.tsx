@@ -258,7 +258,13 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
             >
               {t("저장")}
             </button>
-            <button className="ghost" onClick={() => setEditing(false)}>
+            <button
+              className="ghost"
+              onClick={() => {
+                setAuthored(p?.authored === true);
+                setEditing(false);
+              }}
+            >
               {t("취소")}
             </button>
           </div>

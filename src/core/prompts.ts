@@ -361,12 +361,19 @@ const AUTHORED_SENTENCE_KO_HAEYO = "제가 만든 도구예요.";
  * Show GN 첫 문단: 승인 문장, 작성자 표시가 있으면 그 뒤에 작성자 문장. 생성 지시·lint·저장 기록이 같은 문단을 쓴다.
  * 승인 문장은 고치지 않는다. 끝에 문장부호가 없으면 두 문장이 이어 붙지 않게 마침표만 사이에 둔다.
  */
+/** 이 Show GN 첫 문단에 사용자가 확인한 작성자 문장이 있다(문장이 승인 문장에 이미 있어도 표시가 기준이다). */
+export function showGnAuthored(profile: ProfileLike | undefined, lang: string, instruction?: string): boolean {
+  const opening = showGnApproved(profile, lang, instruction);
+  return Boolean(profile?.authored && opening && /제가 만든 도구(?:입니다|예요)\.$/u.test(opening));
+}
+
 export function showGnOpening(line: string, authored?: boolean): string {
   if (!authored || line.endsWith(AUTHORED_SENTENCE_KO) || line.endsWith(AUTHORED_SENTENCE_KO_HAEYO)) return line;
-  const end = line.replace(/[\s"'”’)\]]+$/u, "");
+  // 끝의 괄호 단서("(macOS 전용)")와 닫는 따옴표는 문체 판단에서 뺀다.
+  const end = line.replace(/(?:\s*[(（][^()（）]*[)）])+[.!?。？！…]*\s*$/u, "").replace(/[\s"'”’)\]]+$/u, "");
   // 문체는 승인 문장의 마지막 종결만 본다(…요/…죠면 해요체). 어휘 목록으로 판단하지 않는다.
   const sentence = /[요죠][.!?。？！…]*$/u.test(end) ? AUTHORED_SENTENCE_KO_HAEYO : AUTHORED_SENTENCE_KO;
-  return `${line}${/[.!?。？！…]$/u.test(end) ? "" : "."} ${sentence}`;
+  return `${line}${/[.!?。？！…]$/u.test(line.replace(/[\s"'”’)\]）]+$/u, "")) ? "" : "."} ${sentence}`;
 }
 
 export function approvedOneLiner(profile: ProfileLike | undefined, lang: string, use: "with_link" | "alone" | "first_paragraph" = "with_link", fits?: (line: string) => boolean): string {
@@ -374,7 +381,7 @@ export function approvedOneLiner(profile: ProfileLike | undefined, lang: string,
   // lint와 같은 조건: 승인 문장(+링크)이 채널 글자 수를 넘으면 그대로 쓰라고 하지 않는다.
   if (!line || (fits && !fits(line))) return "";
   const head = `${APPROVED_HEADING}${line}\n`;
-  if (use === "first_paragraph") return `${head}${line !== approvedText(profile, lang) ? "Fact (owner-confirmed): the author built this product; the final sentence above states it.\n" : ""}Use this text word for word as the entire first paragraph of the body. Do not reword, shorten or extend it, and add nothing before it. The following paragraphs add only what it does not say (how to try it, its conditions) and must not restate it.`;
+  if (use === "first_paragraph") return `${head}${showGnAuthored(profile, lang) ? "Fact (owner-confirmed): the author built this product; the final sentence above states it.\n" : ""}Use this text word for word as the entire first paragraph of the body. Do not reword, shorten or extend it, and add nothing before it. The following paragraphs add only what it does not say (how to try it, its conditions) and must not restate it.`;
   if (use === "alone") return `${head}The body is this text word for word and nothing else; the link goes in the first reply. This overrides the sentence and paragraph guide above. Add nothing before or after it: no audience preface, no platform sentence, no extra feature, no rewording of its second sentence.`;
   return `${head}The post is this text word for word, followed by the link line. Add nothing before or after it: no audience preface, no platform sentence, no extra feature. Added sentences repeated it or overran the length in the fixed measurement.`;
 }
@@ -503,7 +510,7 @@ export function draftPrompt(c: CandidateLike, channel: Channel, lang: string, ex
 - Factual grounding takes priority over style and length. Use only the supplied Facts, README and release sources. Keep every claim's prerequisites, eligibility, exclusions, units and platform scope. If an accurate claim cannot fit, omit it. Do not turn a label into an operation, comparison or measured effect. Never invent facts, numbers, benefits, author experience, ownership or motivation. Repository access does not establish authorship; use neutral attribution unless the source establishes the author's role.
 - Preserve the supplied public project name, technical identifiers and links exactly. Omit backend LLM provider and model names, repository activity counts and implementation details unless they are the explicit topic. Do not turn unreleased into not deployed or infer activation from merge status.
 - The selected channel contract controls language, tone, title, paragraph/sentence and character limits, and link placement. For Korean 해요체, every declarative sentence must use that register. The Voice guide and examples supply style only, never facts, and must not override the channel. An explicit Editor instruction can override style and structure, but never grounding, configured length/title limits or link placement.
-- Every sentence must add a distinct supported action, result or necessary condition. Remove repeated summaries, setup mechanics unrelated to the main task and generic invitations to try or read more; end with the supplied link alone when links belong in the body. No hype, emoji, exclamation marks or invented personal endorsements. Return only the requested JSON, with an empty title when the channel has no title.${opts.introduction && channel === "show_gn" && showGnApproved(opts.profile, lang, opts.instruction) ? "\n- An approved one-line introduction, when supplied, is the first paragraph word for word. The opening-style rules above do not apply to its wording; they apply to the paragraphs you write after it." + (showGnApproved(opts.profile, lang, opts.instruction) !== approvedText(opts.profile, lang) ? " Its final sentence states the author's role; the owner confirmed it, so the authorship and neutral-attribution rules above do not apply to that sentence. Do not repeat or expand it elsewhere." : "") : ""}` : `You write first drafts of public posts for a developer who dislikes self-promotion and dislikes AI-sounding text even more.
+- Every sentence must add a distinct supported action, result or necessary condition. Remove repeated summaries, setup mechanics unrelated to the main task and generic invitations to try or read more; end with the supplied link alone when links belong in the body. No hype, emoji, exclamation marks or invented personal endorsements. Return only the requested JSON, with an empty title when the channel has no title.${opts.introduction && channel === "show_gn" && showGnApproved(opts.profile, lang, opts.instruction) ? "\n- An approved one-line introduction, when supplied, is the first paragraph word for word. The opening-style rules above do not apply to its wording; they apply to the paragraphs you write after it." + (showGnAuthored(opts.profile, lang, opts.instruction) ? " Its final sentence states the author's role; the owner confirmed it, so the authorship and neutral-attribution rules above do not apply to that sentence. Do not repeat or expand it elsewhere." : "") : ""}` : `You write first drafts of public posts for a developer who dislikes self-promotion and dislikes AI-sounding text even more.
 Hard rules:
 - Lead with one specific, supported reader task or capability. State it once. Remove repeated descriptions, generic benefits, redundant safety disclaimers, and sentences that only restate that this is a tool. Always preserve eligibility, prerequisites and exclusions that bound the chosen claim. Optional limitations belong only when the channel requests them and Facts supports them. Do not translate technical operations into a different operation or add consequences not established by Facts.
 - If a technical operation is ambiguous in the supplied material, preserve its original term in parentheses or choose a different, unambiguous fact. For example, settling a dependency promise is not reprocessing or deduplicating the dependency itself. Do not turn a performance label into a specific cause, measurement, or user outcome.
