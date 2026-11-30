@@ -5,7 +5,7 @@ import { introductionLink } from "./links.js";
 import { channelSpec, draftChannelSpec, type Channel, type ChannelSpec } from "./channels.js";
 import { say as sayIn, type Locale } from "../shared/locale.js";
 import { humanVoiceChecks, narration } from "./human-voice.js";
-import { retitleChecks, type RetitleBrief } from "./retitle.js";
+import { parseRetitle, retitleChecks, type RetitleBrief } from "./retitle.js";
 import { groundingText, showGnOpening, sourceConditionPrNumbers, type CandidateLike, type ProfileLike } from "./prompts.js";
 
 /**
@@ -112,7 +112,7 @@ export function draftLintFacts(candidate: CandidateLike, profile?: ProfileLike, 
   // Legacy profiles may combine the public name with owner/repo. Do not require that whole string in prose.
   const publicName = naming && repo.includes("/") && normalizeForMatch(naming).includes(normalizeForMatch(repo))
     ? undefined : naming || repo.split("/").at(-1);
-  return { purpose, repo: candidate.evidence.repo, repoUrl: candidate.evidence.repoUrl, publicName, limitations: [...(candidate.evidence.limitations ?? []), ...(profile?.limitations ?? [])], sourceText: groundingText(candidate, profile), avoid: profile?.avoid ?? [], unreleased: profile?.unreleased ?? [], prerequisites: purpose === "introduction" && candidate.evidence.introFacts?.hash === introFactsHash(publicName ?? repo.split("/").at(-1)!, candidate.evidence) ? candidate.evidence.introFacts.facts.prerequisites.map((p) => p.term) : undefined, preferLink, why: profile?.why || undefined, sourceConditionPrs: sourceConditionPrNumbers(candidate.evidence), ...(purpose === "retitle" && candidate.evidence.retitle ? { retitle: candidate.evidence.retitle, sourceText: [candidate.evidence.readmeForChecks ?? "", ...candidate.evidence.retitle.queries.map((q) => q.query)].join("\n") } : {}), oneLiners: purpose === "introduction" && (profile?.oneLinerKo || profile?.oneLinerEn) ? { ko: profile?.oneLinerKo || undefined, en: profile?.oneLinerEn || undefined } : undefined, ...(profile?.authored ? { authored: true } : {}) };
+  return { purpose, repo: candidate.evidence.repo, repoUrl: candidate.evidence.repoUrl, publicName, limitations: [...(candidate.evidence.limitations ?? []), ...(profile?.limitations ?? [])], sourceText: groundingText(candidate, profile), avoid: profile?.avoid ?? [], unreleased: profile?.unreleased ?? [], prerequisites: purpose === "introduction" && candidate.evidence.introFacts?.hash === introFactsHash(publicName ?? repo.split("/").at(-1)!, candidate.evidence) ? candidate.evidence.introFacts.facts.prerequisites.map((p) => p.term) : undefined, preferLink, why: profile?.why || undefined, sourceConditionPrs: sourceConditionPrNumbers(candidate.evidence), ...(purpose === "retitle" && candidate.evidence.retitle ? { retitle: candidate.evidence.retitle, sourceText: candidate.evidence.readmeForChecks ?? "" } : {}), oneLiners: purpose === "introduction" && (profile?.oneLinerKo || profile?.oneLinerEn) ? { ko: profile?.oneLinerKo || undefined, en: profile?.oneLinerEn || undefined } : undefined, ...(profile?.authored ? { authored: true } : {}) };
 }
 
 /**
@@ -336,7 +336,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   }
 
   if (facts.sourceText !== undefined) {
-    const missing = unsupportedNumbers(text, facts.sourceText);
+    // 제목 다시 짓기: 제목의 수치만 글 본문과 대조한다. 근거 줄은 검색어("Node 22")를 그대로 인용할 수 있다.
+    const missing = unsupportedNumbers(facts.purpose === "retitle" ? parseRetitle(body).candidates.map((c) => c.title).join("\n") : text, facts.sourceText);
     results.push({ rule: "numbers_need_review", ok: missing.length === 0, detail: missing.length ? say(`제공된 근거에서 찾지 못한 수치: ${missing.join(", ")}. 원문과 단위를 확인해 주세요.`, `Numbers not found in the evidence: ${missing.join(", ")}. Check the source and units.`) : undefined, args: missing.length ? { numbers: missing.join(", ") } : undefined });
   }
   if (facts.sourceText !== undefined) {

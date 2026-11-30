@@ -32,13 +32,15 @@ describe("blog retitle", () => {
     expect(rule("retitle_front_term", line("12345678901 Node request handling"), b)?.ok).toBe(false);
     expect(rule("retitle_front_term", line("1234567890 Node request handling"), b)?.ok).toBe(true);
   });
-  it("grounds numbers in the post and the supplied queries, not the old title", async () => {
+  it("grounds title numbers in the post only; reasons may cite queries", async () => {
     const { draftLintFacts } = await import("./lint.js");
     const c = { title: "Node 24개 요청 처리", type: "blog", evidence: { repo: "blog:x.dev", repoUrl: "https://x.dev/p/", description: "Node 24개 요청 처리", readmeForChecks: "Node 서버에서 요청을 처리한 글입니다.", retitle: { ...brief, currentTitle: "Node 24개 요청 처리", queries: [{ query: "Node 22 요청" }], frontTerms: [], targetChars: 20 } } };
     const facts = { ...draftLintFacts(c, undefined, "retitle"), language: "ko" };
     const numbers = (body: string) => lintDraft("blog", "", body, [], facts).find((r) => r.rule === "numbers_need_review");
     expect(numbers("Node 서버 요청 24개를 처리한 기록 — 검색어에 맞춥니다.\nNode 요청 처리 기록과 배운 것 — 글 전체\nNode 서버에서 요청을 다룬 글 — 글 전체")?.ok).toBe(false);
     expect(numbers("Node 서버 요청을 처리한 기록입니다 — 'Node 22 요청' 검색어\nNode 요청 처리 기록과 배운 것 — 글 전체\nNode 서버에서 요청을 다룬 글 — 글 전체")?.ok).toBe(true);
+    // 검색어에만 있는 수치는 제목 근거가 아니다.
+    expect(numbers("Node 22 요청을 처리한 기록입니다 — 'Node 22 요청' 검색어\nNode 요청 처리 기록과 배운 것 — 글 전체\nNode 서버에서 요청을 다룬 글 — 글 전체")?.ok).toBe(false);
   });
   it("skips the front-term check when no terms were requested", () => {
     expect(rule("retitle_front_term", good, { ...brief, frontTerms: [] })).toBeUndefined();

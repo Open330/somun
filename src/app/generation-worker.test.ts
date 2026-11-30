@@ -872,5 +872,11 @@ it("retitles a published blog post from the supplied text and saves the candidat
   // 제목 후보 목록을 복사해도 블로그 개요의 문체 예시로 저장하지 않는다.
   expect((await app.request(`/api/drafts/${saved.id}/edit`, { method: "POST", headers, body: JSON.stringify({ body, markCopied: true }) })).status).toBe(200);
   expect(ctx.db.select().from(schema.examples).all().filter((e) => e.channel === "blog")).toHaveLength(0);
+  // 시작 때 옛 글감 병합이 제목 요청 글감을 합치거나 지우지 않는다. 주간 고르기에도 오르지 않는다.
+  const { migrateLegacyCandidates } = await import("./candidates.js");
+  migrateLegacyCandidates(ctx);
+  expect(ctx.db.select().from(schema.candidates).all().filter((c) => c.id === candidateId || c.id === second)).toHaveLength(2);
+  const { rankForPick } = await import("./weekly-pick.js");
+  expect(rankForPick(ctx, "local").map((r) => r.id)).not.toContain(candidateId);
   expect(job.meta?.draftPurpose).toBe("retitle");
 });

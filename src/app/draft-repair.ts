@@ -185,8 +185,9 @@ export function repairPrompt(job: DraftJob, json: unknown, issues: LintResult[],
 
 /** 기다리는 사이 글감을 버렸으면 다시 쓸 이유가 없다(결과는 반영 단계에서 어차피 거절된다). */
 export function worthRepairing(ctx: AppContext, ownerId: string, candidateId: number): boolean {
-  const status = ctx.db.select({ status: schema.candidates.status }).from(schema.candidates).where(and(eq(schema.candidates.id, candidateId), eq(schema.candidates.ownerId, ownerId))).get()?.status;
-  return Boolean(status) && status !== "dropped";
+  const row = ctx.db.select({ status: schema.candidates.status, evidence: schema.candidates.evidence }).from(schema.candidates).where(and(eq(schema.candidates.id, candidateId), eq(schema.candidates.ownerId, ownerId))).get();
+  // 제목 다시 짓기는 보정 프롬프트(개요·소개용)가 맞지 않는다. 서버·로컬 워커 모두 여기서 건너뛴다. lint 결과는 초안에 남는다.
+  return Boolean(row?.status) && row?.status !== "dropped" && !(row?.evidence as { retitle?: unknown } | undefined)?.retitle;
 }
 
 /**

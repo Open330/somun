@@ -35,7 +35,8 @@ export function rankForPick(ctx: AppContext, ownerId: string, now = Date.now()):
   const s = getSettings(ctx, ownerId);
   const since = now - s.watch.recentDays * DAY;
   const rows = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.ownerId, ownerId), inArray(schema.candidates.status, ["new", "judged", "drafted", "deferred"]))).all()
-    .filter((c) => c.updatedAt >= since);
+    // 제목 다시 짓기 요청(이미 게시한 글)은 게시 후보가 아니다.
+    .filter((c) => c.updatedAt >= since && !(c.evidence as { retitle?: unknown }).retitle);
   if (!rows.length) return [];
   const drafts = ctx.db.select({ candidateId: schema.drafts.candidateId, status: schema.drafts.status }).from(schema.drafts).where(eq(schema.drafts.ownerId, ownerId)).all();
   const posted = new Set(ctx.db.select({ candidateId: schema.publications.candidateId }).from(schema.publications).where(eq(schema.publications.ownerId, ownerId)).all().map((p) => p.candidateId));

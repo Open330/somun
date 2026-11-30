@@ -118,7 +118,7 @@ export function dropDraft(ctx: AppContext, ownerId: string, id: number, reason: 
   ctx.db.update(schema.drafts).set({ status: "dropped", updatedAt: Date.now() }).where(eq(schema.drafts.id, id)).run();
   ctx.db.insert(schema.feedback).values({ ownerId, targetType: "draft", targetId: String(id), reason, note: note ?? null, createdAt: Date.now() }).run();
   // 사유별로 갈 곳이 다르다. 문체 → 지침 제안, 사실 틀림 → 원장에 틀림 표시, 글감 아님 → 저장소별 횟수(판단이 읽음).
-  if (reason === "voice" || reason === "wrong_channel" || reason === "other") queueLesson(ctx, ownerId, { draftId: id, candidateId: d.candidateId, channel: d.channel, lang: d.lang, before: d.body, dropReason: reason, note });
+  if ((reason === "voice" || reason === "wrong_channel" || reason === "other") && d.purpose !== "retitle") queueLesson(ctx, ownerId, { draftId: id, candidateId: d.candidateId, channel: d.channel, lang: d.lang, before: d.body, dropReason: reason, note });
   if (reason === "wrong_facts") disputeCandidateFacts(ctx, ownerId, d.candidateId);
   emit(ctx, ownerId, { resource: "drafts", id });
 }
