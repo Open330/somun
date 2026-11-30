@@ -19,7 +19,8 @@ export type RetitleRequest = { url: string; title: string; description?: string;
 export function requestRetitle(ctx: AppContext, ownerId: string, input: RetitleRequest): { candidateId: number; jobId: number } {
   const url = new URL(input.url);
   const retitle: RetitleBrief = { currentTitle: input.title, currentDescription: input.description, queries: input.queries, frontTerms: input.frontTerms, avoid: input.avoid, targetChars: input.targetChars };
-  const evidence: Evidence = { repo: `blog:${url.host}`, repoUrl: url.href, description: input.title, readmeForChecks: input.body, readmeTruncated: false, retitle };
+  // repo는 RSS 글감(blog:<host>)과 나눈다. 보관한 제목 요청이 그 호스트의 RSS 판단 피드백(repoDropCount)에 섞이지 않는다.
+  const evidence: Evidence = { repo: `blog-retitle:${url.host}`, repoUrl: url.href, description: input.title, readmeForChecks: input.body, readmeTruncated: false, retitle };
   const now = Date.now();
   const result = ctx.db.$client.transaction(() => {
     const candidateId = Number(ctx.db.insert(schema.candidates).values({ ownerId, type: "blog", title: input.title, repo: evidence.repo, key: `${RETITLE_KEY_PREFIX}${url.href}#${randomUUID()}`, evidence: evidence as Record<string, unknown>, status: "drafted", createdAt: now, updatedAt: now }).run().lastInsertRowid);

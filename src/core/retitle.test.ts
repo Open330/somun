@@ -32,6 +32,7 @@ describe("blog retitle", () => {
     const line = (title: string) => `${title} — 근거`;
     expect(rule("retitle_front_term", line("12345678901 Node request handling"), b)?.ok).toBe(false);
     expect(rule("retitle_front_term", line("1234567890 Node request handling"), b)?.ok).toBe(true);
+    expect(rule("retitle_front_term", line("Request      Node debugging notes"), b)?.ok).toBe(false);
   });
   it("grounds title numbers in the post only; reasons may cite queries", async () => {
     const { draftLintFacts } = await import("./lint.js");
@@ -64,6 +65,10 @@ describe("blog retitle", () => {
     expect(p.user).toContain("30-50 characters");
     expect(p.user).toContain("# 톡까\n본문");
     expect(p.user).toContain("which search query it serves");
+    // 금지어가 든 검색어는 주지 않는다. 남는 검색어가 없으면 근거에 검색어를 요구하지 않는다.
+    const banned = retitlePrompt({ title: "t", type: "blog", evidence: { repo: "blog:jiun.dev", repoUrl: "https://jiun.dev/p/", readmeForChecks: "본문", retitle: { ...brief, queries: [{ query: "브랜든 카톡 분석" }] } } }, "ko");
+    expect(banned.user).not.toContain("브랜든 카톡 분석");
+    expect(banned.user).toContain("which part of the post supports the title");
     const none = retitlePrompt({ title: "t", type: "blog", evidence: { repo: "blog:jiun.dev", repoUrl: "https://jiun.dev/p/", readmeForChecks: "본문", retitle: { ...brief, queries: [] } } }, "ko");
     expect(none.user).not.toContain("search query");
     expect(none.user).toContain("which part of the post supports the title");

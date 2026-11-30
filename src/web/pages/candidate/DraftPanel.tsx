@@ -746,7 +746,8 @@ export default function DraftPanel({
         </div>
       )}
 
-      {!editing && postDraft && !postDone && (
+      {/* 제목 후보 목록(retitle)은 게시할 글이 아니다. 복사만 한다. */}
+      {!editing && postDraft && !postDone && postDraft.purpose !== "retitle" && (
         <div className="step-post">
           <div className="row between">
             <b>

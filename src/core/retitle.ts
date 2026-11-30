@@ -59,7 +59,9 @@ export function retitlePrompt(c: CandidateLike & { evidence: { retitle?: Retitle
   if (!brief) throw new Error("retitle brief missing");
   const post = c.evidence.readmeForChecks ?? "";
   const low = brief.targetChars - RETITLE_SLACK, high = brief.targetChars + RETITLE_SLACK;
-  const queries = brief.queries.map((q) => `- "${q.query}"${q.impressions !== undefined ? ` · ${q.impressions} impressions` : ""}${q.position !== undefined ? ` · average position ${q.position}` : ""}`).join("\n");
+  // 금지어가 든 검색어는 모델에게 주지 않는다(근거에 인용하면 금지어가 된다).
+  const avoid = brief.avoid.map((t) => normalizeForMatch(t).trim()).filter(Boolean);
+  const queries = brief.queries.filter((q) => !avoid.some((t) => normalizeForMatch(q.query).includes(t))).map((q) => `- "${q.query}"${q.impressions !== undefined ? ` · ${q.impressions} impressions` : ""}${q.position !== undefined ? ` · average position ${q.position}` : ""}`).join("\n");
   return {
     schemaName: "draft",
     draftPurpose: "retitle",
@@ -94,8 +96,10 @@ export function retitleChecks(body: string, brief: RetitleBrief, locale: Locale 
   const off = candidates.filter((c) => chars(c.title) < low || chars(c.title) > high).map((c) => `${c.title} (${chars(c.title)})`);
   results.push({ rule: "retitle_length", ok: off.length === 0, detail: off.length ? say(`제목은 ${low}~${high}자로 써 주세요: ${off.join(", ")}`, `Keep titles to ${low}-${high} characters: ${off.join(", ")}`) : undefined });
   if (brief.frontTerms.length) {
-    const terms = brief.frontTerms.map((t) => normalizeForMatch(t));
-    const late = candidates.filter((c) => { const t = normalizeForMatch(c.title); return !terms.some((term) => { const at = t.indexOf(term); return at >= 0 && at < RETITLE_FRONT_WITHIN; }); }).map((c) => c.title);
+    // 위치는 원래 제목의 글자 수로 잰다(정규화가 공백을 줄여 위치가 달라지지 않게). 대소문자만 무시한다.
+    const fold = (text: string) => text.normalize("NFC").toLocaleLowerCase();
+    const terms = brief.frontTerms.map(fold);
+    const late = candidates.filter((c) => { const t = fold(c.title); return !terms.some((term) => { const at = t.indexOf(term); return at >= 0 && [...t.slice(0, at)].length < RETITLE_FRONT_WITHIN; }); }).map((c) => c.title);
     results.push({ rule: "retitle_front_term", ok: late.length === 0, detail: late.length ? say(`제목 앞 ${RETITLE_FRONT_WITHIN}자 안에 ${brief.frontTerms.join(" / ")} 중 하나를 넣어 주세요: ${late.join(", ")}`, `Put one of ${brief.frontTerms.join(" / ")} within the first ${RETITLE_FRONT_WITHIN} characters: ${late.join(", ")}`) : undefined });
   }
   const text = normalizeForMatch(body);
