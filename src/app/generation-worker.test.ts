@@ -868,5 +868,9 @@ it("retitles a published blog post from the supplied text and saves the candidat
   expect(job.kind).toBe("draft");
   expect(job.user.startsWith("## Retitle an already published post\n")).toBe(true);
   expect(job.user).toContain("더 짧게");
+  expect(job.user).toContain(`## Previous candidates\n${body}`);
+  // 제목 후보 목록을 복사해도 블로그 개요의 문체 예시로 저장하지 않는다.
+  expect((await app.request(`/api/drafts/${saved.id}/edit`, { method: "POST", headers, body: JSON.stringify({ body, markCopied: true }) })).status).toBe(200);
+  expect(ctx.db.select().from(schema.examples).all().filter((e) => e.channel === "blog")).toHaveLength(0);
   expect(job.meta?.draftPurpose).toBe("retitle");
 });

@@ -21,7 +21,8 @@ export type RetitleBrief = {
 };
 
 export const RETITLE_MIN = 3, RETITLE_MAX = 5, RETITLE_FRONT_WITHIN = 12, RETITLE_SLACK = 10;
-const POST_MAX = 20_000;
+/** 생성이 읽는 글 길이. API도 이 길이까지만 받는다(받은 글은 모두 모델이 본다). */
+export const RETITLE_POST_MAX = 20_000;
 const SEPARATOR = " — ";
 /** 프롬프트 첫 줄. 작업 meta가 없는 경로(보정)도 이 표시로 목적을 안다(prompts.draftPurposeOf). */
 export const RETITLE_HEADING = "## Retitle an already published post";
@@ -48,7 +49,7 @@ export function parseRetitle(body: string): { lines: string[]; candidates: { tit
 
 const chars = (text: string) => [...text.normalize("NFC")].length;
 
-export function retitlePrompt(c: CandidateLike & { evidence: { retitle?: RetitleBrief; readmeForChecks?: string } }, lang: string, instruction?: string): PromptSpec {
+export function retitlePrompt(c: CandidateLike & { evidence: { retitle?: RetitleBrief; readmeForChecks?: string } }, lang: string, instruction?: string, previous?: string): PromptSpec {
   const brief = c.evidence.retitle;
   if (!brief) throw new Error("retitle brief missing");
   const post = c.evidence.readmeForChecks ?? "";
@@ -68,8 +69,9 @@ export function retitlePrompt(c: CandidateLike & { evidence: { retitle?: Retitle
       queries ? `## Search queries that already show this post (words readers use; numbers are for your reasoning only, never put them in a title)\n${queries}` : "",
       brief.frontTerms.length ? `## Put near the front\nEach title starts with, or has within its first ${RETITLE_FRONT_WITHIN} characters, one of: ${brief.frontTerms.map((t) => `"${t}"`).join(", ")}.` : "",
       brief.avoid.length ? `## Avoid list (never write these)\n${brief.avoid.map((t) => `- ${t}`).join("\n")}` : "",
-      `## Post text (evidence)\n${post.slice(0, POST_MAX)}${post.length > POST_MAX ? "\n[truncated]" : ""}`,
+      `## Post text (evidence)\n${post.slice(0, RETITLE_POST_MAX)}`,
       `## Output\n${RETITLE_MIN}-${RETITLE_MAX} candidates, one per line, each exactly: <title>${SEPARATOR}<one-sentence reason in ${langName(lang)}>\nEach title is ${low}-${high} characters (about ${brief.targetChars}), differs from the current title and from the other candidates. ${queries ? "The reason names which search query it serves and which part of the post supports the title." : "The reason names which part of the post supports the title."} No numbering, headings or other lines.`,
+      instruction?.trim() && previous?.trim() ? `## Previous candidates\n${previous.trim()}` : "",
       instruction?.trim() ? `## Editor instruction (style and selection only; the limits above still apply)\n${instruction.trim()}` : "",
     ].filter(Boolean).join("\n\n"),
   };
@@ -88,7 +90,7 @@ export function retitleChecks(body: string, brief: RetitleBrief, locale: Locale 
   results.push({ rule: "retitle_length", ok: off.length === 0, detail: off.length ? say(`제목은 ${low}~${high}자로 써 주세요: ${off.join(", ")}`, `Keep titles to ${low}-${high} characters: ${off.join(", ")}`) : undefined });
   if (brief.frontTerms.length) {
     const terms = brief.frontTerms.map((t) => normalizeForMatch(t));
-    const late = candidates.filter((c) => { const t = normalizeForMatch(c.title); return !terms.some((term) => { const at = t.indexOf(term); return at >= 0 && at <= RETITLE_FRONT_WITHIN; }); }).map((c) => c.title);
+    const late = candidates.filter((c) => { const t = normalizeForMatch(c.title); return !terms.some((term) => { const at = t.indexOf(term); return at >= 0 && at < RETITLE_FRONT_WITHIN; }); }).map((c) => c.title);
     results.push({ rule: "retitle_front_term", ok: late.length === 0, detail: late.length ? say(`제목 앞 ${RETITLE_FRONT_WITHIN}자 안에 ${brief.frontTerms.join(" / ")} 중 하나를 넣어 주세요: ${late.join(", ")}`, `Put one of ${brief.frontTerms.join(" / ")} within the first ${RETITLE_FRONT_WITHIN} characters: ${late.join(", ")}`) : undefined });
   }
   const text = normalizeForMatch(body);

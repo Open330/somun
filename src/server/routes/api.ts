@@ -1,5 +1,6 @@
 import { localeOf, say } from "../../app/i18n.js";
 import { requestRetitle } from "../../app/blog-retitle.js";
+import { RETITLE_POST_MAX } from "../../core/retitle.js";
 import { confirmDraftConditions } from "../../app/condition-review.js";
 import { recordLocalUsage } from "../../app/llm-usage.js";
 import { Hono } from "hono";
@@ -148,7 +149,7 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
   });
   // 이미 게시한 블로그 글의 제목 후보(blog 채널, retitle 목적). 글 원문과 검색어는 요청이 준다. 게시하지 않는다.
   app.post("/blog-posts/retitle", async (c) => {
-    const i = await body(c, z.object({ url: z.string().url().regex(/^https:\/\//).max(500), title: z.string().trim().min(1).max(300), description: z.string().trim().max(1000).optional(), body: z.string().trim().min(200).max(60000), lang: lang.default("ko"), queries: z.array(z.object({ query: z.string().trim().min(1).max(100), impressions: z.number().int().min(0).optional(), position: z.number().min(0).optional() })).max(20).default([]), frontTerms: z.array(z.string().trim().min(1).max(40)).max(5).default([]), avoid: z.array(z.string().trim().min(1).max(60)).max(20).default([]), targetChars: z.number().int().min(15).max(80).default(40) }).strict());
+    const i = await body(c, z.object({ url: z.string().url().regex(/^https:\/\//).max(500), title: z.string().trim().min(1).max(300), description: z.string().trim().max(1000).optional(), body: z.string().trim().min(200).max(RETITLE_POST_MAX), lang: lang.default("ko"), queries: z.array(z.object({ query: z.string().trim().min(1).max(100), impressions: z.number().int().min(0).optional(), position: z.number().min(0).optional() })).max(20).default([]), frontTerms: z.array(z.string().trim().min(1).max(40)).max(5).default([]), avoid: z.array(z.string().trim().min(1).max(60)).max(20).default([]), targetChars: z.number().int().min(15).max(80).default(40) }).strict());
     const r = requestRetitle(ctx, c.get("ownerId"), i);
     c.header("Location", `/api/jobs/status?candidateId=${r.candidateId}`); c.header("Retry-After", "5");
     return c.json({ started: "queued", candidateId: r.candidateId, jobs: [r.jobId] }, 202);

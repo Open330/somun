@@ -228,7 +228,11 @@ export function buildPrompt(ctx: AppContext, ownerId: string, kind: JobKind, can
   if (!channel || !lang) throw new Error("draft needs a channel and a language");
   if (!knownChannel(channel, settings.customChannels)) throw new Error("Unknown channel for this account");
   // 제목 다시 짓기 글감의 블로그 초안은 다시 쓸 때도 같은 요청으로 제목 후보를 만든다(app/blog-retitle).
-  if (channel === "blog" && (row.evidence as Evidence).retitle) return retitlePrompt({ title: row.title, type: row.type, evidence: row.evidence as Evidence }, lang, opts.instruction);
+  if (channel === "blog" && (row.evidence as Evidence).retitle) {
+    // 편집 지시("둘째 후보를 줄여")가 가리킬 수 있게 직전 후보 목록을 함께 준다.
+    const previous = opts.instruction?.trim() ? ctx.db.select({ body: schema.drafts.body }).from(schema.drafts).where(and(eq(schema.drafts.ownerId, ownerId), eq(schema.drafts.candidateId, candidateId), eq(schema.drafts.channel, channel), eq(schema.drafts.lang, lang), ne(schema.drafts.status, "dropped"))).orderBy(desc(schema.drafts.version)).get()?.body : undefined;
+    return retitlePrompt({ title: row.title, type: row.type, evidence: row.evidence as Evidence }, lang, opts.instruction, previous);
+  }
   const judgment = row.latestJudgmentId ? ctx.db.select().from(schema.judgments).where(eq(schema.judgments.id, row.latestJudgmentId)).get() : null;
   const prev = ctx.db.select().from(schema.drafts).where(and(eq(schema.drafts.ownerId, ownerId), eq(schema.drafts.candidateId, candidateId), eq(schema.drafts.channel, channel), eq(schema.drafts.lang, lang), ne(schema.drafts.status, "dropped"))).orderBy(desc(schema.drafts.version)).get();
   // 저장소를 알리기 전에 내린 판단의 각도는 첫 소개용이다("…를 소개합니다"). 그 뒤의 업데이트 초안에는 쓰지 않는다.

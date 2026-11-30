@@ -98,13 +98,14 @@ function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number
   if (copyHeld) input = { ...input, markCopied: false };
   if (changed) {
     ctx.db.insert(schema.draftEdits).values({ ownerId, draftId: id, channel: d.channel, before: d.body, after: input.body, createdAt: now }).run();
-    if (!needsConditionReview) queueLesson(ctx, ownerId, { draftId: id, candidateId: d.candidateId, channel: d.channel, lang: d.lang, before: d.body, after: input.body });
+    // 제목 후보 목록은 블로그 개요의 문체 근거가 아니다(같은 blog 채널이라도 학습·예시에 넣지 않는다).
+    if (!needsConditionReview && d.purpose !== "retitle") queueLesson(ctx, ownerId, { draftId: id, candidateId: d.candidateId, channel: d.channel, lang: d.lang, before: d.body, after: input.body });
   }
   const status = input.markCopied ? "copied" : changed ? "edited" : d.status;
   // 복사할 때 "생성 원문 → 복사본" 수정량을 한 번 재 둔다(학습 효과 지표). 원문은 첫 수정 기록의 before, 없으면 지금 본문.
   const original = input.markCopied ? ctx.db.select({ before: schema.draftEdits.before }).from(schema.draftEdits).where(eq(schema.draftEdits.draftId, id)).orderBy(asc(schema.draftEdits.createdAt), asc(schema.draftEdits.id)).get()?.before ?? d.body : undefined;
   ctx.db.update(schema.drafts).set({ title: input.title ?? null, body: input.body, lint, status, updatedAt: now, ...(changed ? { conditionReview: null } : {}), ...(original !== undefined ? { editRatio: editRatio(original, input.body), copiedAt: now } : {}) }).where(eq(schema.drafts.id, id)).run();
-  if (input.markCopied && !d.sourceExcerpt && lint.filter((r) => EXAMPLE_GATE.has(r.rule)).every((r) => r.ok)) {
+  if (input.markCopied && !d.sourceExcerpt && d.purpose !== "retitle" && lint.filter((r) => EXAMPLE_GATE.has(r.rule)).every((r) => r.ok)) {
     upsertOwnExample(ctx, ownerId, d, input, original !== d.body || changed ? "edited" : "approved", now);
     emit(ctx, ownerId, { resource: "examples" });
   }
