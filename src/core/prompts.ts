@@ -9,6 +9,7 @@ import { approvedFits } from "./post-length.js";
 import { introductionLink } from "./links.js";
 import { channelSpec, draftChannelSpec, lengthInstruction, langInstruction, langName, type Channel, type ChannelSpec } from "./channels.js";
 import { KO_FLUENCY_RULES } from "./voice.js";
+import { politeOnly } from "./human-voice.js";
 import type { Locale } from "../shared/locale.js";
 
 /** 최신 릴리스 노트를 근거·요약에 담는 길이. 3000자에서 잘리면 긴 노트(barshelf v0.6.0, 6159자)의 뒤쪽 변경이 빠졌다. */
@@ -364,7 +365,7 @@ const AUTHORED_SENTENCE_KO_HAEYO = "제가 만든 도구예요.";
 export function showGnOpening(line: string, authored?: boolean): string {
   if (!authored || line.endsWith(AUTHORED_SENTENCE_KO) || line.endsWith(AUTHORED_SENTENCE_KO_HAEYO)) return line;
   const end = line.replace(/[\s"'”’)\]]+$/u, "");
-  const sentence = /요[.!?…]*$/u.test(end) ? AUTHORED_SENTENCE_KO_HAEYO : AUTHORED_SENTENCE_KO;
+  const sentence = politeOnly(line) ? AUTHORED_SENTENCE_KO_HAEYO : AUTHORED_SENTENCE_KO;
   return `${line}${/[.!?。？！…]$/u.test(end) ? "" : "."} ${sentence}`;
 }
 

@@ -628,6 +628,8 @@ describe("Show GN authorship sentence", () => {
   it("keeps the approved text, separates the sentences and follows the approved register", () => {
     expect(showGnOpening("Tool은 로그를 정리해 줍니다", true)).toBe("Tool은 로그를 정리해 줍니다. 제가 만든 도구입니다.");
     expect(showGnOpening("Tool은 로그를 정리해 줘요.", true)).toBe("Tool은 로그를 정리해 줘요. 제가 만든 도구예요.");
+    expect(showGnOpening("Tool은 로그를 정리해 주죠.", true)).toBe("Tool은 로그를 정리해 주죠. 제가 만든 도구예요.");
+    expect(showGnOpening("Tool은 로그를 정리해 줘요。", true)).toBe("Tool은 로그를 정리해 줘요。 제가 만든 도구예요.");
     expect(showGnOpening(opening, true)).toBe(opening);
     expect(showGnOpening(approved, false)).toBe(approved);
   });

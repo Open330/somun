@@ -51,6 +51,12 @@ const FORMAL = new RegExp(`[가-힣]니(?:다|까)${END}`, "gmu");
 const POLITE = new RegExp(`(?![필중주수개강세가동민담]요)[가-힣]요${END}|[가-힣]죠${END}`, "gmu");
 const REGISTER_INSTRUCTION = /해요체|합니다체|하십시오체|합쇼체|반말|존댓말|\b(?:haeyo|formal|informal|register)\b/i;
 
+/** 서술문이 해요체로만 끝나는지(register_mixed와 같은 종결 판단). Show GN 작성자 문장을 승인 문장의 문체에 맞출 때 쓴다. */
+export function politeOnly(text: string): boolean {
+  const prose = segment(narration(text)).filter((sentence) => !/[?？]["'”’)]*$/.test(sentence)).join("\n");
+  return [...prose.matchAll(POLITE)].length > 0 && formalEndings(prose).length === 0;
+}
+
 function formalEndings(text: string): string[] {
   return [...text.matchAll(FORMAL)].filter((m) => (m[0].charCodeAt(0) - 0xac00) % 28 === 17).map((m) => m[0]);
 }
