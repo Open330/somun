@@ -638,6 +638,7 @@ describe("Show GN authorship sentence", () => {
     expect(showGnOpening(opening, true)).toBe(opening);
     expect(showGnOpening("Tool은 로그를 정리해 줍니다. 제가 만든 도구입니다", true)).toBe("Tool은 로그를 정리해 줍니다. 제가 만든 도구입니다");
     expect(showGnOpening("Tool은 로그를 정리해 줍니다。제가 만든 도구입니다。", true)).toBe("Tool은 로그를 정리해 줍니다。제가 만든 도구입니다。");
+    expect(showGnOpening("제가 만든 도구입니다. Tool은 로그를 정리해 줍니다.", true)).toBe("제가 만든 도구입니다. Tool은 로그를 정리해 줍니다.");
     expect(showGnOpening(approved, false)).toBe(approved);
   });
   it("checks mixed registers the same way for frozen and profile-derived openings", () => {
