@@ -653,6 +653,15 @@ describe("Show GN authorship sentence", () => {
     expect(rule("author_role_need_review", "Haejo - 도구", later, { ...facts, sourceText: "Haejo" })?.ok).toBe(false);
     expect(rule("author_role_need_review", "Haejo - 도구", `${opening}\n\n제가 만든 앱이에요.\n\nhttps://open330.github.io/haejo/`, { ...facts, authored: true, sourceText: "Haejo" })?.ok).toBe(false);
   });
+  it("exempts only the confirmed sentence, after the normalized opening match", () => {
+    const released = { ...facts, oneLiners: { ko: "Haejo를 공개했습니다." }, sourceText: "Haejo" };
+    expect(rule("author_role_need_review", "Haejo - 도구", "Haejo를 공개했습니다.\n\nhttps://open330.github.io/haejo/", released)?.ok).toBe(false);
+    expect(rule("author_role_need_review", "Haejo - 도구", "Haejo를 공개했습니다. 제가 만든 도구입니다.\n\nhttps://open330.github.io/haejo/", { ...released, authored: true })?.ok).toBe(false);
+    const crlf = { ...facts, oneLiners: { ko: "Haejo는 앱을 열어\r\n줍니다." }, authored: true, sourceText: "Haejo" };
+    const lf = "Haejo는 앱을 열어\n줍니다. 제가 만든 도구입니다.\n\nhttps://open330.github.io/haejo/";
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", lf, crlf)?.ok).toBe(true);
+    expect(rule("author_role_need_review", "Haejo - 도구", lf, crlf)?.ok).toBe(true);
+  });
   it("detects the register before a trailing parenthetical and confirms authorship already in the line", () => {
     expect(showGnOpening("Tool은 로그를 정리해 줘요 (macOS 전용).", true)).toBe("Tool은 로그를 정리해 줘요 (macOS 전용). 제가 만든 도구예요.");
     const c = { title: "o/tool", type: "release", evidence: { repo: "o/tool", repoUrl: "https://github.com/o/tool", readmeForChecks: "# Tool", readmeTruncated: false } };
