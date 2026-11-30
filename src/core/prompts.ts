@@ -364,11 +364,14 @@ const AUTHORED_SENTENCE_KO_HAEYO = "제가 만든 도구예요.";
 /** 이 Show GN 첫 문단에 사용자가 확인한 작성자 문장이 있다(문장이 승인 문장에 이미 있어도 표시가 기준이다). */
 export function showGnAuthored(profile: ProfileLike | undefined, lang: string, instruction?: string): boolean {
   const opening = showGnApproved(profile, lang, instruction);
-  return Boolean(profile?.authored && opening && /제가 만든 도구(?:입니다|예요)\.$/u.test(opening));
+  return Boolean(profile?.authored && opening && hasAuthoredSentence(opening));
 }
 
+/** 끝 문장이 이미 작성자 문장이다(문장부호·공백과 관계없이). 승인 문장에 사용자가 직접 적어 두었으면 다시 붙이지 않는다. */
+const hasAuthoredSentence = (text: string) => /제가\s*만든\s*도구(?:입니다|예요)[\s.!?。？！…"'”’)）]*$/u.test(text);
+
 export function showGnOpening(line: string, authored?: boolean): string {
-  if (!authored || line.endsWith(AUTHORED_SENTENCE_KO) || line.endsWith(AUTHORED_SENTENCE_KO_HAEYO)) return line;
+  if (!authored || hasAuthoredSentence(line)) return line;
   // 끝의 괄호 단서("(macOS 전용)")와 닫는 따옴표는 문체 판단에서 뺀다.
   const end = line.replace(/(?:\s*[(（][^()（）]*[)）])+[.!?。？！…]*\s*$/u, "").replace(/[\s"'”’)\]]+$/u, "");
   // 문체는 승인 문장의 마지막 종결만 본다(…요/…죠면 해요체). 어휘 목록으로 판단하지 않는다.

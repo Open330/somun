@@ -330,11 +330,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   }
 
   if (facts.sourceText !== undefined) {
-    // 사용자가 확인한 Show GN 첫 문단 끝의 작성자 문장 하나만 뺀다(그 문단이 작업·저장 기록에 고정될 때 확인도 함께 고정된다).
-    // 승인 문장 자체와 그 밖의 정형 작성자 문장("제가 만든 도구입니다")은 그대로 확인 대상이다. 첫 문단 뒤는 정규화 비교를 마친 voiceBody를 쓴다.
-    const confirmed = channel === "show_gn" && voiceBody !== body ? showGnLine.match(/\s*제가 만든 도구(?:입니다|예요)\.$/u)?.[0] : undefined;
-    const roleText = confirmed ? `${title ?? ""}\n${showGnLine.slice(0, -confirmed.length)}${voiceBody}` : text;
-    const roleClaims = [...roleText.matchAll(/\b(?:I|we)\s+(?:built|made|developed|released|launched)\b|(?:만들|개발|출시|공개)(?:했습니다|했어요|하였습니다|하였어요|했으며)|제가\s*만든\s*(?:도구|앱|제품|프로젝트)(?:입니다|이에요|예요|이고)/gi)].map((m) => m[0]);
+    const roleClaims = [...text.matchAll(/\b(?:I|we)\s+(?:built|made|developed|released|launched)\b|(?:만들|개발|출시|공개)(?:했습니다|했어요|하였습니다|하였어요|했으며)/gi)].map((m) => m[0]);
     results.push({ rule: "author_role_need_review", ok: roleClaims.length === 0, detail: roleClaims.length ? say(`작성자 역할 확인: ${roleClaims.join(", ")}. 저장소 연결만으로 직접 개발·출시한 역할이 확인되지는 않으니 원문과 작성자의 역할을 확인해 주세요.`, `Review author role: ${roleClaims.join(", ")}. A connected repository does not establish that the poster developed or released the project; review the source and the poster's role.`) : undefined, args: roleClaims.length ? { phrases: roleClaims.join(", ") } : undefined });
   }
 
