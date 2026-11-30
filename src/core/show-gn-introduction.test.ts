@@ -599,3 +599,33 @@ describe("Codex review round 28", () => {
     expect(rule("has_link", "Haejo - 도구", `${approved}\n\nhttps://example.dev/posts/launch`, { ...facts, repo: "blog:example.dev", repoUrl: "/posts/launch" })?.ok).toBe(true);
   });
 });
+
+// 2026-11-30 사용자 결정: 사용자가 '내가 만든 제품'으로 표시한 제품만 Show GN 첫 문단 끝에 작성자 문장을 붙인다.
+describe("Show GN authorship sentence", () => {
+  const authored = { ...profile, authored: true };
+  const opening = `${approved} 제가 만든 도구입니다.`;
+  const c = { title: "Open330/haejo v1.0.8", type: "release", evidence: { repo: "Open330/haejo", repoUrl: "https://github.com/Open330/haejo", homepage: "https://open330.github.io/haejo/", readmeForChecks: "# Haejo\nDownload the DMG from Releases.", readmeTruncated: false } };
+  const body = (first: string) => `${first}\n\n릴리스 페이지의 DMG를 받으면 됩니다.\n\nhttps://open330.github.io/haejo/`;
+  it("asks for the sentence only when the profile is marked as the author's own", () => {
+    const marked = draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile: authored });
+    expect(marked.approvedLine).toBe(opening);
+    expect(marked.user).toContain(opening);
+    const plain = draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile });
+    expect(plain.approvedLine).toBe(approved);
+    expect(plain.user).not.toContain("제가 만든");
+    // X·Threads 승인 문장은 그대로다.
+    expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: authored }).approvedLine).toBe(approved);
+  });
+  it("lints the first paragraph against the marked opening, and a frozen line wins over the current profile", () => {
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", body(opening), { ...facts, authored: true })?.ok).toBe(true);
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", body(approved), { ...facts, authored: true })?.ok).toBe(false);
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", body(opening), facts)?.ok).toBe(false);
+    // 작업에 고정된 문단(작성자 표시 전)은 그 뒤 표시를 켜도 그대로 검사한다.
+    expect(rule("approved_oneliner_changed", "Haejo - 도구", body(approved), { ...facts, authored: true, approvedRequired: true })?.ok).toBe(true);
+    // 저장·복사 때 같은 문단으로 다시 검사하도록 기록한다.
+    expect(rule("approved_line", "Haejo - 도구", body(opening), { ...facts, authored: true })?.detail).toBe(opening);
+  });
+  it("does not read the sentence as an unsupported author-role claim", () => {
+    expect(rule("author_role_need_review", "Haejo - 도구", body(opening), { ...facts, authored: true, sourceText: "Haejo" })?.ok).toBe(true);
+  });
+});

@@ -771,6 +771,22 @@ it("lints a queued introduction against the approved line it was asked to keep",
   expect(saved.lint.filter((l) => !l.ok).map((l) => l.rule)).not.toContain("approved_oneliner_changed");
 });
 
+it("adds the authorship sentence to the Show GN opening only after the owner marks the product", async () => {
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", homepage: "https://b.dev", readmeExcerpt: "b fixes CRLF positions.", highlights: [], highlightsAt: 1 } }).run();
+  ctx.db.insert(schema.repoProfiles).values({ ownerId: "local", repo: "a/b", readmeHash: "h", profile: { what: "b", audience: "", why: "", claims: [], stage: "stable", limitations: [], naming: "b", avoid: [], authored: true }, edits: { oneLinerKo: "b는 줄바꿈 위치를 바로잡아 줍니다." }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+  // 모델이 만든 프로필에 섞여 온 표시는 받지 않는다.
+  expect((await (await app.request("/api/profiles/a/b", { headers })).json()).profile.authored).toBe(false);
+  expect((await app.request("/api/profiles/a/b", { method: "PATCH", headers, body: JSON.stringify({ authored: true }) })).status).toBe(200);
+  const opening = "b는 줄바꿈 위치를 바로잡아 줍니다. 제가 만든 도구입니다.";
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "show_gn", lang: "ko" }], introduction: true });
+  expect(ctx.db.select().from(schema.llmJobs).all().at(-1)!.meta?.approvedLine).toBe(opening);
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "b - 줄바꿈 위치를 바로잡는 도구", body: `${opening}\n\nhttps://b.dev` }));
+  await processServerJob(ctx);
+  const saved = ctx.db.select().from(schema.drafts).get()!;
+  expect(saved.lint.filter((l) => !l.ok).map((l) => l.rule)).not.toContain("approved_oneliner_changed");
+  expect(saved.lint.find((l) => l.rule === "approved_line")?.detail).toBe(opening);
+});
+
 it("does not require an approved line that was added after the job was queued", async () => {
   ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", homepage: "https://b.dev", readmeExcerpt: "b fixes CRLF positions.", highlights: [], highlightsAt: 1 } }).run();
   await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true });

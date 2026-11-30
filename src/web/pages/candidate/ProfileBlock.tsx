@@ -15,6 +15,7 @@ const FIELD_LABEL: Record<string, string> = {
   unreleased: "공개하지 않은 기능",
   oneLinerKo: "승인한 한 줄 소개(한국어)",
   oneLinerEn: "승인한 한 줄 소개(영어)",
+  authored: "내가 만든 제품",
   stage: "단계",
   naming: "이름",
 };
@@ -33,6 +34,7 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
   const [unreleased, setUnreleased] = useState((p?.unreleased ?? []).join(", "));
   const [oneLinerKo, setOneLinerKo] = useState(p?.oneLinerKo ?? "");
   const [oneLinerEn, setOneLinerEn] = useState(p?.oneLinerEn ?? "");
+  const [authored, setAuthored] = useState(p?.authored === true);
   useEffect(() => {
     setWhat(p?.what ?? "");
     setAudience(p?.audience ?? "");
@@ -43,7 +45,8 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
     setUnreleased((p?.unreleased ?? []).join(", "));
     setOneLinerKo(p?.oneLinerKo ?? "");
     setOneLinerEn(p?.oneLinerEn ?? "");
-  }, [p?.what, p?.audience, p?.why, p?.claims, p?.avoid, p?.limitations, p?.unreleased, p?.oneLinerKo, p?.oneLinerEn]);
+    setAuthored(p?.authored === true);
+  }, [p?.what, p?.audience, p?.why, p?.claims, p?.avoid, p?.limitations, p?.unreleased, p?.oneLinerKo, p?.oneLinerEn, p?.authored]);
   const regen = async () => {
     setBusy(true);
     try {
@@ -203,6 +206,12 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
               placeholder={t("영어 첫 소개 초안이 이 문장을 첫 문장으로 그대로 씁니다.")}
             />
           </label>
+          <label className="field">
+            <span>
+              <input type="checkbox" checked={authored} onChange={(ev) => setAuthored(ev.target.checked)} /> {t("내가 만든 제품")}
+            </span>
+            <small>{t("켜면 Show GN 첫 소개가 승인한 한 줄 소개 뒤에 “제가 만든 도구입니다.”를 붙입니다. 저장소를 연결한 것만으로는 붙이지 않습니다.")}</small>
+          </label>
           <div className="toolbar">
             <button
               className="primary"
@@ -232,6 +241,7 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
                       .filter(Boolean),
                     oneLinerKo,
                     oneLinerEn,
+                    authored,
                   });
                   setEditing(false);
                   showToast(t("프로필을 저장했습니다. 다음에 쓰는 초안부터 반영됩니다."));

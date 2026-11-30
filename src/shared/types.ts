@@ -182,6 +182,8 @@ export type RepoProfile = {
   /** 사용자가 승인한 첫 소개 한 줄(한국어·영어). 사용자만 적는다. 첫 소개 초안은 이 문장을 첫 문장으로 쓴다. */
   oneLinerKo?: string;
   oneLinerEn?: string;
+  /** 사용자가 직접 만든 제품이라고 표시했다. 사용자만 켠다. 켜져 있으면 Show GN 첫 소개가 승인 문장 뒤에 작성자 문장을 붙인다(2026-11-30 사용자 결정). */
+  authored?: boolean;
 };
 /** 제품 표 한 줄(app/products). 수치는 가장 최근 글감의 수집값이다. */
 export type ProductRow = { repo: string; name: string; oneLinerKo?: string; oneLinerEn?: string; homepage?: string; stars?: number; candidateId?: number; lastPublishedAt?: number; stage: RepoProfile["stage"]; status: "ready" | "needs_line" | "hold" };

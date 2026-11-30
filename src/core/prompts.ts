@@ -49,7 +49,7 @@ export function homepageSourceBlock(e: EvidenceLike): string {
 export const DIGEST_REVISION = "pr-source-conditions-v1";
 export type PromptSpec = { /** "readme": 이 초안 프롬프트는 README·홈페이지만 담았다(만든 순간 기준). */ sourceScope?: "readme"; sourceExcerpt?: import("../shared/types.js").SourceExcerptOrigin; editorInstruction?: string; /** 이 요청이 그대로 쓰라고 한 승인 문장(없으면 요구하지 않은 것). 후처리·보정이 프롬프트를 다시 읽지 않고 이 값을 쓴다. */ approvedLine?: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: import("../shared/types.js").DraftPurpose; system: string; user: string; schema: Record<string, unknown>; schemaName: string };
 
-export type ProfileLike = { what: string; audience: string; why?: string; claims: string[]; stage: string; limitations: string[]; naming: string; avoid: string[]; unreleased?: string[]; oneLinerKo?: string; oneLinerEn?: string };
+export type ProfileLike = { what: string; audience: string; why?: string; claims: string[]; stage: string; limitations: string[]; naming: string; avoid: string[]; unreleased?: string[]; oneLinerKo?: string; oneLinerEn?: string; authored?: boolean };
 
 /** 프로필 블록. 정체성은 여기서만 말하고, 변경은 다이제스트가 말한다. */
 export function profileBlock(p: ProfileLike): string {
@@ -351,11 +351,18 @@ export const approvedText = (profile: ProfileLike | undefined, lang: string) => 
 /** Show GN 첫 문단으로 쓸 승인 문장. 편집 지시가 없고, 빈 줄로 나뉜 여러 문단이 아니어야 한다(lint와 같은 조건). 아니면 "". */
 export function showGnApproved(profile: ProfileLike | undefined, lang: string, instruction?: string): string {
   const line = approvedText(profile, lang);
-  return line && !instruction?.trim() && !/\r?\n[\t ]*\r?\n/.test(line) ? line : "";
+  return line && !instruction?.trim() && !/\r?\n[\t ]*\r?\n/.test(line) ? showGnOpening(line, profile?.authored) : "";
+}
+
+/** 사용자가 직접 만든 제품이라고 표시했을 때 Show GN 첫 문단 끝에 붙이는 문장(2026-11-30 사용자 결정). 저장소 연결만으로는 붙이지 않는다. */
+export const AUTHORED_SENTENCE_KO = "제가 만든 도구입니다.";
+/** Show GN 첫 문단: 승인 문장, 작성자 표시가 있으면 그 뒤에 작성자 문장. 생성 지시·lint·저장 기록이 같은 문단을 쓴다. */
+export function showGnOpening(line: string, authored?: boolean): string {
+  return authored && !line.endsWith(AUTHORED_SENTENCE_KO) ? `${line} ${AUTHORED_SENTENCE_KO}` : line;
 }
 
 export function approvedOneLiner(profile: ProfileLike | undefined, lang: string, use: "with_link" | "alone" | "first_paragraph" = "with_link", fits?: (line: string) => boolean): string {
-  const line = (lang.toLowerCase().startsWith("ko") ? profile?.oneLinerKo : profile?.oneLinerEn)?.trim();
+  const line = use === "first_paragraph" ? showGnApproved(profile, lang) || undefined : (lang.toLowerCase().startsWith("ko") ? profile?.oneLinerKo : profile?.oneLinerEn)?.trim();
   // lint와 같은 조건: 승인 문장(+링크)이 채널 글자 수를 넘으면 그대로 쓰라고 하지 않는다.
   if (!line || (fits && !fits(line))) return "";
   const head = `${APPROVED_HEADING}${line}\n`;
