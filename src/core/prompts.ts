@@ -15,7 +15,7 @@ import type { Locale } from "../shared/locale.js";
 export const RELEASE_NOTES_MAX = 6000;
 export const README_SOURCE_MAX = 32000;
 
-export type EvidenceLike = {
+export type EvidenceLike = { retitle?: import("./retitle.js").RetitleBrief;
   introFacts?: { hash: string; facts: import("./intro-facts.js").IntroFacts };
   repo: string; repoUrl: string; description?: string; version?: string; releaseNotes?: string; stars?: number; forks?: number;
   commitCount?: number; releaseCount?: number; firstReleaseAt?: string; language?: string; license?: string; homepage?: string;
@@ -286,7 +286,7 @@ const INSTRUCTION_HEADING = "\n## Editor instruction for this rewrite\n";
 
 /** 초안 작업의 목적. 메타가 없던 예전 작업은 프롬프트의 첫 소개 절로 판단한다. 서버·재시도·보정이 같은 규칙을 쓴다. */
 export function draftPurposeOf(meta: { draftPurpose?: import("../shared/types.js").DraftPurpose } | null | undefined, user: string): import("../shared/types.js").DraftPurpose {
-  return meta?.draftPurpose ?? (user.includes("\n## First introduction\n") ? "introduction" : "update");
+  return meta?.draftPurpose ?? (user.startsWith("## Retitle an already published post\n") ? "retitle" : user.includes("\n## First introduction\n") ? "introduction" : "update");
 }
 
 /** 저장된 초안 프롬프트에서 편집 지시를 되찾는다(다시 만들 때 사용자의 요청을 잃지 않게). */

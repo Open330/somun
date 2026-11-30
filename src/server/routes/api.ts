@@ -1,4 +1,6 @@
 import { localeOf, say } from "../../app/i18n.js";
+import { requestRetitle } from "../../app/blog-retitle.js";
+import { RETITLE_POST_MAX } from "../../core/retitle.js";
 import { confirmDraftConditions } from "../../app/condition-review.js";
 import { recordLocalUsage } from "../../app/llm-usage.js";
 import { Hono } from "hono";
@@ -145,6 +147,13 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
     c.header("Location", `/api/jobs/status?candidateId=${cid}`); c.header("Retry-After", "5");
     return c.json({ started: "queued", jobs: [job] }, 202);
   });
+  // 이미 게시한 블로그 글의 제목 후보(blog 채널, retitle 목적). 글 원문과 검색어는 요청이 준다. 게시하지 않는다.
+  app.post("/blog-posts/retitle", async (c) => {
+    const i = await body(c, z.object({ url: z.string().url().regex(/^https:\/\//).max(500), title: z.string().trim().min(1).max(300), description: z.string().trim().max(1000).optional(), body: z.string().trim().min(200).max(RETITLE_POST_MAX), lang: lang.default("ko"), queries: z.array(z.object({ query: z.string().trim().min(1).max(100), impressions: z.number().int().min(0).optional(), position: z.number().min(0).optional() })).max(20).default([]), frontTerms: z.array(z.string().trim().min(1).max(40)).max(5).default([]), avoid: z.array(z.string().trim().min(1).max(60)).max(20).default([]), targetChars: z.number().int().min(15).max(80).default(40) }).strict());
+    const r = requestRetitle(ctx, c.get("ownerId"), i);
+    c.header("Location", `/api/jobs/status?candidateId=${r.candidateId}`); c.header("Retry-After", "5");
+    return c.json({ started: "queued", candidateId: r.candidateId, jobs: [r.jobId] }, 202);
+  });
   app.post("/candidates/:id/redraft", async (c) => {
     const { targets, instruction, introduction } = await body(c, z.object({ introduction: z.boolean().optional(), targets: z.array(z.object({ channel, lang })).min(1).max(30), instruction: z.string().max(600).optional() }));
     const ownerId = c.get("ownerId"), cid = id(c.req.param("id"));
@@ -155,7 +164,8 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
     const judgedAt = detail.judgments.find((j) => j.id === cand.latestJudgmentId)?.createdAt;
     const unique = targets.filter((t, i) => targets.findIndex((o) => o.channel === t.channel && o.lang === t.lang) === i);
     const jobs = ctx.db.$client.transaction(() => {
-      const direct = unique.filter((t) => digestCurrent(cand, judgedAt) || requestedIntroduction(ctx, ownerId, cid, t.channel, t.lang, introduction));
+      // 제목 다시 짓기 글감은 요청이 근거라 분석(digest)을 거치지 않는다.
+      const direct = unique.filter((t) => digestCurrent(cand, judgedAt) || requestedIntroduction(ctx, ownerId, cid, t.channel, t.lang, introduction) || (t.channel === "blog" && Boolean((cand.evidence as { retitle?: unknown }).retitle)));
       const pending = unique.filter((t) => !direct.includes(t));
       const jobs = direct.map((t) => queueStep(ctx, ownerId, "draft", cid, t.channel, t.lang, { instruction, introduction }));
       if (pending.length) jobs.push(queueStep(ctx, ownerId, "digest", cid, undefined, undefined, { continuation: { targets: pending, instruction, introduction } }));

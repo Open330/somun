@@ -7,6 +7,7 @@ import { readSourceExcerptResult, adaptedSourceIssues, adaptedSourcePrompt } fro
 import { prepareIntroduction } from "../core/introduction-edit.js";
 import { channelSpec, knownChannel, enabledTargets, submittedTitle, type Channel } from "../core/channels.js";
 import { draftLintFacts, lintDraft, unsupportedNumbers } from "../core/lint.js";
+import { retitlePrompt } from "../core/retitle.js";
 import { DIGEST_REVISION, digestGroundingFromPrompt, digestPrompt, draftPrompt, groundingText, judgePrompt, withoutFalseFirstClaims, type PromptSpec } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
 import type { Decision, DraftPurpose, Evidence, GenerationKind, GenerationPlan, JobKind, SourceExcerptOrigin } from "../shared/types.js";
@@ -226,6 +227,12 @@ export function buildPrompt(ctx: AppContext, ownerId: string, kind: JobKind, can
   if (kind === "judge") return { ...judgePrompt(c, { recentPublished: recentPublishedTitles(ctx, ownerId, 30), enabledChannels: [...new Set(enabledTargets(settings.channelLangs, settings.customChannels).map((t) => t.channel))], channelPresets: [...new Set(enabledTargets(settings.channelLangs, settings.customChannels).map((t) => t.channel))].map((ch) => channelSpec(ch, settings.customChannels)), feedback: recentFeedback(ctx, ownerId, 10), profile, alreadyPublished: alreadyPublished(ctx, ownerId, row.repo), repoDrops: repoDropCount(ctx, ownerId, row.repo), channelResults: channelResultsForJudge(ctx, ownerId), locale: settings.ui?.locale, introduction: introductionJudgment(ctx, ownerId, row.repo, candidateId), overrides: recentOverrides(ctx, ownerId) }), draftPurpose: introductionJudgment(ctx, ownerId, row.repo, candidateId) ? "introduction" : "update", digestRevision: (row.evidence as Evidence).digestRevision, digestSourceHash: (row.evidence as Evidence).digestSourceHash };
   if (!channel || !lang) throw new Error("draft needs a channel and a language");
   if (!knownChannel(channel, settings.customChannels)) throw new Error("Unknown channel for this account");
+  // 제목 다시 짓기 글감의 블로그 초안은 다시 쓸 때도 같은 요청으로 제목 후보를 만든다(app/blog-retitle).
+  if (channel === "blog" && (row.evidence as Evidence).retitle) {
+    // 편집 지시("둘째 후보를 줄여")가 가리킬 수 있게 직전 후보 목록을 함께 준다.
+    const previous = opts.instruction?.trim() ? ctx.db.select({ body: schema.drafts.body }).from(schema.drafts).where(and(eq(schema.drafts.ownerId, ownerId), eq(schema.drafts.candidateId, candidateId), eq(schema.drafts.channel, channel), eq(schema.drafts.lang, lang), ne(schema.drafts.status, "dropped"))).orderBy(desc(schema.drafts.version)).get()?.body : undefined;
+    return retitlePrompt({ title: row.title, type: row.type, evidence: row.evidence as Evidence }, lang, opts.instruction, previous);
+  }
   const judgment = row.latestJudgmentId ? ctx.db.select().from(schema.judgments).where(eq(schema.judgments.id, row.latestJudgmentId)).get() : null;
   const prev = ctx.db.select().from(schema.drafts).where(and(eq(schema.drafts.ownerId, ownerId), eq(schema.drafts.candidateId, candidateId), eq(schema.drafts.channel, channel), eq(schema.drafts.lang, lang), ne(schema.drafts.status, "dropped"))).orderBy(desc(schema.drafts.version)).get();
   // 저장소를 알리기 전에 내린 판단의 각도는 첫 소개용이다("…를 소개합니다"). 그 뒤의 업데이트 초안에는 쓰지 않는다.
@@ -331,6 +338,8 @@ export function queueStep(ctx: AppContext, ownerId: string, kind: JobKind, candi
     const c = getCandidateRow(ctx, ownerId, candidateId);
     if (c.status === "dropped" || (c.status === "published" && kind !== "draft" && !(kind === "digest" && opts.continuation))) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "보관되거나 발행된 글감은 다시 생성할 수 없습니다. 먼저 글감을 복원해 주세요.", "Archived or published candidates cannot be generated again. Restore the candidate first."));
     const evidence = c.evidence as Evidence;
+    // 제목 다시 짓기 글감은 blog 제목 후보만 만든다(다른 채널 글·재분석은 이미 게시한 글에서 새 홍보 글을 만든다).
+    if (evidence.retitle && !(kind === "draft" && channel === "blog")) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "제목 다시 짓기 글감은 블로그 제목 후보만 만들 수 있습니다.", "A retitle request only generates blog title candidates."));
     if (kind === "draft" && !requestedIntroduction(ctx, ownerId, candidateId, channel, lang, opts.introduction) && evidence.highlightsAt && !evidence.highlights?.some((text) => text.trim())) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "알릴 만한 변경 근거가 없습니다. 소스를 추가한 뒤 다시 분석해 주세요.", "There is no change worth announcing yet. Add a source and analyze again."));
     return enqueueJob(ctx, ownerId, kind, candidateId, channel, lang, buildPrompt(ctx, ownerId, kind, candidateId, channel, lang, opts), opts.continuation, opts.automatic, opts.background);
   }).immediate();

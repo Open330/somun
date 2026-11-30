@@ -179,8 +179,8 @@ export default function DraftPanel({
     setViewId(firstSync.current ? (initialDraftId ?? null) : pin);
     firstSync.current = false;
     setRewriteOpen(false);
-    setStep(latest?.status === "copied" ? "post" : "draft");
-  }, [latest?.id, latest?.title, latest?.body, latest?.status, editing, initialDraftId]);
+    setStep(latest?.status === "copied" && latest?.purpose !== "retitle" ? "post" : "draft");
+  }, [latest?.id, latest?.title, latest?.body, latest?.status, latest?.purpose, editing, initialDraftId]);
 
   // 예전에 저장된 Show GN 제목에 남은 "Show GN:"은 게시판이 다시 붙이므로 복사할 때 뺀다.
   const full = spec.hasTitle ? `${submittedTitle(channel, title)}\n\n${body}` : body;
@@ -746,7 +746,8 @@ export default function DraftPanel({
         </div>
       )}
 
-      {!editing && postDraft && !postDone && (
+      {/* 제목 후보 목록(retitle)은 게시할 글이 아니다. 복사만 한다. */}
+      {!editing && postDraft && !postDone && postDraft.purpose !== "retitle" && (
         <div className="step-post">
           <div className="row between">
             <b>

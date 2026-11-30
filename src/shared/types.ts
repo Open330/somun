@@ -23,7 +23,8 @@ export type JobKind = "digest" | "judge" | "draft" | "lesson" | "profile";
 /** 글감 생성 단계(digest → judge → draft)가 아닌 작업. */
 export const SIDE_JOB_KINDS = ["lesson", "profile"] as const;
 export type GenerationKind = Exclude<JobKind, (typeof SIDE_JOB_KINDS)[number]>;
-export type DraftPurpose = "introduction" | "update";
+/** retitle: 이미 게시한 블로그 글의 제목 후보(app/blog-retitle). blog 채널에만 쓴다. */
+export type DraftPurpose = "introduction" | "update" | "retitle";
 /** Official source used for an excerpt or adapted draft; this does not certify the current, possibly edited body. */
 export type SourceExcerptOrigin = { url: string; adapted?: true; sourceBody?: string };
 export type HomepageCopyUnit = { id: string; language: string; heading: string; paragraph: string; parentId?: string };
@@ -40,6 +41,8 @@ export type HomepageSource = {
 };
 
 export type Evidence = {
+  /** 블로그 제목 다시 짓기 요청(app/blog-retitle). 글 원문은 readmeForChecks에 둔다. */
+  retitle?: import("../core/retitle.js").RetitleBrief;
   /** 첫 소개용으로 원문에서 뽑아 검증한 사실(app/intro-pipeline). hash가 원문과 맞을 때만 다시 쓴다. */
   introFacts?: { hash: string; facts: import("../core/intro-facts.js").IntroFacts };
   repo: string; repoUrl: string; description?: string; version?: string; releaseNotes?: string; stars?: number; forks?: number;

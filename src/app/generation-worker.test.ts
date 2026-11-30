@@ -832,3 +832,58 @@ it("uses the queued approved line as evidence for the number check", async () =>
   await processServerJob(ctx);
   expect(ctx.db.select().from(schema.drafts).get()!.lint.filter((l) => !l.ok).map((l) => l.rule)).not.toContain("numbers_need_review");
 });
+
+it("retitles a published blog post from the supplied text and saves the candidates as a blog draft", async () => {
+  const post = "# 카카오톡 대화 분석 서비스를 하루 만에 배포한 이야기\n\n톡까는 카카오톡 대화 내보내기 파일로 대화 패턴과 성격, 관계를 분석합니다. 하루 만에 만들어 배포했고, 만들고 보니 AI 제품에서 어려운 건 AI가 아니었습니다. 프롬프트보다 파일 형식과 개인정보 처리가 더 오래 걸렸습니다.\n\n글 끝에는 바로 써 볼 수 있는 톡까 링크가 있습니다. 내보내기 파일을 올리면 대화 패턴과 관계를 분석한 결과를 보여 줍니다. 분석이 끝난 파일은 서버에 남기지 않습니다.";
+  const brief = { url: "https://jiun.dev/posts/tokka-kakaotalk-analysis/", title: "카카오톡 대화 분석 서비스를 하루 만에 배포한 이야기", description: "톡까를 하루 만에 만들어 배포했습니다.", body: post, queries: [{ query: "카톡 대화 분석 프롬프트", impressions: 87, position: 9.1 }], frontTerms: ["카톡 대화 분석", "카카오톡 대화 분석"], avoid: ["브랜든"] };
+  const res = await request("/api/blog-posts/retitle", brief);
+  expect(res.status).toBe(202);
+  const { candidateId } = await res.json() as { candidateId: number };
+  // 요청마다 자기 글감을 만든다(다른 요청의 검색어·금지어가 이 초안 검사에 섞이지 않는다). 자동 처리 대상(new)이 아니다.
+  const second = (await (await request("/api/blog-posts/retitle", { ...brief, avoid: ["톡까"] })).json() as { candidateId: number }).candidateId;
+  expect(second).not.toBe(candidateId);
+  expect(ctx.db.select().from(schema.candidates).all().filter((c) => c.id === candidateId || c.id === second).map((c) => c.status)).toEqual(["drafted", "drafted"]);
+  expect((await request("/api/blog-posts/retitle", { ...brief, url: "http://jiun.dev/x" })).status).toBe(400);
+  const body = [
+    "카톡 대화 분석 서비스 톡까를 하루 만에 만들어 배포한 과정 — '카톡 대화 분석' 검색어와 글의 개발기 부분에 맞춥니다.",
+    "카카오톡 대화 분석을 AI로 해 보고 배운 것, 톡까 개발기 — '카카오톡 대화 분석' 검색어와 글의 결론 부분에 맞춥니다.",
+    "카톡 대화 분석 프롬프트보다 어려웠던 것, 톡까를 만들며 — '카톡 대화 분석 프롬프트' 검색어와 글의 문제의식에 맞춥니다.",
+  ].join("\n");
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "", body }));
+  while (await processServerJob(ctx)) { /* 두 요청의 작업을 모두 처리한다 */ }
+  // 보정 단계를 부르지 않는다(작업마다 생성 한 번).
+  expect(vi.mocked(runLlm).mock.calls).toHaveLength(2);
+  const drafts = ctx.db.select().from(schema.drafts).all();
+  // 두 번째 요청의 금지어("톡까")는 그 요청의 초안에만 걸린다.
+  expect(drafts.find((d) => d.candidateId === second)!.lint.filter((l) => !l.ok).map((l) => l.rule)).toContain("retitle_avoid");
+  const saved = drafts.filter((d) => d.candidateId === candidateId).at(-1)!;
+  expect(saved.channel).toBe("blog");
+  expect(saved.purpose).toBe("retitle");
+  expect(saved.body).toBe(body);
+  expect(saved.lint.filter((l) => !l.ok).map((l) => l.rule)).toEqual([]);
+  expect(vi.mocked(runLlm).mock.calls[0]![1].user).toContain("프롬프트보다 파일 형식과 개인정보 처리가");
+  // 다시 쓰기는 분석을 거치지 않고 같은 요청으로 제목 후보를 다시 만든다.
+  expect((await request(`/api/candidates/${candidateId}/redraft`, { targets: [{ channel: "blog", lang: "ko" }], instruction: "더 짧게" })).status).toBe(202);
+  const job = ctx.db.select().from(schema.llmJobs).all().at(-1)!;
+  expect(job.kind).toBe("draft");
+  expect(job.user.startsWith("## Retitle an already published post\n")).toBe(true);
+  expect(job.user).toContain("더 짧게");
+  expect(job.user).toContain(`## Previous candidates\n${body}`);
+  // 제목 후보 목록을 복사해도 블로그 개요의 문체 예시로 저장하지 않는다.
+  expect((await app.request(`/api/drafts/${saved.id}/edit`, { method: "POST", headers, body: JSON.stringify({ body, markCopied: true }) })).status).toBe(200);
+  expect(ctx.db.select().from(schema.examples).all().filter((e) => e.channel === "blog")).toHaveLength(0);
+  // 다른 채널 글·재분석은 만들지 않는다. 복사한 목록은 게시 대기로 세지 않고, 게시로 기록할 수도 없다.
+  expect((await request(`/api/candidates/${candidateId}/redraft`, { targets: [{ channel: "x", lang: "ko" }] })).status).toBe(409);
+  expect((await request(`/api/candidates/${candidateId}/rejudge`)).status).toBe(409);
+  const { awaitingPublication } = await import("./candidates.js");
+  expect(awaitingPublication(ctx, "local").map((a) => a.candidateId)).not.toContain(candidateId);
+  const { registerPublication } = await import("./publications.js");
+  expect(() => registerPublication(ctx, "local", { candidateId, draftId: saved.id, channel: "blog", url: "https://jiun.dev/posts/tokka-kakaotalk-analysis/" })).toThrow();
+  // 시작 때 옛 글감 병합이 제목 요청 글감을 합치거나 지우지 않는다. 주간 고르기에도 오르지 않는다.
+  const { migrateLegacyCandidates } = await import("./candidates.js");
+  migrateLegacyCandidates(ctx);
+  expect(ctx.db.select().from(schema.candidates).all().filter((c) => c.id === candidateId || c.id === second)).toHaveLength(2);
+  const { rankForPick } = await import("./weekly-pick.js");
+  expect(rankForPick(ctx, "local").map((r) => r.id)).not.toContain(candidateId);
+  expect(job.meta?.draftPurpose).toBe("retitle");
+});

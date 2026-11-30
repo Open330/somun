@@ -89,7 +89,7 @@ function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number
   const now = Date.now();
   const cand = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, d.candidateId), eq(schema.candidates.ownerId, ownerId))).get();
   // 복사·제출하는 제목은 게시판 접두어를 뗀 것이다(submittedTitle). 예전 "Show GN: …" 제목도 같은 기준으로 본다.
-  const base = cand ? draftLintFacts({ title: cand.title, type: cand.type, evidence: cand.evidence as Evidence }, getProfile(ctx, ownerId, cand.repo)?.profile, d.purpose as "introduction" | "update" | null) : {};
+  const base = cand ? draftLintFacts({ title: cand.title, type: cand.type, evidence: cand.evidence as Evidence }, getProfile(ctx, ownerId, cand.repo)?.profile, d.purpose as "introduction" | "update" | "retitle" | null) : {};
   const lint = lintDraft(d.channel as Channel, input.title === undefined ? undefined : submittedTitle(d.channel as Channel, input.title), input.body, settings.bannedPhrases, { ...base, language: d.lang, readmeOnly: d.sourceScope === "readme", editorOverride: d.lint.some((r) => r.rule === "editor_instruction"), ...approvedSnapshot(d.lint, d.lang, base.sourceText) }, settings.ui?.locale, channelSpec(d.channel as Channel, settings.customChannels));
   if (d.sourceExcerpt?.adapted) lint.push(...adaptedSourceIssues(input.body, d.sourceExcerpt.sourceBody));
   const review = currentConditionReview(ctx, ownerId, { ...d, title: input.title ?? null, body: input.body, conditionReview: changed ? null : d.conditionReview });
@@ -98,13 +98,14 @@ function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number
   if (copyHeld) input = { ...input, markCopied: false };
   if (changed) {
     ctx.db.insert(schema.draftEdits).values({ ownerId, draftId: id, channel: d.channel, before: d.body, after: input.body, createdAt: now }).run();
-    if (!needsConditionReview) queueLesson(ctx, ownerId, { draftId: id, candidateId: d.candidateId, channel: d.channel, lang: d.lang, before: d.body, after: input.body });
+    // 제목 후보 목록은 블로그 개요의 문체 근거가 아니다(같은 blog 채널이라도 학습·예시에 넣지 않는다).
+    if (!needsConditionReview && d.purpose !== "retitle") queueLesson(ctx, ownerId, { draftId: id, candidateId: d.candidateId, channel: d.channel, lang: d.lang, before: d.body, after: input.body });
   }
   const status = input.markCopied ? "copied" : changed ? "edited" : d.status;
   // 복사할 때 "생성 원문 → 복사본" 수정량을 한 번 재 둔다(학습 효과 지표). 원문은 첫 수정 기록의 before, 없으면 지금 본문.
   const original = input.markCopied ? ctx.db.select({ before: schema.draftEdits.before }).from(schema.draftEdits).where(eq(schema.draftEdits.draftId, id)).orderBy(asc(schema.draftEdits.createdAt), asc(schema.draftEdits.id)).get()?.before ?? d.body : undefined;
   ctx.db.update(schema.drafts).set({ title: input.title ?? null, body: input.body, lint, status, updatedAt: now, ...(changed ? { conditionReview: null } : {}), ...(original !== undefined ? { editRatio: editRatio(original, input.body), copiedAt: now } : {}) }).where(eq(schema.drafts.id, id)).run();
-  if (input.markCopied && !d.sourceExcerpt && lint.filter((r) => EXAMPLE_GATE.has(r.rule)).every((r) => r.ok)) {
+  if (input.markCopied && !d.sourceExcerpt && d.purpose !== "retitle" && lint.filter((r) => EXAMPLE_GATE.has(r.rule)).every((r) => r.ok)) {
     upsertOwnExample(ctx, ownerId, d, input, original !== d.body || changed ? "edited" : "approved", now);
     emit(ctx, ownerId, { resource: "examples" });
   }
@@ -117,7 +118,7 @@ export function dropDraft(ctx: AppContext, ownerId: string, id: number, reason: 
   ctx.db.update(schema.drafts).set({ status: "dropped", updatedAt: Date.now() }).where(eq(schema.drafts.id, id)).run();
   ctx.db.insert(schema.feedback).values({ ownerId, targetType: "draft", targetId: String(id), reason, note: note ?? null, createdAt: Date.now() }).run();
   // 사유별로 갈 곳이 다르다. 문체 → 지침 제안, 사실 틀림 → 원장에 틀림 표시, 글감 아님 → 저장소별 횟수(판단이 읽음).
-  if (reason === "voice" || reason === "wrong_channel" || reason === "other") queueLesson(ctx, ownerId, { draftId: id, candidateId: d.candidateId, channel: d.channel, lang: d.lang, before: d.body, dropReason: reason, note });
+  if ((reason === "voice" || reason === "wrong_channel" || reason === "other") && d.purpose !== "retitle") queueLesson(ctx, ownerId, { draftId: id, candidateId: d.candidateId, channel: d.channel, lang: d.lang, before: d.body, dropReason: reason, note });
   if (reason === "wrong_facts") disputeCandidateFacts(ctx, ownerId, d.candidateId);
   emit(ctx, ownerId, { resource: "drafts", id });
 }

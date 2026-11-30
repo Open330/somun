@@ -41,12 +41,13 @@ function unpublishedCount(drafts: { id: number; channel: string; lang: string; v
  * 복사했지만 같은 글감·채널에 게시 기록이 없는 글. 글감·채널마다 하나로 센다(여러 판·언어를 복사해도 게시는 한 번이다).
  * 초안을 잇지 않은 예전 게시 기록도 게시로 본다.
  */
-function copiedUnposted<T extends { id: number; candidateId: number; channel: string; status: string }>(drafts: T[], publications: { candidateId: number; channel: string }[]): T[] {
+function copiedUnposted<T extends { id: number; candidateId: number; channel: string; status: string; purpose: string | null }>(drafts: T[], publications: { candidateId: number; channel: string }[]): T[] {
   const posted = new Set(publications.map((p) => `${p.candidateId}:${p.channel}`));
   const latest = new Map<string, T>();
   for (const d of drafts) {
     const key = `${d.candidateId}:${d.channel}`;
-    if (d.status !== "copied" || posted.has(key)) continue;
+    // 제목 후보 목록(retitle)은 복사해도 게시할 글이 아니다.
+    if (d.status !== "copied" || d.purpose === "retitle" || posted.has(key)) continue;
     if ((latest.get(key)?.id ?? -1) < d.id) latest.set(key, d);
   }
   return [...latest.values()];
@@ -54,7 +55,7 @@ function copiedUnposted<T extends { id: number; candidateId: number; channel: st
 
 /** 게시 여부를 물을 판. 복사는 게시가 아니므로(실제로 올렸는지 모른다) 사용자에게 확인을 받는다. 보관한 글감은 뺀다. */
 export function awaitingPublication(ctx: AppContext, ownerId: string): { candidateId: number; draftId: number; channel: Channel; lang: string; copiedAt: number }[] {
-  const copied = ctx.db.select({ id: schema.drafts.id, candidateId: schema.drafts.candidateId, channel: schema.drafts.channel, lang: schema.drafts.lang, status: schema.drafts.status, copiedAt: schema.drafts.copiedAt, updatedAt: schema.drafts.updatedAt, candidateStatus: schema.candidates.status })
+  const copied = ctx.db.select({ id: schema.drafts.id, candidateId: schema.drafts.candidateId, channel: schema.drafts.channel, lang: schema.drafts.lang, status: schema.drafts.status, purpose: schema.drafts.purpose, copiedAt: schema.drafts.copiedAt, updatedAt: schema.drafts.updatedAt, candidateStatus: schema.candidates.status })
     .from(schema.drafts).innerJoin(schema.candidates, eq(schema.candidates.id, schema.drafts.candidateId))
     .where(and(eq(schema.drafts.ownerId, ownerId), eq(schema.drafts.status, "copied"))).all()
     .filter((d) => d.candidateStatus !== "dropped");
@@ -69,7 +70,7 @@ export function listInbox(ctx: AppContext, ownerId: string): CandidateListItem[]
   const rows = ctx.db.select().from(schema.candidates).where(eq(schema.candidates.ownerId, ownerId)).orderBy(desc(schema.candidates.updatedAt), desc(schema.candidates.id)).all();
   if (!rows.length) return [];
   // 소유자별 일괄 조회: 글감 수와 무관하게 쿼리 수를 유지하고 IN 인자 개수 제한도 피한다.
-  const drafts = ctx.db.select({ id: schema.drafts.id, candidateId: schema.drafts.candidateId, channel: schema.drafts.channel, lang: schema.drafts.lang, version: schema.drafts.version, status: schema.drafts.status }).from(schema.drafts).where(eq(schema.drafts.ownerId, ownerId)).all();
+  const drafts = ctx.db.select({ id: schema.drafts.id, candidateId: schema.drafts.candidateId, channel: schema.drafts.channel, lang: schema.drafts.lang, version: schema.drafts.version, status: schema.drafts.status, purpose: schema.drafts.purpose }).from(schema.drafts).where(eq(schema.drafts.ownerId, ownerId)).all();
   const publications = ctx.db.select({ candidateId: schema.publications.candidateId, draftId: schema.publications.draftId, channel: schema.publications.channel }).from(schema.publications).where(eq(schema.publications.ownerId, ownerId)).all();
   const draftsByCandidate = new Map<number, typeof drafts>();
   for (const draft of drafts) {

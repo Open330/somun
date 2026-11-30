@@ -131,7 +131,7 @@ export function lengthInstruction(spec: Pick<ChannelSpec, "id" | "maxChars">): s
 }
 
 /** 소개는 변경 알림보다 맥락이 필요하다. 플랫폼 글자 수·링크 위치와 커스텀 프리셋은 보존한다. */
-export function draftChannelSpec(spec: ChannelSpec, purpose?: "introduction" | "update" | null): ChannelSpec {
+export function draftChannelSpec(spec: ChannelSpec, purpose?: "introduction" | "update" | "retitle" | null): ChannelSpec {
   if (purpose === "introduction" && spec.id === "show_gn") return showGnIntroduction(spec);
   if (purpose !== "introduction" || (spec.id !== "threads" && spec.id !== "x")) return spec;
   const threads = spec.id === "threads";

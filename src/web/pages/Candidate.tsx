@@ -162,7 +162,13 @@ export default function Candidate() {
     }
   };
   const redraftAll = () => {
-    const targets = enabledTargets(settings?.channelLangs ?? {}, settings?.customChannels);
+    // 제목 다시 짓기 요청은 블로그 제목 후보만 다시 만든다(서버도 다른 채널을 거절한다).
+    const retitleLang = (e as { retitle?: unknown }).retitle
+      ? (data?.drafts?.find((d) => d.purpose === "retitle")?.lang ?? "ko")
+      : undefined;
+    const targets = retitleLang
+      ? [{ channel: "blog" as Channel, lang: retitleLang }]
+      : enabledTargets(settings?.channelLangs ?? {}, settings?.customChannels);
     if (!targets.length) {
       setGenerationNotice({ text: t("초안을 만들 채널과 언어를 먼저 선택해 주세요."), error: true, channels: true });
       return Promise.resolve(false);

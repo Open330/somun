@@ -9,7 +9,7 @@ import { missingPrerequisites, unsupportedQuantities } from "./intro-facts.js";
  */
 
 type Result = { rule: string; ok: boolean; detail?: string; args?: Record<string, string> };
-export type HumanVoiceFacts = { language?: string; editorInstruction?: string; sourceText?: string; why?: string; purpose?: "introduction" | "update" | null; publicName?: string; repo?: string; prerequisites?: string[] };
+export type HumanVoiceFacts = { language?: string; editorInstruction?: string; sourceText?: string; why?: string; purpose?: "introduction" | "update" | "retitle" | null; publicName?: string; repo?: string; prerequisites?: string[] };
 
 /** 짧은 게시글 채널. 긴 글(Show HN·GN·블로그 개요)은 절과 목록이 형식의 일부다. */
 const POST_CHANNELS = new Set(["x", "threads", "linkedin"]);

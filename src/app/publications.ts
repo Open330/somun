@@ -63,7 +63,9 @@ const cleanAccount = (account?: string) => {
 };
 
 export function registerPublication(ctx: AppContext, ownerId: string, input: { candidateId: number; draftId?: number; channel: Channel; lang?: string; url?: string; publishedAt?: number; account?: string }): number {
-  getCandidateRow(ctx, ownerId, input.candidateId);
+  const candidate = getCandidateRow(ctx, ownerId, input.candidateId);
+  // 제목 다시 짓기 글감은 이미 게시한 글이다. 제목 후보 목록을 게시로 기록하지 않는다.
+  if ((candidate.evidence as { retitle?: unknown }).retitle) throw new InvalidInputError(say(localeOf(ctx, ownerId), "제목 후보 목록은 게시로 기록하지 않습니다.", "Title candidate lists are not recorded as publications."));
   const url = input.url?.trim() ?? "";
   validateUrl(ctx, ownerId, input.channel, url);
   const now = Date.now(), publishedAt = input.publishedAt ?? now;
