@@ -610,9 +610,13 @@ describe("Show GN authorship sentence", () => {
     const marked = draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile: authored });
     expect(marked.approvedLine).toBe(opening);
     expect(marked.user).toContain(opening);
+    expect(marked.user).toContain("Fact (owner-confirmed): the author built this product");
+    expect(marked.system).toContain("the owner confirmed it");
     const plain = draftPrompt(c, "show_gn", "ko", [], undefined, { introduction: true, profile });
     expect(plain.approvedLine).toBe(approved);
     expect(plain.user).not.toContain("제가 만든");
+    expect(plain.user).not.toContain("owner-confirmed");
+    expect(plain.system).not.toContain("the owner confirmed it");
     // X·Threads 승인 문장은 그대로다.
     expect(draftPrompt(c, "threads", "ko", [], undefined, { introduction: true, profile: authored }).approvedLine).toBe(approved);
   });
@@ -629,6 +633,7 @@ describe("Show GN authorship sentence", () => {
     expect(showGnOpening("Tool은 로그를 정리해 줍니다", true)).toBe("Tool은 로그를 정리해 줍니다. 제가 만든 도구입니다.");
     expect(showGnOpening("Tool은 로그를 정리해 줘요.", true)).toBe("Tool은 로그를 정리해 줘요. 제가 만든 도구예요.");
     expect(showGnOpening("Tool은 로그를 정리해 주죠.", true)).toBe("Tool은 로그를 정리해 주죠. 제가 만든 도구예요.");
+    expect(showGnOpening("Tool은 파일을 새 폴더로 옮겨 가요.", true)).toBe("Tool은 파일을 새 폴더로 옮겨 가요. 제가 만든 도구예요.");
     expect(showGnOpening("Tool은 로그를 정리해 줘요。", true)).toBe("Tool은 로그를 정리해 줘요。 제가 만든 도구예요.");
     expect(showGnOpening(opening, true)).toBe(opening);
     expect(showGnOpening(approved, false)).toBe(approved);
