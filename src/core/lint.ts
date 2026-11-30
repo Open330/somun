@@ -5,6 +5,7 @@ import { introductionLink } from "./links.js";
 import { channelSpec, draftChannelSpec, type Channel, type ChannelSpec } from "./channels.js";
 import { say as sayIn, type Locale } from "../shared/locale.js";
 import { humanVoiceChecks, narration } from "./human-voice.js";
+import { retitleChecks, type RetitleBrief } from "./retitle.js";
 import { groundingText, showGnOpening, sourceConditionPrNumbers, type CandidateLike, type ProfileLike } from "./prompts.js";
 
 /**
@@ -78,7 +79,7 @@ function unsupportedEndorsements(text: string, source: string): string[] {
 /** 근거 없이 덧붙이기 쉬운 한계 표현. 원자료에 같은 말이 있으면 근거가 있는 것이다. */
 const INVENTED_LIMITS = /API가 바뀔|API may (?:still )?change|아직 (?:0\.x|베타|실험)|still (?:0\.x|beta|experimental)|not yet tested|(?:is|are) (?:still )?experimental|in (?:early )?beta|may break|(?:API|it) is unstable|실험 단계/gi;
 
-export type LintFacts = { purpose?: "introduction" | "update" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; /** 작업·초안 기록이 이 승인 문장을 요구했다. 글자 수 판단을 다시 하지 않는다(그 사이 홈페이지가 바뀌어도). */ approvedRequired?: boolean; /** 편집 지시로 생성한 초안(lint의 editor_instruction 표시). 초안에는 지시 문장이 저장되지 않아, 지시가 있었는지만 보는 검사에 쓴다. */ editorOverride?: boolean; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** 사용자가 직접 만든 제품이라고 표시했다(프로필). 고정된 승인 문장(approvedRequired)이 없을 때만 Show GN 첫 문단에 반영한다. */ authored?: boolean; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
+export type LintFacts = { /** 블로그 제목 다시 짓기 요청(purpose "retitle"). */ retitle?: RetitleBrief; purpose?: "introduction" | "update" | "retitle" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; /** 작업·초안 기록이 이 승인 문장을 요구했다. 글자 수 판단을 다시 하지 않는다(그 사이 홈페이지가 바뀌어도). */ approvedRequired?: boolean; /** 편집 지시로 생성한 초안(lint의 editor_instruction 표시). 초안에는 지시 문장이 저장되지 않아, 지시가 있었는지만 보는 검사에 쓴다. */ editorOverride?: boolean; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** 사용자가 직접 만든 제품이라고 표시했다(프로필). 고정된 승인 문장(approvedRequired)이 없을 때만 Show GN 첫 문단에 반영한다. */ authored?: boolean; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
 
 /** 원문의 조건 유무만 알린다. 문안이 조건을 보존했는지 자동 인증하지 않는다. */
 export function sourceConditionReview(prNumbers: number[], locale: Locale = "ko"): LintResult | undefined {
@@ -104,14 +105,14 @@ const SHOW_GN_SECTIONS: [string, RegExp][] = [["무엇", /^[\t ]*(?:#{1,6}[\t ]+
  * 생성과 사용자 수정에 같은 근거를 적용한다. 숫자는 요약이 아니라 원자료와 맞춰 본다.
  * 첫 소개 글은 홈페이지가 있으면 홈페이지로 보낸다(처음 보는 사람에게 저장소보다 서비스가 먼저다).
  */
-export function draftLintFacts(candidate: CandidateLike, profile?: ProfileLike, purpose?: "introduction" | "update" | null): LintFacts {
+export function draftLintFacts(candidate: CandidateLike, profile?: ProfileLike, purpose?: "introduction" | "update" | "retitle" | null): LintFacts {
   const preferLink = purpose === "introduction" ? candidate.evidence.homepage : undefined;
   const naming = profile?.naming?.trim();
   const repo = candidate.evidence.repo;
   // Legacy profiles may combine the public name with owner/repo. Do not require that whole string in prose.
   const publicName = naming && repo.includes("/") && normalizeForMatch(naming).includes(normalizeForMatch(repo))
     ? undefined : naming || repo.split("/").at(-1);
-  return { purpose, repo: candidate.evidence.repo, repoUrl: candidate.evidence.repoUrl, publicName, limitations: [...(candidate.evidence.limitations ?? []), ...(profile?.limitations ?? [])], sourceText: groundingText(candidate, profile), avoid: profile?.avoid ?? [], unreleased: profile?.unreleased ?? [], prerequisites: purpose === "introduction" && candidate.evidence.introFacts?.hash === introFactsHash(publicName ?? repo.split("/").at(-1)!, candidate.evidence) ? candidate.evidence.introFacts.facts.prerequisites.map((p) => p.term) : undefined, preferLink, why: profile?.why || undefined, sourceConditionPrs: sourceConditionPrNumbers(candidate.evidence), oneLiners: purpose === "introduction" && (profile?.oneLinerKo || profile?.oneLinerEn) ? { ko: profile?.oneLinerKo || undefined, en: profile?.oneLinerEn || undefined } : undefined, ...(profile?.authored ? { authored: true } : {}) };
+  return { purpose, repo: candidate.evidence.repo, repoUrl: candidate.evidence.repoUrl, publicName, limitations: [...(candidate.evidence.limitations ?? []), ...(profile?.limitations ?? [])], sourceText: groundingText(candidate, profile), avoid: profile?.avoid ?? [], unreleased: profile?.unreleased ?? [], prerequisites: purpose === "introduction" && candidate.evidence.introFacts?.hash === introFactsHash(publicName ?? repo.split("/").at(-1)!, candidate.evidence) ? candidate.evidence.introFacts.facts.prerequisites.map((p) => p.term) : undefined, preferLink, why: profile?.why || undefined, sourceConditionPrs: sourceConditionPrNumbers(candidate.evidence), ...(purpose === "retitle" && candidate.evidence.retitle ? { retitle: candidate.evidence.retitle } : {}), oneLiners: purpose === "introduction" && (profile?.oneLinerKo || profile?.oneLinerEn) ? { ko: profile?.oneLinerKo || undefined, en: profile?.oneLinerEn || undefined } : undefined, ...(profile?.authored ? { authored: true } : {}) };
 }
 
 /**
@@ -396,7 +397,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   }
 
   // 채널 규칙의 필수 구성. Show GN은 절, Show HN 작성자 댓글은 열린 질문으로 끝난다.
-  if (channel === "blog") {
+  if (channel === "blog" && facts.purpose === "retitle") {
+    if (facts.retitle) results.push(...retitleChecks(body, facts.retitle, locale));
+  } else if (channel === "blog") {
     const lines = body.split("\n").map((line) => line.trim()).filter(Boolean);
     const outline = lines.length >= 8 && /[?？]$/.test(lines.at(-1) ?? "");
     results.push({ rule: "outline_structure", ok: outline, detail: outline ? undefined : say("개요로 작성해 주세요: 제목 후보 3줄, 사실을 배치할 절 4~6줄, 마지막에 독자에게 물을 실제 질문 1줄. 문단형 본문을 쓰지 말고 각 항목을 줄바꿈해 주세요.", "Write an outline: three title candidates, four to six section lines assigning supplied facts, and an actual reader question on the last line. Put each item on its own line rather than writing the article.") });
@@ -466,7 +469,8 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const shaped = name && !/^[a-z]+:/i.test(name) ? normalizeForMatch(value).startsWith(`${normalizeForMatch(name)} - `) : /^\S[^]*? - \S/.test(normalizeForMatch(value));
     results.push({ rule: "title_format", ok: !prefixed && shaped, detail: !prefixed && shaped ? undefined : say(`제목은 “${name ?? "<이름>"} - <하는 일>” 형식으로, 앞에 Show GN:을 붙이지 말고 써 주세요(게시판이 붙입니다).`, `Write the title as “${name ?? "<name>"} - <what it does>” without a “Show GN:” prefix; the board adds it.`) });
   }
-  if (spec.hasTitle && spec.titleMaxChars) {
+  // 제목 다시 짓기는 후보를 본문에 줄로 쓰고 제목 칸은 비워 둔다.
+  if (spec.hasTitle && spec.titleMaxChars && facts.purpose !== "retitle") {
     const len = [...(title ?? "")].length;
     results.push({ rule: "title_length", ok: len > 0 && len <= spec.titleMaxChars, detail: `${len}/${spec.titleMaxChars}` });
   }

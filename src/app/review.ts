@@ -89,7 +89,7 @@ function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number
   const now = Date.now();
   const cand = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, d.candidateId), eq(schema.candidates.ownerId, ownerId))).get();
   // 복사·제출하는 제목은 게시판 접두어를 뗀 것이다(submittedTitle). 예전 "Show GN: …" 제목도 같은 기준으로 본다.
-  const base = cand ? draftLintFacts({ title: cand.title, type: cand.type, evidence: cand.evidence as Evidence }, getProfile(ctx, ownerId, cand.repo)?.profile, d.purpose as "introduction" | "update" | null) : {};
+  const base = cand ? draftLintFacts({ title: cand.title, type: cand.type, evidence: cand.evidence as Evidence }, getProfile(ctx, ownerId, cand.repo)?.profile, d.purpose as "introduction" | "update" | "retitle" | null) : {};
   const lint = lintDraft(d.channel as Channel, input.title === undefined ? undefined : submittedTitle(d.channel as Channel, input.title), input.body, settings.bannedPhrases, { ...base, language: d.lang, readmeOnly: d.sourceScope === "readme", editorOverride: d.lint.some((r) => r.rule === "editor_instruction"), ...approvedSnapshot(d.lint, d.lang, base.sourceText) }, settings.ui?.locale, channelSpec(d.channel as Channel, settings.customChannels));
   if (d.sourceExcerpt?.adapted) lint.push(...adaptedSourceIssues(input.body, d.sourceExcerpt.sourceBody));
   const review = currentConditionReview(ctx, ownerId, { ...d, title: input.title ?? null, body: input.body, conditionReview: changed ? null : d.conditionReview });

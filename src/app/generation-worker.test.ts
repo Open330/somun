@@ -832,3 +832,27 @@ it("uses the queued approved line as evidence for the number check", async () =>
   await processServerJob(ctx);
   expect(ctx.db.select().from(schema.drafts).get()!.lint.filter((l) => !l.ok).map((l) => l.rule)).not.toContain("numbers_need_review");
 });
+
+it("retitles a published blog post from the supplied text and saves the candidates as a blog draft", async () => {
+  const post = "# 카카오톡 대화 분석 서비스를 하루 만에 배포한 이야기\n\n톡까는 카카오톡 대화 내보내기 파일로 대화 패턴과 성격, 관계를 분석합니다. 하루 만에 만들어 배포했고, 만들고 보니 AI 제품에서 어려운 건 AI가 아니었습니다. 프롬프트보다 파일 형식과 개인정보 처리가 더 오래 걸렸습니다.\n\n글 끝에는 바로 써 볼 수 있는 톡까 링크가 있습니다. 내보내기 파일을 올리면 대화 패턴과 관계를 분석한 결과를 보여 줍니다. 분석이 끝난 파일은 서버에 남기지 않습니다.";
+  const brief = { url: "https://jiun.dev/posts/tokka-kakaotalk-analysis/", title: "카카오톡 대화 분석 서비스를 하루 만에 배포한 이야기", description: "톡까를 하루 만에 만들어 배포했습니다.", body: post, queries: [{ query: "카톡 대화 분석 프롬프트", impressions: 87, position: 9.1 }], frontTerms: ["카톡 대화 분석", "카카오톡 대화 분석"], avoid: ["브랜든"] };
+  const res = await request("/api/blog-posts/retitle", brief);
+  expect(res.status).toBe(202);
+  const { candidateId } = await res.json() as { candidateId: number };
+  // 같은 글을 다시 요청하면 글감을 새로 만들지 않는다.
+  expect((await (await request("/api/blog-posts/retitle", brief)).json() as { candidateId: number }).candidateId).toBe(candidateId);
+  expect((await request("/api/blog-posts/retitle", { ...brief, url: "http://jiun.dev/x" })).status).toBe(400);
+  const body = [
+    "카톡 대화 분석 서비스 톡까를 하루 만에 만들어 배포한 과정 — '카톡 대화 분석' 검색어와 글의 개발기 부분에 맞춥니다.",
+    "카카오톡 대화 분석을 AI로 해 보고 배운 것, 톡까 개발기 — '카카오톡 대화 분석' 검색어와 글의 결론 부분에 맞춥니다.",
+    "카톡 대화 분석 프롬프트보다 어려웠던 것, 톡까를 만들며 — '카톡 대화 분석 프롬프트' 검색어와 글의 문제의식에 맞춥니다.",
+  ].join("\n");
+  vi.mocked(runLlm).mockResolvedValue(output({ title: "", body }));
+  while (await processServerJob(ctx)) { /* 두 번 요청한 작업을 모두 처리한다 */ }
+  const saved = ctx.db.select().from(schema.drafts).all().filter((d) => d.candidateId === candidateId).at(-1)!;
+  expect(saved.channel).toBe("blog");
+  expect(saved.purpose).toBe("retitle");
+  expect(saved.body).toBe(body);
+  expect(saved.lint.filter((l) => !l.ok).map((l) => l.rule)).toEqual([]);
+  expect(vi.mocked(runLlm).mock.calls.at(-1)![1].user).toContain("프롬프트보다 파일 형식과 개인정보 처리가");
+});

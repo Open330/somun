@@ -15,7 +15,7 @@ import type { Locale } from "../shared/locale.js";
 export const RELEASE_NOTES_MAX = 6000;
 export const README_SOURCE_MAX = 32000;
 
-export type EvidenceLike = {
+export type EvidenceLike = { retitle?: import("./retitle.js").RetitleBrief;
   introFacts?: { hash: string; facts: import("./intro-facts.js").IntroFacts };
   repo: string; repoUrl: string; description?: string; version?: string; releaseNotes?: string; stars?: number; forks?: number;
   commitCount?: number; releaseCount?: number; firstReleaseAt?: string; language?: string; license?: string; homepage?: string;
