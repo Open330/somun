@@ -210,7 +210,11 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
             <span>
               <input type="checkbox" checked={authored} onChange={(ev) => setAuthored(ev.target.checked)} /> {t("내가 만든 제품")}
             </span>
-            <small>{t("켜면 Show GN 첫 소개가 승인한 한 줄 소개 뒤에 “제가 만든 도구입니다.”를 붙입니다. 저장소를 연결한 것만으로는 붙이지 않습니다.")}</small>
+            <small>
+              {t(
+                "켜면 Show GN 첫 소개가 승인한 한 줄 소개 뒤에 “제가 만든 도구입니다.”를 붙입니다. 저장소를 연결한 것만으로는 붙이지 않습니다.",
+              )}
+            </small>
           </label>
           <div className="toolbar">
             <button

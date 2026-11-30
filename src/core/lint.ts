@@ -271,7 +271,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   const voice = humanVoiceChecks(channel, voiceBody, voiceBody === body ? facts : { ...facts, prerequisites: undefined }, locale, { registerChecked: register !== undefined || (approvedApplies && voiceBody === body) });
   // Show GN은 승인 문장 뒤에 문단이 이어진다. 문체 혼용은 승인 문장의 문체를 기준으로 본문 전체에서 본다.
   const approvedMixed = (line: string) => humanVoiceChecks(channel, line, { ...facts, prerequisites: undefined }, locale, { registerChecked: false }).some((r) => r.rule === "register_mixed" && !r.ok);
-  if (channel === "show_gn" && approvedApplies && voiceBody !== body && facts.oneLiners?.ko && !approvedMixed(facts.oneLiners.ko)) {
+  if (channel === "show_gn" && approvedApplies && voiceBody !== body && showGnLine && !approvedMixed(showGnLine)) {
     const whole = humanVoiceChecks(channel, body, { ...facts, prerequisites: undefined }, locale, { registerChecked: false }).find((r) => r.rule === "register_mixed");
     const at = voice.findIndex((r) => r.rule === "register_mixed");
     if (whole) { if (at >= 0) voice[at] = whole; else voice.push(whole); }

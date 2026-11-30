@@ -354,11 +354,18 @@ export function showGnApproved(profile: ProfileLike | undefined, lang: string, i
   return line && !instruction?.trim() && !/\r?\n[\t ]*\r?\n/.test(line) ? showGnOpening(line, profile?.authored) : "";
 }
 
-/** 사용자가 직접 만든 제품이라고 표시했을 때 Show GN 첫 문단 끝에 붙이는 문장(2026-11-30 사용자 결정). 저장소 연결만으로는 붙이지 않는다. */
+/** 사용자가 직접 만든 제품이라고 표시했을 때 Show GN 첫 문단 끝에 붙이는 문장(2026-11-30 사용자 결정). 저장소 연결만으로는 붙이지 않는다. 승인 문장이 해요체면 같은 문체로 붙인다. */
 export const AUTHORED_SENTENCE_KO = "제가 만든 도구입니다.";
-/** Show GN 첫 문단: 승인 문장, 작성자 표시가 있으면 그 뒤에 작성자 문장. 생성 지시·lint·저장 기록이 같은 문단을 쓴다. */
+const AUTHORED_SENTENCE_KO_HAEYO = "제가 만든 도구예요.";
+/**
+ * Show GN 첫 문단: 승인 문장, 작성자 표시가 있으면 그 뒤에 작성자 문장. 생성 지시·lint·저장 기록이 같은 문단을 쓴다.
+ * 승인 문장은 고치지 않는다. 끝에 문장부호가 없으면 두 문장이 이어 붙지 않게 마침표만 사이에 둔다.
+ */
 export function showGnOpening(line: string, authored?: boolean): string {
-  return authored && !line.endsWith(AUTHORED_SENTENCE_KO) ? `${line} ${AUTHORED_SENTENCE_KO}` : line;
+  if (!authored || line.endsWith(AUTHORED_SENTENCE_KO) || line.endsWith(AUTHORED_SENTENCE_KO_HAEYO)) return line;
+  const end = line.replace(/[\s"'”’)\]]+$/u, "");
+  const sentence = /요[.!?…]*$/u.test(end) ? AUTHORED_SENTENCE_KO_HAEYO : AUTHORED_SENTENCE_KO;
+  return `${line}${/[.!?。？！…]$/u.test(end) ? "" : "."} ${sentence}`;
 }
 
 export function approvedOneLiner(profile: ProfileLike | undefined, lang: string, use: "with_link" | "alone" | "first_paragraph" = "with_link", fits?: (line: string) => boolean): string {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { channelSpec, draftChannelSpec, submittedTitle } from "./channels.js";
 import { lintDraft } from "./lint.js";
-import { approvedOneLiner, draftPrompt } from "./prompts.js";
+import { approvedOneLiner, draftPrompt, showGnOpening } from "./prompts.js";
 import { readDraft } from "../app/draft-repair.js";
 
 // 58-oss-intro-drafts.md 기준(2026-11-29): GeekNews Show 게시판이 "Show GN:"을 붙이고, 소개 첫 문단은 승인 문장, 그다음 가입 없이 써 보는 경로.
@@ -624,6 +624,21 @@ describe("Show GN authorship sentence", () => {
     expect(rule("approved_oneliner_changed", "Haejo - 도구", body(approved), { ...facts, authored: true, approvedRequired: true })?.ok).toBe(true);
     // 저장·복사 때 같은 문단으로 다시 검사하도록 기록한다.
     expect(rule("approved_line", "Haejo - 도구", body(opening), { ...facts, authored: true })?.detail).toBe(opening);
+  });
+  it("keeps the approved text, separates the sentences and follows the approved register", () => {
+    expect(showGnOpening("Tool은 로그를 정리해 줍니다", true)).toBe("Tool은 로그를 정리해 줍니다. 제가 만든 도구입니다.");
+    expect(showGnOpening("Tool은 로그를 정리해 줘요.", true)).toBe("Tool은 로그를 정리해 줘요. 제가 만든 도구예요.");
+    expect(showGnOpening(opening, true)).toBe(opening);
+    expect(showGnOpening(approved, false)).toBe(approved);
+  });
+  it("checks mixed registers the same way for frozen and profile-derived openings", () => {
+    const haeyo = "Tool은 로그를 정리해 줘요.", first = showGnOpening(haeyo, true);
+    const text = `${first}\n\n설치는 README를 따라 하면 돼요.\n\nhttps://tool.dev`;
+    const base = { ...facts, publicName: "Tool", repo: "o/tool", oneLiners: { ko: haeyo } };
+    const live = rule("register_mixed", "Tool - 도구", text, { ...base, authored: true })?.ok;
+    const frozen = rule("register_mixed", "Tool - 도구", text, { ...base, oneLiners: { ko: first }, approvedRequired: true })?.ok;
+    expect(live).toBe(frozen);
+    expect(live).not.toBe(false);
   });
   it("does not read the sentence as an unsupported author-role claim", () => {
     expect(rule("author_role_need_review", "Haejo - 도구", body(opening), { ...facts, authored: true, sourceText: "Haejo" })?.ok).toBe(true);
