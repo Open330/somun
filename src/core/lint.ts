@@ -5,7 +5,7 @@ import { introductionLink } from "./links.js";
 import { channelSpec, draftChannelSpec, type Channel, type ChannelSpec } from "./channels.js";
 import { say as sayIn, type Locale } from "../shared/locale.js";
 import { humanVoiceChecks, narration } from "./human-voice.js";
-import { parseRetitle, retitleChecks, type RetitleBrief } from "./retitle.js";
+import { retitleChecks, retitleClaimText, type RetitleBrief } from "./retitle.js";
 import { groundingText, showGnOpening, sourceConditionPrNumbers, type CandidateLike, type ProfileLike } from "./prompts.js";
 
 /**
@@ -337,7 +337,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
 
   if (facts.sourceText !== undefined) {
     // 제목 다시 짓기: 제목의 수치만 글 본문과 대조한다. 근거 줄은 검색어("Node 22")를 그대로 인용할 수 있다.
-    const missing = unsupportedNumbers(facts.purpose === "retitle" ? parseRetitle(body).candidates.map((c) => c.title).join("\n") : text, facts.sourceText);
+    const missing = unsupportedNumbers(facts.purpose === "retitle" ? retitleClaimText(body) : text, facts.sourceText);
     results.push({ rule: "numbers_need_review", ok: missing.length === 0, detail: missing.length ? say(`제공된 근거에서 찾지 못한 수치: ${missing.join(", ")}. 원문과 단위를 확인해 주세요.`, `Numbers not found in the evidence: ${missing.join(", ")}. Check the source and units.`) : undefined, args: missing.length ? { numbers: missing.join(", ") } : undefined });
   }
   if (facts.sourceText !== undefined) {

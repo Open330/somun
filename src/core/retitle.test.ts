@@ -14,6 +14,7 @@ describe("blog retitle", () => {
   it("parses one candidate per line", () => {
     expect(parseRetitle(good).candidates).toHaveLength(3);
     expect(parseRetitle("1. \"제목\" — 근거").candidates[0]).toEqual({ title: "제목", reason: "근거" });
+    expect(parseRetitle("3.14초 만에 열리는 페이지 — 근거").candidates[0]?.title).toBe("3.14초 만에 열리는 페이지");
   });
   it("passes a well-formed list", () => {
     expect(retitleChecks(good, brief).filter((r) => !r.ok)).toEqual([]);
@@ -39,6 +40,8 @@ describe("blog retitle", () => {
     const numbers = (body: string) => lintDraft("blog", "", body, [], facts).find((r) => r.rule === "numbers_need_review");
     expect(numbers("Node 서버 요청 24개를 처리한 기록 — 검색어에 맞춥니다.\nNode 요청 처리 기록과 배운 것 — 글 전체\nNode 서버에서 요청을 다룬 글 — 글 전체")?.ok).toBe(false);
     expect(numbers("Node 서버 요청을 처리한 기록입니다 — 'Node 22 요청' 검색어\nNode 요청 처리 기록과 배운 것 — 글 전체\nNode 서버에서 요청을 다룬 글 — 글 전체")?.ok).toBe(true);
+    // 형식이 틀린 줄(근거 없음)도 줄 전체를 대조한다.
+    expect(numbers("Node 요청 99개를 처리한 기록\nNode 요청 처리 기록과 배운 것 — 글 전체\nNode 서버에서 요청을 다룬 글 — 글 전체")?.ok).toBe(false);
     // 검색어에만 있는 수치는 제목 근거가 아니다.
     expect(numbers("Node 22 요청을 처리한 기록입니다 — 'Node 22 요청' 검색어\nNode 요청 처리 기록과 배운 것 — 글 전체\nNode 서버에서 요청을 다룬 글 — 글 전체")?.ok).toBe(false);
   });

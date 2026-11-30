@@ -40,11 +40,16 @@ export function parseRetitle(body: string): { lines: string[]; candidates: { tit
   const candidates = lines.flatMap((line) => {
     const at = line.indexOf(SEPARATOR);
     if (at < 0) return [];
-    const title = line.slice(0, at).replace(/^(?:\d+[.)]|[-*•])\s*/u, "").trim().replace(/^["'“‘「]+|["'”’」]+$/gu, "").trim();
+    const title = line.slice(0, at).replace(/^(?:\d+[.)]|[-*•])\s+/u, "").trim().replace(/^["'“‘「]+|["'”’」]+$/gu, "").trim();
     const reason = line.slice(at + SEPARATOR.length).trim();
     return title && reason ? [{ title, reason }] : [];
   });
   return { lines, candidates };
+}
+
+/** 수치 대조 대상: 형식이 맞는 줄은 제목만(근거는 검색어를 인용할 수 있다), 형식이 틀린 줄은 줄 전체. */
+export function retitleClaimText(body: string): string {
+  return body.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => parseRetitle(line).candidates[0]?.title ?? line).join("\n");
 }
 
 const chars = (text: string) => [...text.normalize("NFC")].length;

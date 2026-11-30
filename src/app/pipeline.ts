@@ -338,6 +338,8 @@ export function queueStep(ctx: AppContext, ownerId: string, kind: JobKind, candi
     const c = getCandidateRow(ctx, ownerId, candidateId);
     if (c.status === "dropped" || (c.status === "published" && kind !== "draft" && !(kind === "digest" && opts.continuation))) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "보관되거나 발행된 글감은 다시 생성할 수 없습니다. 먼저 글감을 복원해 주세요.", "Archived or published candidates cannot be generated again. Restore the candidate first."));
     const evidence = c.evidence as Evidence;
+    // 제목 다시 짓기 글감은 blog 제목 후보만 만든다(다른 채널 글·재분석은 이미 게시한 글에서 새 홍보 글을 만든다).
+    if (evidence.retitle && !(kind === "draft" && channel === "blog")) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "제목 다시 짓기 글감은 블로그 제목 후보만 만들 수 있습니다.", "A retitle request only generates blog title candidates."));
     if (kind === "draft" && !requestedIntroduction(ctx, ownerId, candidateId, channel, lang, opts.introduction) && evidence.highlightsAt && !evidence.highlights?.some((text) => text.trim())) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "알릴 만한 변경 근거가 없습니다. 소스를 추가한 뒤 다시 분석해 주세요.", "There is no change worth announcing yet. Add a source and analyze again."));
     return enqueueJob(ctx, ownerId, kind, candidateId, channel, lang, buildPrompt(ctx, ownerId, kind, candidateId, channel, lang, opts), opts.continuation, opts.automatic, opts.background);
   }).immediate();

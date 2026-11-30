@@ -872,6 +872,13 @@ it("retitles a published blog post from the supplied text and saves the candidat
   // 제목 후보 목록을 복사해도 블로그 개요의 문체 예시로 저장하지 않는다.
   expect((await app.request(`/api/drafts/${saved.id}/edit`, { method: "POST", headers, body: JSON.stringify({ body, markCopied: true }) })).status).toBe(200);
   expect(ctx.db.select().from(schema.examples).all().filter((e) => e.channel === "blog")).toHaveLength(0);
+  // 다른 채널 글·재분석은 만들지 않는다. 복사한 목록은 게시 대기로 세지 않고, 게시로 기록할 수도 없다.
+  expect((await request(`/api/candidates/${candidateId}/redraft`, { targets: [{ channel: "x", lang: "ko" }] })).status).toBe(409);
+  expect((await request(`/api/candidates/${candidateId}/rejudge`)).status).toBe(409);
+  const { awaitingPublication } = await import("./candidates.js");
+  expect(awaitingPublication(ctx, "local").map((a) => a.candidateId)).not.toContain(candidateId);
+  const { registerPublication } = await import("./publications.js");
+  expect(() => registerPublication(ctx, "local", { candidateId, draftId: saved.id, channel: "blog", url: "https://jiun.dev/posts/tokka-kakaotalk-analysis/" })).toThrow();
   // 시작 때 옛 글감 병합이 제목 요청 글감을 합치거나 지우지 않는다. 주간 고르기에도 오르지 않는다.
   const { migrateLegacyCandidates } = await import("./candidates.js");
   migrateLegacyCandidates(ctx);
