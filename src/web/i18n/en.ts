@@ -1036,6 +1036,9 @@ export const en: Record<string, string> = {
   "첫 소개 초안이 이 문장을 첫 문장으로 그대로 씁니다. 비워 두면 원문에서 새로 씁니다.":
     "First-introduction drafts open with this sentence as written. Leave empty to write from the sources.",
   "영어 첫 소개 초안이 이 문장을 첫 문장으로 그대로 씁니다.": "English first-introduction drafts open with this sentence as written.",
+  "내가 만든 제품": "I made this product",
+  "켜면 Show GN 첫 소개가 승인한 한 줄 소개 뒤에 “제가 만든 도구입니다.”를 붙입니다. 저장소를 연결한 것만으로는 붙이지 않습니다.":
+    "When on, Show GN first introductions add “제가 만든 도구입니다.” (I made this) after the approved one-liner. Connecting a repository alone never adds it.",
   "주어·행동 불일치": "Subject and action mismatch",
   조회수: "Views",
   "언어 불일치": "Wrong language",

@@ -5,7 +5,7 @@ import { introductionLink } from "./links.js";
 import { channelSpec, draftChannelSpec, type Channel, type ChannelSpec } from "./channels.js";
 import { say as sayIn, type Locale } from "../shared/locale.js";
 import { humanVoiceChecks, narration } from "./human-voice.js";
-import { groundingText, sourceConditionPrNumbers, type CandidateLike, type ProfileLike } from "./prompts.js";
+import { groundingText, showGnOpening, sourceConditionPrNumbers, type CandidateLike, type ProfileLike } from "./prompts.js";
 
 /**
  * 슬롭 린트. 초안 저장 전에 돌리고 결과를 함께 저장한다.
@@ -78,7 +78,7 @@ function unsupportedEndorsements(text: string, source: string): string[] {
 /** 근거 없이 덧붙이기 쉬운 한계 표현. 원자료에 같은 말이 있으면 근거가 있는 것이다. */
 const INVENTED_LIMITS = /API가 바뀔|API may (?:still )?change|아직 (?:0\.x|베타|실험)|still (?:0\.x|beta|experimental)|not yet tested|(?:is|are) (?:still )?experimental|in (?:early )?beta|may break|(?:API|it) is unstable|실험 단계/gi;
 
-export type LintFacts = { purpose?: "introduction" | "update" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; /** 작업·초안 기록이 이 승인 문장을 요구했다. 글자 수 판단을 다시 하지 않는다(그 사이 홈페이지가 바뀌어도). */ approvedRequired?: boolean; /** 편집 지시로 생성한 초안(lint의 editor_instruction 표시). 초안에는 지시 문장이 저장되지 않아, 지시가 있었는지만 보는 검사에 쓴다. */ editorOverride?: boolean; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
+export type LintFacts = { purpose?: "introduction" | "update" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; /** 작업·초안 기록이 이 승인 문장을 요구했다. 글자 수 판단을 다시 하지 않는다(그 사이 홈페이지가 바뀌어도). */ approvedRequired?: boolean; /** 편집 지시로 생성한 초안(lint의 editor_instruction 표시). 초안에는 지시 문장이 저장되지 않아, 지시가 있었는지만 보는 검사에 쓴다. */ editorOverride?: boolean; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** 사용자가 직접 만든 제품이라고 표시했다(프로필). 고정된 승인 문장(approvedRequired)이 없을 때만 Show GN 첫 문단에 반영한다. */ authored?: boolean; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
 
 /** 원문의 조건 유무만 알린다. 문안이 조건을 보존했는지 자동 인증하지 않는다. */
 export function sourceConditionReview(prNumbers: number[], locale: Locale = "ko"): LintResult | undefined {
@@ -111,7 +111,7 @@ export function draftLintFacts(candidate: CandidateLike, profile?: ProfileLike, 
   // Legacy profiles may combine the public name with owner/repo. Do not require that whole string in prose.
   const publicName = naming && repo.includes("/") && normalizeForMatch(naming).includes(normalizeForMatch(repo))
     ? undefined : naming || repo.split("/").at(-1);
-  return { purpose, repo: candidate.evidence.repo, repoUrl: candidate.evidence.repoUrl, publicName, limitations: [...(candidate.evidence.limitations ?? []), ...(profile?.limitations ?? [])], sourceText: groundingText(candidate, profile), avoid: profile?.avoid ?? [], unreleased: profile?.unreleased ?? [], prerequisites: purpose === "introduction" && candidate.evidence.introFacts?.hash === introFactsHash(publicName ?? repo.split("/").at(-1)!, candidate.evidence) ? candidate.evidence.introFacts.facts.prerequisites.map((p) => p.term) : undefined, preferLink, why: profile?.why || undefined, sourceConditionPrs: sourceConditionPrNumbers(candidate.evidence), oneLiners: purpose === "introduction" && (profile?.oneLinerKo || profile?.oneLinerEn) ? { ko: profile?.oneLinerKo || undefined, en: profile?.oneLinerEn || undefined } : undefined };
+  return { purpose, repo: candidate.evidence.repo, repoUrl: candidate.evidence.repoUrl, publicName, limitations: [...(candidate.evidence.limitations ?? []), ...(profile?.limitations ?? [])], sourceText: groundingText(candidate, profile), avoid: profile?.avoid ?? [], unreleased: profile?.unreleased ?? [], prerequisites: purpose === "introduction" && candidate.evidence.introFacts?.hash === introFactsHash(publicName ?? repo.split("/").at(-1)!, candidate.evidence) ? candidate.evidence.introFacts.facts.prerequisites.map((p) => p.term) : undefined, preferLink, why: profile?.why || undefined, sourceConditionPrs: sourceConditionPrNumbers(candidate.evidence), oneLiners: purpose === "introduction" && (profile?.oneLinerKo || profile?.oneLinerEn) ? { ko: profile?.oneLinerKo || undefined, en: profile?.oneLinerEn || undefined } : undefined, ...(profile?.authored ? { authored: true } : {}) };
 }
 
 /**
@@ -207,7 +207,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   // 사람이 승인한 한 줄은 문체·전제 규칙으로 다시 고치게 하지 않는다. 승인 문장을 지킨 본문은 그 뒤에 덧붙인 부분만 본다(r20: Mac→macOS, 대시 삭제).
   let voiceBody = body;
   // 승인 문장을 써야 하는 글이면 문체는 승인 문장이 정한다. 고쳐 쓴 본문에 채널 해요체를 요구하면 보정이 승인 문장에서 더 멀어진다(Threads, 2026-11-29).
-  let approvedApplies = false;
+  let approvedApplies = false, showGnLine = "";
   // 관찰 가능한 편집 패턴만 검사한다. 연결 동사나 문장의 의미적 유사도를 판정하지 않는다.
   if (facts.purpose === "introduction" && (channel === "x" || channel === "threads") && !facts.editorInstruction?.trim()) {
     const publicName = facts.publicName?.trim();
@@ -240,7 +240,10 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   }
   // Show GN 첫 소개는 승인 문장을 첫 문단으로 그대로 쓰고, 그 뒤에 써 보는 경로 같은 문단을 잇는다(58번 기준). 뒤 문단은 검사 대상으로 남긴다.
   if (facts.purpose === "introduction" && channel === "show_gn" && !facts.editorInstruction?.trim() && !facts.editorOverride) {
-    const approved = facts.oneLiners?.ko?.trim();
+    // 작업·저장 기록에 고정된 문단이 있으면 그대로 쓴다(작성자 문장 포함 여부도 그때 정해졌다). 없으면 지금 프로필의 작성자 표시를 반영한다.
+    const line = facts.oneLiners?.ko?.trim();
+    const approved = line && !facts.approvedRequired ? showGnOpening(line, facts.authored) : line;
+    showGnLine = approved ?? "";
     // 여러 문단짜리 승인 문장은 첫 문단 하나로 쓸 수 없다(showGnApproved와 같은 조건).
     if (approved && !/\r?\n[\t ]*\r?\n/.test(approved)) {
       approvedApplies = true;
@@ -256,7 +259,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   }
   // 이 초안을 검사한 승인 문장 기록(없으면 ""). 저장·복사 때 프로필이 바뀌었어도 같은 문장으로 다시 검사한다. 화면에는 실패만 보인다.
   if (facts.purpose === "introduction" && (channel === "x" || channel === "threads" || channel === "show_gn")) {
-    const used = approvedApplies ? (channel === "show_gn" || facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim() ?? "" : "";
+    const used = approvedApplies ? (channel === "show_gn" ? showGnLine : facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim() ?? "" : "";
     results.push({ rule: "approved_line", ok: true, detail: used });
   }
   // 편집 지시로 생성했다는 기록. 초안에 지시가 저장되지 않으므로 저장·복사 때 이 표시로 같은 판단(승인 문장·절 제목 면제)을 이어 간다. 화면에는 실패만 보인다.
@@ -268,7 +271,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   const voice = humanVoiceChecks(channel, voiceBody, voiceBody === body ? facts : { ...facts, prerequisites: undefined }, locale, { registerChecked: register !== undefined || (approvedApplies && voiceBody === body) });
   // Show GN은 승인 문장 뒤에 문단이 이어진다. 문체 혼용은 승인 문장의 문체를 기준으로 본문 전체에서 본다.
   const approvedMixed = (line: string) => humanVoiceChecks(channel, line, { ...facts, prerequisites: undefined }, locale, { registerChecked: false }).some((r) => r.rule === "register_mixed" && !r.ok);
-  if (channel === "show_gn" && approvedApplies && voiceBody !== body && facts.oneLiners?.ko && !approvedMixed(facts.oneLiners.ko)) {
+  if (channel === "show_gn" && approvedApplies && voiceBody !== body && showGnLine && !approvedMixed(showGnLine)) {
     const whole = humanVoiceChecks(channel, body, { ...facts, prerequisites: undefined }, locale, { registerChecked: false }).find((r) => r.rule === "register_mixed");
     const at = voice.findIndex((r) => r.rule === "register_mixed");
     if (whole) { if (at >= 0) voice[at] = whole; else voice.push(whole); }
