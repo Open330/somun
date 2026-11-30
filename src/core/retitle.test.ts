@@ -44,5 +44,9 @@ describe("blog retitle", () => {
     expect(p.user).toContain("- 브랜든");
     expect(p.user).toContain("30-50 characters");
     expect(p.user).toContain("# 톡까\n본문");
+    expect(p.user).toContain("which search query it serves");
+    const none = retitlePrompt({ title: "t", type: "blog", evidence: { repo: "blog:jiun.dev", repoUrl: "https://jiun.dev/p/", readmeForChecks: "본문", retitle: { ...brief, queries: [] } } }, "ko");
+    expect(none.user).not.toContain("search query");
+    expect(none.user).toContain("which part of the post supports the title");
   });
 });

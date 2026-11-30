@@ -163,7 +163,8 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
     const judgedAt = detail.judgments.find((j) => j.id === cand.latestJudgmentId)?.createdAt;
     const unique = targets.filter((t, i) => targets.findIndex((o) => o.channel === t.channel && o.lang === t.lang) === i);
     const jobs = ctx.db.$client.transaction(() => {
-      const direct = unique.filter((t) => digestCurrent(cand, judgedAt) || requestedIntroduction(ctx, ownerId, cid, t.channel, t.lang, introduction));
+      // 제목 다시 짓기 글감은 요청이 근거라 분석(digest)을 거치지 않는다.
+      const direct = unique.filter((t) => digestCurrent(cand, judgedAt) || requestedIntroduction(ctx, ownerId, cid, t.channel, t.lang, introduction) || (t.channel === "blog" && Boolean((cand.evidence as { retitle?: unknown }).retitle)));
       const pending = unique.filter((t) => !direct.includes(t));
       const jobs = direct.map((t) => queueStep(ctx, ownerId, "draft", cid, t.channel, t.lang, { instruction, introduction }));
       if (pending.length) jobs.push(queueStep(ctx, ownerId, "digest", cid, undefined, undefined, { continuation: { targets: pending, instruction, introduction } }));

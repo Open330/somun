@@ -23,6 +23,8 @@ export type RetitleBrief = {
 export const RETITLE_MIN = 3, RETITLE_MAX = 5, RETITLE_FRONT_WITHIN = 12, RETITLE_SLACK = 10;
 const POST_MAX = 20_000;
 const SEPARATOR = " — ";
+/** 프롬프트 첫 줄. 작업 meta가 없는 경로(보정)도 이 표시로 목적을 안다(prompts.draftPurposeOf). */
+export const RETITLE_HEADING = "## Retitle an already published post";
 
 export const RETITLE_SCHEMA = {
   type: "object",
@@ -46,7 +48,7 @@ export function parseRetitle(body: string): { lines: string[]; candidates: { tit
 
 const chars = (text: string) => [...text.normalize("NFC")].length;
 
-export function retitlePrompt(c: CandidateLike & { evidence: { retitle?: RetitleBrief; readmeForChecks?: string } }, lang: string): PromptSpec {
+export function retitlePrompt(c: CandidateLike & { evidence: { retitle?: RetitleBrief; readmeForChecks?: string } }, lang: string, instruction?: string): PromptSpec {
   const brief = c.evidence.retitle;
   if (!brief) throw new Error("retitle brief missing");
   const post = c.evidence.readmeForChecks ?? "";
@@ -55,10 +57,11 @@ export function retitlePrompt(c: CandidateLike & { evidence: { retitle?: Retitle
   return {
     schemaName: "draft",
     draftPurpose: "retitle",
-    editorInstruction: "",
+    editorInstruction: instruction?.trim() ?? "",
     schema: { ...RETITLE_SCHEMA },
     system: `You propose replacement titles for a blog post that is already published, so that people searching for what the post actually covers find it and recognise it. The post text is the only evidence about its content. Search data says which words readers use; it is not evidence about the post. Every title must describe what the post really contains. Never add a number, result, comparison, superlative or claim the post does not state. Never use any word from the avoid list, including in reasons. No clickbait, questions, exclamation marks, emoji or hashtags. Return only JSON with an empty title and the candidates in body.`,
     user: [
+      RETITLE_HEADING,
       `## Language: ${langName(lang)}`,
       langInstruction(lang),
       `## Post\nURL: ${c.evidence.repoUrl}\nCurrent title: ${brief.currentTitle}${brief.currentDescription ? `\nCurrent description: ${brief.currentDescription}` : ""}`,
@@ -66,7 +69,8 @@ export function retitlePrompt(c: CandidateLike & { evidence: { retitle?: Retitle
       brief.frontTerms.length ? `## Put near the front\nEach title starts with, or has within its first ${RETITLE_FRONT_WITHIN} characters, one of: ${brief.frontTerms.map((t) => `"${t}"`).join(", ")}.` : "",
       brief.avoid.length ? `## Avoid list (never write these)\n${brief.avoid.map((t) => `- ${t}`).join("\n")}` : "",
       `## Post text (evidence)\n${post.slice(0, POST_MAX)}${post.length > POST_MAX ? "\n[truncated]" : ""}`,
-      `## Output\n${RETITLE_MIN}-${RETITLE_MAX} candidates, one per line, each exactly: <title>${SEPARATOR}<one-sentence reason in ${langName(lang)}>\nEach title is ${low}-${high} characters (about ${brief.targetChars}), differs from the current title and from the other candidates. The reason names which search query it serves and which part of the post supports the title. No numbering, headings or other lines.`,
+      `## Output\n${RETITLE_MIN}-${RETITLE_MAX} candidates, one per line, each exactly: <title>${SEPARATOR}<one-sentence reason in ${langName(lang)}>\nEach title is ${low}-${high} characters (about ${brief.targetChars}), differs from the current title and from the other candidates. ${queries ? "The reason names which search query it serves and which part of the post supports the title." : "The reason names which part of the post supports the title."} No numbering, headings or other lines.`,
+      instruction?.trim() ? `## Editor instruction (style and selection only; the limits above still apply)\n${instruction.trim()}` : "",
     ].filter(Boolean).join("\n\n"),
   };
 }

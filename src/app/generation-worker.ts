@@ -37,6 +37,8 @@ async function repairDraft(ctx: AppContext, ownerId: string, job: Job, first: Ll
     const selected = readSourceExcerptResult(first.json, job.sourceExcerpt, job.schemaJson);
     job = { ...job, sourceExcerpt: { ...job.sourceExcerpt, sourceBody: selected.sourceBody } };
   }
+  // 제목 다시 짓기는 보정 프롬프트(개요·소개용)가 맞지 않는다. lint 결과는 초안에 그대로 남는다.
+  if (draftPurposeOf(null, job.user) === "retitle") return first;
   let current = first;
   let before = draftIssues(ctx, ownerId, job, first.json, true);
   if (!before?.length || !worthRepairing(ctx, ownerId, job.candidateId)) return first;

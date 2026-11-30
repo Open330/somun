@@ -839,8 +839,10 @@ it("retitles a published blog post from the supplied text and saves the candidat
   const res = await request("/api/blog-posts/retitle", brief);
   expect(res.status).toBe(202);
   const { candidateId } = await res.json() as { candidateId: number };
-  // 같은 글을 다시 요청하면 글감을 새로 만들지 않는다.
-  expect((await (await request("/api/blog-posts/retitle", brief)).json() as { candidateId: number }).candidateId).toBe(candidateId);
+  // 요청마다 자기 글감을 만든다(다른 요청의 검색어·금지어가 이 초안 검사에 섞이지 않는다). 자동 처리 대상(new)이 아니다.
+  const second = (await (await request("/api/blog-posts/retitle", { ...brief, avoid: ["톡까"] })).json() as { candidateId: number }).candidateId;
+  expect(second).not.toBe(candidateId);
+  expect(ctx.db.select().from(schema.candidates).all().filter((c) => c.id === candidateId || c.id === second).map((c) => c.status)).toEqual(["drafted", "drafted"]);
   expect((await request("/api/blog-posts/retitle", { ...brief, url: "http://jiun.dev/x" })).status).toBe(400);
   const body = [
     "카톡 대화 분석 서비스 톡까를 하루 만에 만들어 배포한 과정 — '카톡 대화 분석' 검색어와 글의 개발기 부분에 맞춥니다.",
@@ -848,11 +850,23 @@ it("retitles a published blog post from the supplied text and saves the candidat
     "카톡 대화 분석 프롬프트보다 어려웠던 것, 톡까를 만들며 — '카톡 대화 분석 프롬프트' 검색어와 글의 문제의식에 맞춥니다.",
   ].join("\n");
   vi.mocked(runLlm).mockResolvedValue(output({ title: "", body }));
-  while (await processServerJob(ctx)) { /* 두 번 요청한 작업을 모두 처리한다 */ }
-  const saved = ctx.db.select().from(schema.drafts).all().filter((d) => d.candidateId === candidateId).at(-1)!;
+  while (await processServerJob(ctx)) { /* 두 요청의 작업을 모두 처리한다 */ }
+  // 보정 단계를 부르지 않는다(작업마다 생성 한 번).
+  expect(vi.mocked(runLlm).mock.calls).toHaveLength(2);
+  const drafts = ctx.db.select().from(schema.drafts).all();
+  // 두 번째 요청의 금지어("톡까")는 그 요청의 초안에만 걸린다.
+  expect(drafts.find((d) => d.candidateId === second)!.lint.filter((l) => !l.ok).map((l) => l.rule)).toContain("retitle_avoid");
+  const saved = drafts.filter((d) => d.candidateId === candidateId).at(-1)!;
   expect(saved.channel).toBe("blog");
   expect(saved.purpose).toBe("retitle");
   expect(saved.body).toBe(body);
   expect(saved.lint.filter((l) => !l.ok).map((l) => l.rule)).toEqual([]);
-  expect(vi.mocked(runLlm).mock.calls.at(-1)![1].user).toContain("프롬프트보다 파일 형식과 개인정보 처리가");
+  expect(vi.mocked(runLlm).mock.calls[0]![1].user).toContain("프롬프트보다 파일 형식과 개인정보 처리가");
+  // 다시 쓰기는 분석을 거치지 않고 같은 요청으로 제목 후보를 다시 만든다.
+  expect((await request(`/api/candidates/${candidateId}/redraft`, { targets: [{ channel: "blog", lang: "ko" }], instruction: "더 짧게" })).status).toBe(202);
+  const job = ctx.db.select().from(schema.llmJobs).all().at(-1)!;
+  expect(job.kind).toBe("draft");
+  expect(job.user.startsWith("## Retitle an already published post\n")).toBe(true);
+  expect(job.user).toContain("더 짧게");
+  expect(job.meta?.draftPurpose).toBe("retitle");
 });
