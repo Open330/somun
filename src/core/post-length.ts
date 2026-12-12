@@ -5,6 +5,15 @@ export function postLength(channel: string, body: string): number {
   return channel === "x" ? twitterText.parseTweet(body).weightedLength : [...body].length;
 }
 
+/**
+ * 승인 한 줄이 있는 언어: 프로필에는 한국어·영어 칸만 있다. 다른 언어(ja, zh, de…) 글에 영어 승인 문장을 대신 쓰지 않는다.
+ * 생성 프롬프트·lint·저장 기록이 같은 판단을 쓴다.
+ */
+export function approvedLang(lang: string | undefined): "ko" | "en" | undefined {
+  const base = lang?.trim().toLowerCase().split(/[-_]/)[0];
+  return base === "ko" || base === "en" ? base : undefined;
+}
+
 /** lint의 sentence_count와 같은 셈: 링크를 뺀 본문을 표준 문장 분절로 센다. */
 export function sentenceCount(body: string): number {
   const text = body.replace(/https?:\/\/\S+/gi, "").trim();

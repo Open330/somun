@@ -1,4 +1,4 @@
-import { approvedFits } from "./post-length.js";
+import { approvedFits, approvedLang } from "./post-length.js";
 /**
  * 다이제스트·판단·초안 프롬프트 (순수). 프로바이더와 워커가 같은 텍스트를 쓴다.
  *
@@ -346,7 +346,7 @@ export const INTRODUCTION_SHAPE_EN = [
 const APPROVED_HEADING = "## Approved one-line introduction (the author wrote and approved this)\n";
 
 /** 초안 언어의 승인 문장. */
-export const approvedText = (profile: ProfileLike | undefined, lang: string) => (lang.toLowerCase().startsWith("ko") ? profile?.oneLinerKo : profile?.oneLinerEn)?.trim() || undefined;
+export const approvedText = (profile: ProfileLike | undefined, lang: string) => (approvedLang(lang) === "ko" ? profile?.oneLinerKo : approvedLang(lang) === "en" ? profile?.oneLinerEn : undefined)?.trim() || undefined;
 
 /** Show GN 첫 문단으로 쓸 승인 문장. 편집 지시가 없고, 빈 줄로 나뉜 여러 문단이 아니어야 한다(lint와 같은 조건). 아니면 "". */
 export function showGnApproved(profile: ProfileLike | undefined, lang: string, instruction?: string): string {
@@ -381,7 +381,7 @@ export function showGnOpening(line: string, authored?: boolean): string {
 }
 
 export function approvedOneLiner(profile: ProfileLike | undefined, lang: string, use: "with_link" | "alone" | "first_paragraph" = "with_link", fits?: (line: string) => boolean): string {
-  const line = use === "first_paragraph" ? showGnApproved(profile, lang) || undefined : (lang.toLowerCase().startsWith("ko") ? profile?.oneLinerKo : profile?.oneLinerEn)?.trim();
+  const line = use === "first_paragraph" ? showGnApproved(profile, lang) || undefined : approvedText(profile, lang);
   // lint와 같은 조건: 승인 문장(+링크)이 채널 글자 수를 넘으면 그대로 쓰라고 하지 않는다.
   if (!line || (fits && !fits(line))) return "";
   const head = `${APPROVED_HEADING}${line}\n`;

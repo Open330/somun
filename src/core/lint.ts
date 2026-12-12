@@ -1,5 +1,5 @@
 import { introFactsHash } from "./intro-facts.js";
-import { approvedFits, postLength } from "./post-length.js";
+import { approvedFits, approvedLang, postLength } from "./post-length.js";
 import { approvedPrefixEnd, normalizeForMatch } from "./text-match.js";
 import { introductionLink } from "./links.js";
 import { channelSpec, draftChannelSpec, type Channel, type ChannelSpec } from "./channels.js";
@@ -221,7 +221,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     }
     // 승인한 한 줄은 그대로 써야 한다. 모델이 고쳐 쓰면(나란히 쓰며, 기본 로그인 없이, MinIO 덧붙이기) 사람이 확인한 관계가 깨졌다(r18).
     // 승인 문장과 링크가 채널 글자 수를 넘으면 그대로 쓸 수 없으므로 이 규칙을 적용하지 않는다(aas 영어 + X 280자, r20).
-    const approved = (facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim();
+    const lang = approvedLang(facts.language), approved = (lang ? facts.oneLiners?.[lang] : undefined)?.trim();
     // 본문에 들어갈 링크만 센다. Threads처럼 링크가 첫 답글로 가면 본문에 링크가 없고, 홈페이지가 없으면 저장소 링크가 들어간다.
     const bodyLink = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : facts.preferLink ?? (facts.repo ? `https://github.com/${facts.repo}` : "");
     if (approved && !facts.editorOverride && (facts.approvedRequired || approvedFits(channel, spec, approved, bodyLink))) {
@@ -260,7 +260,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   }
   // 이 초안을 검사한 승인 문장 기록(없으면 ""). 저장·복사 때 프로필이 바뀌었어도 같은 문장으로 다시 검사한다. 화면에는 실패만 보인다.
   if (facts.purpose === "introduction" && (channel === "x" || channel === "threads" || channel === "show_gn")) {
-    const used = approvedApplies ? (channel === "show_gn" ? showGnLine : facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim() ?? "" : "";
+    const used = approvedApplies ? (channel === "show_gn" ? showGnLine : facts.oneLiners?.[approvedLang(facts.language)!])?.trim() ?? "" : "";
     results.push({ rule: "approved_line", ok: true, detail: used });
   }
   // 편집 지시로 생성했다는 기록. 초안에 지시가 저장되지 않으므로 저장·복사 때 이 표시로 같은 판단(승인 문장·절 제목 면제)을 이어 간다. 화면에는 실패만 보인다.
