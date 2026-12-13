@@ -1,4 +1,5 @@
 import type { Channel } from "./channels.js";
+import { postLength } from "./post-length.js";
 
 /**
  * 복사할 때 링크에 채널 표시를 붙인다(순수 함수). 저장된 초안은 그대로 두고 클립보드로 가는 글만 바꾼다.
@@ -39,6 +40,15 @@ export function trackLinks(text: string, opts: { channel: Channel; homepage?: st
     url.searchParams.set("utm_campaign", "somun");
     return url.toString() + tail;
   });
+}
+
+/**
+ * 채널 글자 수 안에 들어갈 때만 채널 표시를 붙인다. lint와 글자 수 표시는 저장된 본문을 재므로,
+ * 표시를 붙여 한도를 넘기면(LinkedIn처럼 링크를 그대로 세는 채널, X가 링크로 보지 않는 주소) 검사를 통과한 원문을 그대로 보낸다.
+ */
+export function trackLinksWithin(text: string, opts: { channel: Channel; homepage?: string; maxChars: number | null }): string {
+  const tracked = trackLinks(text, opts);
+  return opts.maxChars === null || postLength(opts.channel, tracked) <= opts.maxChars || postLength(opts.channel, tracked) <= postLength(opts.channel, text) ? tracked : text;
 }
 
 /**

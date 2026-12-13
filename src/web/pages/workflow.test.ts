@@ -437,6 +437,32 @@ describe("draft to publication", () => {
     expect(writeText).toHaveBeenCalledWith("Try it: https://somun.jiun.dev/?utm_source=x&utm_medium=social&utm_campaign=somun");
     expect(post).toHaveBeenCalledWith("/drafts/1/edit", expect.objectContaining({ body: "Try it: https://somun.jiun.dev/" }));
   });
+  it("copies the checked text without the channel tag when the tag would pass the channel limit", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const link = "https://somun.jiun.dev/";
+    const body = `${"a".repeat(3000 - link.length - 1)}\n${link}`;
+    const linked = { ...draft, channel: "linkedin" as const, body };
+    post.mockResolvedValue({ ...linked, status: "copied" });
+    render(
+      wrap(
+        createElement(DraftPanel, {
+          cid: 1,
+          channel: "linkedin",
+          lang: "en",
+          langs: ["en"],
+          onLang: vi.fn(),
+          drafts: [linked],
+          busy: false,
+          onRedraft: async () => true,
+          showToast: vi.fn(),
+          homepage: "https://somun.jiun.dev",
+        }),
+      ),
+    );
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "초안 복사" })));
+    expect(writeText).toHaveBeenCalledWith(body);
+  });
   it("does not claim copying succeeded when the clipboard is denied", async () => {
     post.mockResolvedValue({ ...draft, status: "copied" });
     Object.defineProperty(navigator, "clipboard", {

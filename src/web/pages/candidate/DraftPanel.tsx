@@ -2,7 +2,7 @@ import { postLength } from "@core/post-length";
 import { useEffect, useRef, useState } from "react";
 import { Link, useBlocker } from "react-router-dom";
 import { channelSpec, composeLink, draftChannelSpec, submittedTitle, type Channel, type ChannelSpec } from "@core/channels";
-import { trackLinks } from "@core/links";
+import { trackLinksWithin } from "@core/links";
 import type { ConditionReviewState, Draft, Evidence, Publication } from "@shared/types";
 import { LintBadges, Menu, REASONS, lintDetail, targetLabel } from "../../components/ui";
 import { ChannelPreview, WordDiff } from "../../components/preview";
@@ -185,7 +185,8 @@ export default function DraftPanel({
   // 예전에 저장된 Show GN 제목에 남은 "Show GN:"은 게시판이 다시 붙이므로 복사할 때 뺀다.
   const full = spec.hasTitle ? `${submittedTitle(channel, title)}\n\n${body}` : body;
   // 클립보드로 가는 글. 저장된 초안은 그대로 두고 링크에만 채널 표시를 붙인다.
-  const outgoing = track ? trackLinks(full, { channel, homepage }) : full;
+  // 채널 표시로 글자 수를 넘기면 검사한 원문을 그대로 보낸다(추적 링크는 선택 기능).
+  const outgoing = track ? trackLinksWithin(full, { channel, homepage, maxChars: spec.maxChars }) : full;
   // 복사 전에 확인할 경고: 원자료에서 찾지 못한 수치·주장(서버의 COPY_CONFIRM_RULES). 게시하면 되돌리기 어렵다.
   const unsupported = (lint?: Draft["lint"]) =>
     lint?.find(
@@ -394,7 +395,7 @@ export default function DraftPanel({
   // 복사(원문 조건·수치 확인을 거친 단계)를 마친 판만 작성 화면에 미리 채운다. 확인 전 글을 채워 보내 그 확인을 건너뛰지 않게 한다.
   const composeHref =
     postDraft && (postDraft.status === "copied" || postDraft.id === copiedId)
-      ? composeLink(spec, track ? trackLinks(postDraft.body, { channel, homepage }) : postDraft.body)
+      ? composeLink(spec, track ? trackLinksWithin(postDraft.body, { channel, homepage, maxChars: spec.maxChars }) : postDraft.body)
       : spec.composeUrl;
   const displayed = editing ? latest : (shown ?? latest);
   const count = postLength(channel, editing ? body : displayed.body);
