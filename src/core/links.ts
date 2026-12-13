@@ -11,7 +11,7 @@ import { postLength } from "./post-length.js";
 export const TRACKED_CHANNELS: readonly Channel[] = ["x", "threads", "linkedin"];
 
 // ASCII만 링크로 본다. 한국어 글은 "…/에서"처럼 조사가 링크에 붙어 오는데, 그걸 링크로 읽으면 인코딩돼 문장이 깨진다.
-const URL_RE = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&*+,;=%]+/g;
+const URL_RE = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&*+,;=%()'\\]+/g;
 /** 문장 끝 구두점은 링크가 아니다. */
 const TRAILING = /[.,;:!?]+$/;
 
@@ -23,9 +23,15 @@ const host = (raw: string | undefined): string | undefined => {
 export function trackLinks(text: string, opts: { channel: Channel; homepage?: string }): string {
   if (!TRACKED_CHANNELS.includes(opts.channel)) return text;
   const home = host(opts.homepage);
-  return text.replace(URL_RE, (match) => {
-    const tail = match.match(TRAILING)?.[0] ?? "";
-    const raw = tail ? match.slice(0, -tail.length) : match;
+  return text.replace(URL_RE, (match: string, offset: number) => {
+    const punctuation = match.match(TRAILING)?.[0] ?? "";
+    const unpunctuated = punctuation ? match.slice(0, -punctuation.length) : match;
+    const opening = text[offset - 1];
+    const closing = opening === "(" && unpunctuated.endsWith(")") ? ")" : opening === "'" && unpunctuated.endsWith("'") ? "'" : "";
+    const raw = closing ? unpunctuated.slice(0, -1) : unpunctuated;
+    // Consume ambiguous path characters without tagging a partial address.
+    if (/[()'\\]/.test(raw)) return match;
+    const tail = closing + punctuation;
     let url: URL;
     try { url = new URL(raw); } catch { return match; }
     const h = url.hostname.replace(/^www\./, "").toLowerCase();

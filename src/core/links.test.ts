@@ -59,3 +59,34 @@ describe("trackLinksWithin: the copied text stays within the length the checks m
     expect(trackLinksWithin(`${"a".repeat(5000)}\n${home}`, { channel: "linkedin", homepage: home, maxChars: null })).toContain("utm_source=linkedin");
   });
 });
+
+describe("tracking link destinations", () => {
+  const homepage = "https://example.test";
+
+  it.each(["/x(y)z", "/x)y", "/x'y", "/x\\y"])("leaves an ambiguous path %s intact", (path) => {
+    const url = homepage + path;
+    const body = "x\n" + url;
+    const output = trackLinksWithin(body, { channel: "x", homepage, maxChars: 280 });
+    expect(new URL(output.split("\n")[1]).pathname).toBe(new URL(url).pathname);
+    expect(output).toBe(body);
+  });
+
+  it("retains normal tracking and Korean suffix and punctuation handling", () => {
+    const url = homepage + "/x?a=1";
+    const tracked = trackLinks(url, { channel: "x", homepage });
+    const parsed = new URL(tracked);
+    expect(parsed.searchParams.get("utm_source")).toBe("x");
+    for (const key of ["utm_source", "utm_medium", "utm_campaign"]) parsed.searchParams.delete(key);
+    expect(parsed.href).toBe(new URL(url).href);
+    expect(trackLinks("(" + url + ").", { channel: "x", homepage })).toBe("(" + tracked + ").");
+    expect(trackLinks(url + "에서 x.", { channel: "x", homepage })).toBe(tracked + "에서 x.");
+  });
+
+  it("retains the destination of a tracked App Store link", () => {
+    const original = "https://apps.apple.com/app/id123?pt=456";
+    const tracked = new URL(trackLinks(original, { channel: "threads" }));
+    expect(tracked.searchParams.get("ct")).toBe("somun-threads");
+    tracked.searchParams.delete("ct");
+    expect(tracked.href).toBe(original);
+  });
+});
