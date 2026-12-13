@@ -449,3 +449,25 @@ it("treats the recorded approved line as evidence on save", () => {
   const id = Number(ctx.db.insert(schema.drafts).values({ ownerId: OWNER, candidateId, channel: "x", lang: "ko", version: 1, body, lint: [{ rule: "approved_line", ok: true, detail: line }], status: "proposed", model: "test", purpose: "introduction", createdAt: now, updatedAt: now }).run().lastInsertRowid);
   expect(saveDraftEdit(ctx, OWNER, id, { body, markCopied: false }).lint.filter((r) => !r.ok).map((r) => r.rule)).not.toContain("numbers_need_review");
 });
+
+it("checks copy rules before the clipboard without counting a copy or creating an example", () => {
+  const body = "123456% https://example.test";
+  const id = draft(body);
+  const checked = saveDraftEdit(ctx, OWNER, id, { body, markCopied: false, copyIfClean: true });
+  expect(checked.lint).toContainEqual(expect.objectContaining({ rule: "numbers_need_review", ok: false }));
+  expect(checked.copyHeld).toBe(true);
+  expect(checked.status).not.toBe("copied");
+  expect(examples()).toHaveLength(0);
+});
+
+it("refuses a stale copy marker even if the other tab restored the original text", () => {
+  const body = "xxxxx https://example.test";
+  const id = draft(body);
+  const checked = saveDraftEdit(ctx, OWNER, id, { body, markCopied: false, copyIfClean: true });
+  expect(checked.status).not.toBe("copied");
+  expect(examples()).toHaveLength(0);
+  ctx.db.update(schema.drafts).set({ updatedAt: checked.updatedAt + 100 }).run();
+  const base = { body, updatedAt: checked.updatedAt };
+  expect(() => saveDraftEdit(ctx, OWNER, id, { body, markCopied: true, base })).toThrow(GenerationConflictError);
+  expect(examples()).toHaveLength(0);
+});

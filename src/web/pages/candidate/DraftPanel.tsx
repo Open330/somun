@@ -99,8 +99,8 @@ export default function DraftPanel({
   const firstSync = useRef(true);
   // 새 버전이 도착한 뒤 이전 판에 저장하면, 저장 직후 한 번만 그 판을 보여준다.
   const pinAfterSave = useRef<number | null>(null);
-  // 방금 복사한 판. 이전 판이어도 그 판에 게시 링크를 남길 수 있어야 한다.
-  const [copiedId, setCopiedId] = useState<number | null>(null);
+  // 서버의 이전 복사 기록만으로 이번 확인 보류나 클립보드 거부를 성공으로 표시하지 않는다.
+  const [heldCopy, setHeldCopy] = useState<Pick<Draft, "id" | "updatedAt"> | null>(null);
   // 복사한 판 뒤에 새 판이 있을 때 사용자가 고른 링크 대상. 고를 수 있는 판이 바뀌어 목록에 없으면 기본값으로 돌아간다.
   const [linkTo, setLinkTo] = useState<number | null>(null);
   // 저장하며 수치·주장 경고를 보여준 판(id와 본문).
@@ -113,7 +113,6 @@ export default function DraftPanel({
   const [title, setTitle] = useState(latest?.title ?? "");
   const [body, setBody] = useState(latest?.body ?? "");
   const [view, setView] = useState<"preview" | "text">("preview");
-  const [step, setStep] = useState<"draft" | "post">("draft");
   const [url, setUrl] = useState("");
   // 게시한 계정. 비워 두면 X·Threads 링크의 핸들로 서버가 채운다. 이전에 쓴 계정은 목록으로 고른다.
   const [account, setAccount] = useState("");
@@ -179,7 +178,6 @@ export default function DraftPanel({
     setViewId(firstSync.current ? (initialDraftId ?? null) : pin);
     firstSync.current = false;
     setRewriteOpen(false);
-    setStep(latest?.status === "copied" && latest?.purpose !== "retitle" ? "post" : "draft");
   }, [latest?.id, latest?.title, latest?.body, latest?.status, latest?.purpose, editing, initialDraftId]);
 
   // 예전에 저장된 Show GN 제목에 남은 "Show GN:"은 게시판이 다시 붙이므로 복사할 때 뺀다.
@@ -188,12 +186,12 @@ export default function DraftPanel({
   // 채널 표시로 글자 수를 넘기면 검사한 원문을 그대로 보낸다(추적 링크는 선택 기능).
   const outgoing = track ? trackLinksWithin(full, { channel, homepage, maxChars: spec.maxChars }) : full;
   // 복사 전에 확인할 경고: 원자료에서 찾지 못한 수치·주장(서버의 COPY_CONFIRM_RULES). 게시하면 되돌리기 어렵다.
-  const unsupported = (lint?: Draft["lint"]) =>
-    lint?.find(
+  const unsupported = (d: Draft) =>
+    d.lint?.find(
       (item) =>
         (item.rule === "numbers_need_review" ||
           item.rule === "claims_need_review" ||
-          (item.rule === "source_conditions_need_review" && !latest?.conditionReview)) &&
+          (item.rule === "source_conditions_need_review" && d.conditionReview?.confirmedAt === undefined)) &&
         !item.ok,
     );
   const warningText = (item: NonNullable<ReturnType<typeof unsupported>>) =>
@@ -205,7 +203,7 @@ export default function DraftPanel({
       body,
       markCopied,
       copyIfClean,
-      base: overwrite ? undefined : { title: base.title ?? undefined, body: base.body },
+      base: overwrite ? undefined : { title: base.title ?? undefined, body: base.body, updatedAt: markCopied ? base.updatedAt : undefined },
     });
   const save = async (copyAfter: boolean, overwrite = false) => {
     if (!latest || action || !body.trim()) return;
@@ -214,7 +212,7 @@ export default function DraftPanel({
       setActionError(t("원문 조건을 확인한 뒤 복사해 주세요."));
       return;
     }
-    const check = !bodyChanged ? unsupported(latest.lint) : undefined;
+    const check = !bodyChanged ? unsupported(latest) : undefined;
     // 고친 글을 저장하며 경고를 보여줬다면, 이어서 누른 복사는 같은 경고로 다시 묻지 않는다.
     const acknowledged = !bodyChanged && warned.current === `${latest.id}\n${latest.body}`;
     warned.current = null;
@@ -234,25 +232,31 @@ export default function DraftPanel({
         // 클립보드에는 클릭한 순간 응답을 기다리는 ClipboardItem을 넘긴다(응답 뒤에 쓰면 브라우저가 사용자 동작이 아니라며 막는다).
         const text = outgoing;
         const confirmed = !bodyChanged && (acknowledged || Boolean(check));
-        const request = postEdit(latest.id, latest, true, overwrite, !confirmed);
+        // 저장·검사와 복사 기록을 분리한다. 실제 클립보드 쓰기가 끝나야 이 판을 복사한 것으로 센다.
+        const request = postEdit(latest.id, latest, false, overwrite, !confirmed);
+        const held = (d: Draft & { copyHeld?: boolean }) =>
+          d.copyHeld || (d.conditionReview?.required && d.conditionReview.confirmedAt === undefined) ||
+          (!confirmed && unsupported(d));
+        const writeItem = async () => {
+          const content = request.then((d) => {
+            if (held(d)) throw new Error("held");
+            return new Blob([text], { type: "text/plain" });
+          });
+          // 브라우저가 내용을 읽기 전에 쓰기를 거절할 수 있다. 저장 오류는 아래에서 따로 처리한다.
+          content.catch(() => undefined);
+          await navigator.clipboard.write([new ClipboardItem({ "text/plain": content })]);
+        };
         const clip =
-          !(latest.conditionReview?.required && bodyChanged) && typeof ClipboardItem !== "undefined" && navigator.clipboard?.write
-            ? navigator.clipboard.write([
-                new ClipboardItem({
-                  "text/plain": request.then((d) =>
-                    !d.copyHeld && d.status === "copied" ? new Blob([text], { type: "text/plain" }) : Promise.reject(new Error("held")),
-                  ),
-                }),
-              ])
+          !(latest.conditionReview?.required && bodyChanged) && typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function"
+            ? writeItem()
             : null;
         clip?.catch(() => undefined);
         const saved = await request;
         keep(saved);
         setEditing(false);
-        if (saved.copyHeld || saved.status !== "copied") {
-          // 고친 내용은 아직 복사(확인)를 거치지 않았다. 예전 복사 표시로 작성 화면에 미리 채우지 않는다.
-          if (bodyChanged) setCopiedId(null);
-          const warning = unsupported(saved.lint);
+        setHeldCopy({ id: saved.id, updatedAt: saved.updatedAt });
+        if (held(saved)) {
+          const warning = unsupported(saved);
           warned.current = `${saved.id}\n${saved.body}`;
           setActionError(
             saved.conditionReview?.required && saved.conditionReview.confirmedAt === undefined
@@ -271,34 +275,33 @@ export default function DraftPanel({
           setActionError(t("저장했지만 복사하지 못했습니다. 복사를 한 번 더 눌러 주세요."));
           return;
         }
+        // 복사 사이 다른 탭에서 고친 판을 덮어쓰거나 그 판에 복사를 기록하지 않는다.
+        const marked = await postEdit(saved.id, saved, true, false, !confirmed);
+        keep(marked);
+        if (held(marked) || marked.status !== "copied") {
+          setHeldCopy({ id: marked.id, updatedAt: marked.updatedAt });
+          setActionError(t("복사는 완료했지만 저장하지 못했습니다."));
+          return;
+        }
+        setHeldCopy(null);
       } else {
         const saved = await postEdit(latest.id, latest, false, overwrite);
-        // 복사한 뒤 고쳐 저장만 한 글은 복사한 글이 아니다(작성 화면 미리 채우기·복사 완료 표시).
-        if (bodyChanged) setCopiedId(null);
         keep(saved);
         setEditing(false);
-        const after = bodyChanged ? unsupported(saved?.lint) : undefined;
+        const after = bodyChanged ? unsupported(saved) : undefined;
         if (after) setActionError(warningText(after));
       }
       void flushReview();
-      if (copyAfter) {
-        setCopiedId(latest.id);
-        setStep("post");
-      }
       showToast(copyAfter ? t("복사했습니다. 채널에 게시한 뒤 아래에 링크를 남겨주세요.") : t("수정한 내용을 저장했습니다."));
     } catch (err) {
-      if ((err as { status?: number }).status === 409) {
+      if (copied) {
+        setActionError(t("복사는 완료했지만 저장하지 못했습니다."));
+      } else if ((err as { status?: number }).status === 409) {
         setConflict({ copyAfter });
-        setActionError(
-          `${copied ? `${t("복사는 완료했지만 저장하지 못했습니다.")} ` : ""}${t("편집하는 사이 다른 곳에서 이 초안이 먼저 저장되었습니다. 입력한 내용은 그대로 있습니다.")}`,
-        );
-        return;
+        setActionError(t("편집하는 사이 다른 곳에서 이 초안이 먼저 저장되었습니다. 입력한 내용은 그대로 있습니다."));
+      } else {
+        setActionError(`${t("저장하지 못했습니다.")} ${(err as Error).message}`);
       }
-      setActionError(
-        copied
-          ? t("복사는 완료했지만 저장하지 못했습니다. 내용을 유지한 채 다시 저장해 주세요.")
-          : `${t("저장하지 못했습니다.")} ${(err as Error).message}`,
-      );
     } finally {
       setAction(null);
     }
@@ -385,7 +388,7 @@ export default function DraftPanel({
   const target = targets && (targets.options.find((o) => o.id === linkTo) ?? targets.options.find((o) => o.id === targets.defaultId));
   const mixedPurposes = targets ? new Set(targets.options.map((o) => o.purpose ?? "update")).size > 1 : false;
   const postDraft = isOld
-    ? shown.id === copiedId || shown.status === "copied"
+    ? shown.status === "copied"
       ? shown
       : null
     : target
@@ -393,10 +396,13 @@ export default function DraftPanel({
       : latest;
   const postDone = postDraft ? records.some((p) => p.draftId === postDraft.id) : true;
   // 복사(원문 조건·수치 확인을 거친 단계)를 마친 판만 작성 화면에 미리 채운다. 확인 전 글을 채워 보내 그 확인을 건너뛰지 않게 한다.
-  const composeHref =
-    postDraft && (postDraft.status === "copied" || postDraft.id === copiedId)
-      ? composeLink(spec, track ? trackLinksWithin(postDraft.body, { channel, homepage, maxChars: spec.maxChars }) : postDraft.body)
-      : spec.composeUrl;
+  const copied = postDraft?.status === "copied" &&
+    !(postDraft.conditionReview?.required && postDraft.conditionReview.confirmedAt === undefined) &&
+    !(heldCopy?.id === postDraft.id && heldCopy.updatedAt === postDraft.updatedAt);
+  const postSpec = draftChannelSpec(baseSpec, postDraft?.purpose);
+  const composeHref = copied && (postSpec.maxChars === null || postLength(channel, postDraft.body) <= postSpec.maxChars)
+    ? composeLink(postSpec, track ? trackLinksWithin(postDraft.body, { channel, homepage, maxChars: postSpec.maxChars }) : postDraft.body)
+    : postSpec.composeUrl;
   const displayed = editing ? latest : (shown ?? latest);
   const count = postLength(channel, editing ? body : displayed.body);
   const checks = displayed.lint.filter((item) => !item.ok && item.detail);
@@ -752,7 +758,7 @@ export default function DraftPanel({
         <div className="step-post">
           <div className="row between">
             <b>
-              {step === "post" || postDraft.id === copiedId || postDraft.status === "copied"
+              {copied
                 ? t("복사 완료 · 이제 게시해 보세요")
                 : t("게시하고 링크 남기기")}
             </b>

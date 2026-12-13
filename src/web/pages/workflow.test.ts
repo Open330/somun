@@ -473,6 +473,125 @@ describe("draft to publication", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "초안 복사" })));
     expect(screen.getByRole("alert").textContent).toContain("복사하지 못했습니다");
     expect(post).toHaveBeenCalledWith("/drafts/1/edit", expect.objectContaining({ copyIfClean: true }));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith("/drafts/1/edit", expect.objectContaining({ markCopied: false }));
+    expect(screen.queryByText("복사 완료 · 이제 게시해 보세요")).toBeNull();
+    expect(screen.getByRole("link", { name: /X 작성 화면 열기/ }).getAttribute("href")).not.toContain("text=");
+  });
+  it("does not record or prefill a copy until the clipboard resolves, then marks only that revision", async () => {
+    const saved = { ...draft, status: "proposed" as const, updatedAt: 14 };
+    post.mockResolvedValueOnce(saved).mockResolvedValueOnce({ ...saved, status: "copied", updatedAt: 16 });
+    let complete!: () => void;
+    const writeText = vi.fn(() => new Promise<void>((resolve) => { complete = resolve; }));
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    render(panel());
+    fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenNthCalledWith(1, "/drafts/1/edit", expect.objectContaining({ markCopied: false }));
+    expect(screen.queryByText("복사 완료 · 이제 게시해 보세요")).toBeNull();
+    const href = () => screen.getByRole("link", { name: /X 작성 화면 열기/ }).getAttribute("href");
+    expect(href()).not.toContain("text=");
+    await act(async () => complete());
+    expect(post).toHaveBeenNthCalledWith(2, "/drafts/1/edit", expect.objectContaining({
+      markCopied: true, base: expect.objectContaining({ body: saved.body, updatedAt: saved.updatedAt }),
+    }));
+    expect(screen.getByText("복사 완료 · 이제 게시해 보세요")).toBeTruthy();
+    expect(new URL(href()!).searchParams.get("text")).toBe(saved.body);
+  });
+
+  it("waits for the browser before sending the copy marker even when a ClipboardItem is used", async () => {
+    class Item {
+      constructor(readonly data: Record<string, Promise<Blob>>) {}
+    }
+    vi.stubGlobal("ClipboardItem", Item);
+    try {
+      const write = vi.fn(async (items: Item[]) => {
+        await items[0].data["text/plain"];
+        if (write.mock.calls.length === 1) throw new Error("denied");
+      });
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write } });
+      post.mockImplementation(async (_: string, input: { markCopied: boolean }) =>
+        ({ ...draft, status: input.markCopied ? "copied" : "proposed", updatedAt: 14 + post.mock.calls.length }));
+      render(panel());
+      fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("복사하지 못했습니다"));
+      expect(post.mock.calls.map(([, input]) => input.markCopied)).toEqual([false]);
+      expect(screen.queryByText("복사 완료 · 이제 게시해 보세요")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+      expect(await screen.findByText("복사 완료 · 이제 게시해 보세요")).toBeTruthy();
+      expect(post.mock.calls.map(([, input]) => input.markCopied)).toEqual([false, false, true]);
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("waits for the save even if creating a ClipboardItem fails synchronously", async () => {
+    vi.stubGlobal("ClipboardItem", class { constructor() { throw new TypeError("unsupported"); } });
+    try {
+      post.mockResolvedValueOnce({ ...draft, updatedAt: 12 });
+      const write = vi.fn();
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write } });
+      render(panel());
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "초안 복사" })));
+      expect(screen.getByRole("alert").textContent).toContain("저장했지만 복사하지 못했습니다");
+      expect(post.mock.calls.map(([, input]) => input.markCopied)).toEqual([false]);
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("holds a new warning even if the save response has no copyHeld flag", async () => {
+    post.mockResolvedValue({ ...draft, lint: [{ rule: "numbers_need_review", ok: false }] });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    render(panel());
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "초안 복사" })));
+    expect(writeText).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toContain("다시 복사를 눌러");
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves the save conflict when the browser declines a pending item without reading it", async () => {
+    vi.stubGlobal("ClipboardItem", class {});
+    try {
+      post.mockRejectedValueOnce({ status: 409 });
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true, value: { write: vi.fn().mockRejectedValue(new Error("denied")) },
+      });
+      render(panel());
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "초안 복사" })));
+      expect(screen.getByRole("alert").textContent).toContain("편집하는 사이");
+      expect(post).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not offer to overwrite another tab when the clipboard succeeded but marking the copy conflicted", async () => {
+    post.mockResolvedValueOnce(draft).mockRejectedValueOnce({ status: 409 });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    render(panel());
+    fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("복사는 완료했지만 저장하지 못했습니다."));
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: /덮어/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /X 작성 화면 열기/ }).getAttribute("href")).not.toContain("text=");
+  });
+
+  it("does not prefill a copied draft while its source needs confirmation", () => {
+    render(panel([{ ...draft, status: "copied", conditionReview: { required: true, revision: "sample", sources: [] } }]));
+    expect(screen.getByRole("link", { name: /X 작성 화면 열기/ }).getAttribute("href")).not.toContain("text=");
+    expect(screen.queryByText("복사 완료 · 이제 게시해 보세요")).toBeNull();
+  });
+
+  it("never prefills over-limit historical text", () => {
+    render(panel([{ ...draft, status: "copied", body: "x".repeat(281) }]));
+    expect(screen.getByRole("link", { name: /X 작성 화면 열기/ }).getAttribute("href")).not.toContain("text=");
   });
 });
 
@@ -550,6 +669,8 @@ describe("service introduction", () => {
       await waitFor(() => expect(screen.getByText(/확인했다면 다시 복사를 눌러 주세요/)).toBeTruthy());
       expect(write).toHaveBeenCalledOnce();
       expect(completed).toEqual([]);
+      expect(screen.queryByText("복사 완료 · 이제 게시해 보세요")).toBeNull();
+      expect(screen.getByRole("link", { name: /X 작성 화면 열기/ }).getAttribute("href")).not.toContain("text=");
     } finally {
       vi.unstubAllGlobals();
     }

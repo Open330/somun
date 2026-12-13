@@ -77,16 +77,28 @@ function approvedSnapshot(lint: { rule: string; detail?: string }[], lang: strin
   return { oneLiners: lang.toLowerCase().startsWith("ko") ? { ko: used.detail || undefined } : { en: used.detail || undefined }, approvedRequired: Boolean(used.detail), ...(used.detail && sourceText !== undefined ? { sourceText: `${sourceText}\n\n${used.detail}` } : {}) };
 }
 
-export function saveDraftEdit(ctx: AppContext, ownerId: string, id: number, input: { title?: string; body: string; markCopied: boolean; copyIfClean?: boolean; base?: { title?: string; body: string } }): Draft & { copyHeld?: boolean } {
+type DraftEdit = {
+  title?: string;
+  body: string;
+  markCopied: boolean;
+  copyIfClean?: boolean;
+  base?: { title?: string; body: string; updatedAt?: number };
+};
+
+export function saveDraftEdit(ctx: AppContext, ownerId: string, id: number, input: DraftEdit): Draft & { copyHeld?: boolean } {
   return ctx.db.$client.transaction(() => saveDraftEditInTransaction(ctx, ownerId, id, input)).immediate();
 }
 
-function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number, input: { title?: string; body: string; markCopied: boolean; copyIfClean?: boolean; base?: { title?: string; body: string } }): Draft & { copyHeld?: boolean } {
+function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number, input: DraftEdit): Draft & { copyHeld?: boolean } {
   const d = getDraftRow(ctx, ownerId, id);
   const settings = getSettings(ctx, ownerId);
-  if (input.base && (input.base.body !== d.body || (input.base.title ?? "") !== (d.title ?? ""))) throw new GenerationConflictError(say(settings.ui?.locale ?? "ko", "편집하는 사이 다른 곳에서 이 초안이 먼저 저장되었습니다.", "This draft was saved elsewhere while you were editing."));
+  if (input.base && (
+    input.base.body !== d.body || (input.base.title ?? "") !== (d.title ?? "") ||
+    (input.base.updatedAt !== undefined && input.base.updatedAt !== d.updatedAt)
+  )) throw new GenerationConflictError(say(settings.ui?.locale ?? "ko", "편집하는 사이 다른 곳에서 이 초안이 먼저 저장되었습니다.", "This draft was saved elsewhere while you were editing."));
   const changed = d.body !== input.body || (d.title ?? "") !== (input.title ?? "");
-  const now = Date.now();
+  // Keep the version returned to the clipboard distinct even for two edits in one millisecond.
+  const now = Math.max(Date.now(), d.updatedAt + 1);
   const cand = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, d.candidateId), eq(schema.candidates.ownerId, ownerId))).get();
   // 복사·제출하는 제목은 게시판 접두어를 뗀 것이다(submittedTitle). 예전 "Show GN: …" 제목도 같은 기준으로 본다.
   const base = cand ? draftLintFacts({ title: cand.title, type: cand.type, evidence: cand.evidence as Evidence }, getProfile(ctx, ownerId, cand.repo)?.profile, d.purpose as "introduction" | "update" | "retitle" | null) : {};
@@ -94,7 +106,9 @@ function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number
   if (d.sourceExcerpt?.adapted) lint.push(...adaptedSourceIssues(input.body, d.sourceExcerpt.sourceBody));
   const review = currentConditionReview(ctx, ownerId, { ...d, title: input.title ?? null, body: input.body, conditionReview: changed ? null : d.conditionReview });
   const needsConditionReview = review.required && review.confirmedAt === undefined;
-  const copyHeld = Boolean(input.markCopied && (needsConditionReview || (input.copyIfClean && lint.some((r) => COPY_CONFIRM_RULES.has(r.rule) && !r.ok && (r.rule !== "source_conditions_need_review" || review.confirmedAt === undefined)))));
+  // A clipboard check runs the same rules without crediting the copy or adding an example.
+  const checkCopy = input.markCopied || input.copyIfClean !== undefined;
+  const copyHeld = Boolean(checkCopy && (needsConditionReview || (input.copyIfClean && lint.some((r) => COPY_CONFIRM_RULES.has(r.rule) && !r.ok && (r.rule !== "source_conditions_need_review" || review.confirmedAt === undefined)))));
   if (copyHeld) input = { ...input, markCopied: false };
   if (changed) {
     ctx.db.insert(schema.draftEdits).values({ ownerId, draftId: id, channel: d.channel, before: d.body, after: input.body, createdAt: now }).run();
