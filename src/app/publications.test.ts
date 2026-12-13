@@ -283,3 +283,28 @@ describe("a publication stays tied to the draft it records", () => {
     expect(ctx.db.select().from(schema.publications).all()).toHaveLength(4);
   });
 });
+
+describe("legacy publication language", () => {
+  const link = "https://example.test/x";
+
+  it("fills the language on retry using the linked draft and preserves the original posting details", async () => {
+    const draftId = purposeDraft("introduction");
+    const legacy = { ownerId: "me", candidateId, draftId, channel: "x", url: link, publishedAt: 1, account: "@x" };
+    const original = Number(ctx.db.insert(schema.publications).values(legacy).run().lastInsertRowid);
+    const emit = vi.spyOn(ctx.bus, "emit");
+    expect(registerPublication(ctx, "me", { candidateId, draftId, channel: "x", url: link, account: "@y" })).toBe(original);
+    expect(ctx.db.select().from(schema.publications).all()).toMatchObject([{ ...legacy, id: original, lang: "en" }]);
+    expect(emit).toHaveBeenCalledWith("change", { ownerId: "me", resource: "publications", id: original });
+    expect(emit).toHaveBeenCalledWith("change", { ownerId: "me", resource: "candidates", id: candidateId });
+    emit.mockClear();
+    expect(registerPublication(ctx, "me", { candidateId, draftId, channel: "x", url: link })).toBe(original);
+    expect(emit).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the language of an unlinked manual record unset on retry", () => {
+    const original = Number(ctx.db.insert(schema.publications).values({ ownerId: "me", candidateId, channel: "x", url: link, publishedAt: 1 }).run().lastInsertRowid);
+    expect(registerPublication(ctx, "me", { candidateId, channel: "x", lang: "en", url: link })).toBe(original);
+    expect(ctx.db.select().from(schema.publications).all()).toMatchObject([{ id: original, draftId: null, lang: null }]);
+  });
+});
