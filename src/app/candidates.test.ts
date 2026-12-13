@@ -104,3 +104,18 @@ it("clears previous homepage bodies when collection fails or the homepage is rem
   expect(getCandidateDetail(ctx, "a", id).candidate.evidence.homepageSource).toBeUndefined();
   expect(getCandidateDetail(ctx, "a", id).candidate.evidence.homepage).toBeUndefined();
 });
+
+it("resolves a legacy publication's language from its linked draft in candidate detail", () => {
+  const id = candidate("published", 1);
+  const draftId = draft(id);
+  const link = "https://example.test";
+  const base = { ownerId: "a", candidateId: id, channel: "x", publishedAt: 1 };
+  const en = Number(ctx.db.insert(schema.publications).values({ ...base, draftId, url: link + "/x" }).run().lastInsertRowid);
+  const manual = Number(ctx.db.insert(schema.publications).values({ ...base, url: link + "/y" }).run().lastInsertRowid);
+  const explicit = Number(ctx.db.insert(schema.publications).values({ ...base, draftId, lang: "ko", url: link + "/z" }).run().lastInsertRowid);
+  const rows = getCandidateDetail(ctx, "a", id).publications;
+  expect(rows.find((p) => p.id === en)?.lang).toBe("en");
+  expect(rows.find((p) => p.id === manual)?.lang).toBeUndefined();
+  expect(rows.find((p) => p.id === explicit)?.lang).toBe("ko");
+  expect(ctx.db.select().from(schema.publications).all().find((p) => p.id === en)?.lang).toBeNull();
+});
