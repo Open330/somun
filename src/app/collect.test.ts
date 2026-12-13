@@ -95,6 +95,19 @@ describe("collection guards", () => {
     expect(ctx.db.select().from(schema.candidates).get()?.evidence).toMatchObject({ homepage: url, homepageSource: source });
   });
 
+  it("retains a schemeless homepage from repository metadata in candidate evidence", async () => {
+    const homepage = "example.test/x";
+    const saved = upsertSource(ctx, "me", { kind: "github", targets: ["me/x"], enabled: true });
+    const repo = { full_name: "me/x", html_url: "https://github.com/me/x", homepage, stargazers_count: 1, forks_count: 0, created_at: new Date().toISOString(), pushed_at: new Date().toISOString(), fork: false, archived: false };
+    vi.stubGlobal("fetch", vi.fn(async (address: string) => {
+      if (address.endsWith("/repos/me/x")) return new Response(JSON.stringify(repo));
+      if (address.includes("/releases") || address.includes("/pulls") || address.includes("/commits")) return new Response("[]");
+      return new Response("{}", { status: 404 });
+    }));
+    await collectGithubSource(ctx, saved.id);
+    expect(ctx.db.select().from(schema.candidates).get()?.evidence).toMatchObject({ homepage, homepageSource: { url: homepage, status: "failed" } });
+  });
+
   it("takes the latest release by publish date, not by the API's list order", async () => {
     const id = Number(ctx.db.insert(schema.sources).values({ ownerId: "me", kind: "github", targets: ["me/tool"], enabled: true }).run().lastInsertRowid);
     const daysAgo = (n: number) => new Date(Date.now() - n * 86400e3).toISOString();
