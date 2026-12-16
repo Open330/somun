@@ -89,3 +89,36 @@ it("a clipboard that resolves after a newer version arrives records the copied v
   // 작성 화면에 미리 채우는 글이 있다면 복사한 판이어야 한다(새 판을 확인 없이 채우지 않는다).
   if (text !== null) expect(text.startsWith("Tool intro sentence.")).toBe(true);
 });
+
+// 늦게 온 이전 복사가 그 뒤에 끝난 다른 언어 복사를 덮으면 안 된다(실제 Chromium·WebKit 하네스에서 재현한 순서).
+it.each(["writeText", "ClipboardItem"])("a copy superseded by another language's finished copy writes and records nothing (%s)", async (path) => {
+  const written: string[] = [];
+  if (path === "ClipboardItem") {
+    class Item {
+      constructor(readonly data: Record<string, Promise<Blob>>) {}
+      getType(type: string) { return Promise.resolve(this.data[type]); }
+    }
+    vi.stubGlobal("ClipboardItem", Item);
+    const write = vi.fn(async (items: Item[]) => { written.push(await (await items[0].getType("text/plain")).text()); });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write, writeText } });
+  } else writeText.mockImplementation(async (s: string) => { written.push(s); });
+  try {
+    const save = deferred<Draft>();
+    const showToast = vi.fn();
+    post.mockImplementationOnce(() => save.promise).mockImplementation(async (path: string, i: { markCopied: boolean; body: string }) => ({ ...(path === "/drafts/1/edit" ? ko : en), body: i.body, status: i.markCopied ? "copied" : "proposed", updatedAt: 20 }));
+    const view = render(wrap(panel(ko, { showToast })));
+    fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+    view.rerender(wrap(panel(en, { showToast })));
+    fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+    await waitFor(() => expect(marks()).toHaveLength(1));
+    await act(async () => save.resolve({ ...ko, updatedAt: 14 }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(marks()).toEqual([{ path: "/drafts/2/edit", body: en.body }]);
+    expect(written).toHaveLength(1);
+    expect(written[0].startsWith("Tool intro sentence.")).toBe(true);
+    expect(showToast).toHaveBeenCalledOnce();
+    expect(screen.getByText("복사 완료 · 이제 게시해 보세요")).toBeTruthy();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

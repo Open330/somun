@@ -22,6 +22,10 @@ import DraftEvidenceReview from "./DraftEvidenceReview";
 
 type PublicationLink = Pick<Publication, "id" | "url" | "draftId"> & { publishedAt?: number };
 
+// 화면 전체에서 마지막으로 누른 복사. 저장 응답을 기다리는 사이 다른 언어·채널의 초안 복사를 눌렀다면,
+// 늦게 온 이전 복사는 클립보드에 쓰지도 기록하지도 않는다(뒤에 끝난 복사를 이전 글로 덮지 않는다).
+let lastCopy = 0;
+
 const REWRITE_HINTS = ["더 짧게", "첫 문장을 문제로 시작", "숫자를 앞으로", "한계를 더 구체적으로", "질문으로 끝내기", "덜 격식 있게"];
 
 const LangSeg = ({ langs, lang, onLang }: { langs: string[]; lang: string; onLang: (l: string) => void }) =>
@@ -234,12 +238,16 @@ export default function DraftPanel({
         const confirmed = !bodyChanged && (acknowledged || Boolean(check));
         // 저장·검사와 복사 기록을 분리한다. 실제 클립보드 쓰기가 끝나야 이 판을 복사한 것으로 센다.
         const request = postEdit(latest.id, latest, false, overwrite, !confirmed);
+        const ticket = ++lastCopy;
+        // 저장 응답 때 한 번만 판단한다. 클립보드에 넘긴 뒤 다시 물어 "썼지만 기록하지 않음"이 되지 않게 한다.
+        let decided: boolean | undefined;
+        const superseded = () => (decided ??= ticket !== lastCopy);
         const held = (d: Draft & { copyHeld?: boolean }) =>
           d.copyHeld || (d.conditionReview?.required && d.conditionReview.confirmedAt === undefined) ||
           (!confirmed && unsupported(d));
         const writeItem = async () => {
           const content = request.then((d) => {
-            if (held(d)) throw new Error("held");
+            if (held(d) || superseded()) throw new Error("held");
             return new Blob([text], { type: "text/plain" });
           });
           // 브라우저가 내용을 읽기 전에 쓰기를 거절할 수 있다. 저장 오류는 아래에서 따로 처리한다.
@@ -268,6 +276,8 @@ export default function DraftPanel({
           showToast(t("수정한 내용을 저장했습니다."));
           return;
         }
+        // 저장은 남기되, 그사이 시작한 새 복사를 이 글로 덮거나 이 판을 복사한 것으로 세지 않는다.
+        if (superseded()) return;
         try {
           await (clip ?? navigator.clipboard.writeText(text));
           copied = true;
