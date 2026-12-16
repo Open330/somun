@@ -1,0 +1,91 @@
+// @vitest-environment jsdom
+import { createElement } from "react";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Draft } from "../../shared/types";
+import { postLength } from "../../core/post-length";
+import DraftPanel from "./candidate/DraftPanel";
+
+const { post } = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock("../lib/api", async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import("../lib/api")>()).ApiError,
+  useResource: () => ({ reload() {} }),
+  post,
+  patch: vi.fn(),
+  del: vi.fn(),
+}));
+vi.mock("../lib/auth/context", () => ({ useAuth: () => ({ user: null }) }));
+
+const HOME = "https://tool.example.com";
+const ko: Draft = { id: 1, candidateId: 1, channel: "x", lang: "ko", version: 1, body: `툴 소개 문장입니다.\n${HOME}`, status: "proposed", lint: [], model: "test", createdAt: 1, updatedAt: 1 };
+const en: Draft = { ...ko, id: 2, lang: "en", body: `Tool intro sentence.\n${HOME}` };
+const panel = (d: Draft, extra: Partial<Parameters<typeof DraftPanel>[0]> = {}) =>
+  createElement(DraftPanel, { key: `x:${d.lang}`, cid: 1, channel: "x", lang: d.lang, langs: ["ko", "en"], onLang: vi.fn(), drafts: [d], busy: false, onRedraft: async () => true, showToast: vi.fn(), homepage: HOME, ...extra });
+const wrap = (el: ReturnType<typeof createElement>) => createElement(RouterProvider, { router: createMemoryRouter([{ path: "*", element: el }]) });
+const deferred = <T,>() => { let resolve!: (v: T) => void; const promise = new Promise<T>((r) => { resolve = r; }); return { promise, resolve }; };
+const marks = () => post.mock.calls.filter(([, i]) => i.markCopied).map(([path, i]) => ({ path, body: i.body }));
+
+let writeText: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  post.mockReset();
+  writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it("a copy whose save finishes after switching language copies and marks only the clicked draft", async () => {
+  const save = deferred<Draft>();
+  post.mockImplementationOnce(() => save.promise).mockImplementation(async (_: string, i: { markCopied: boolean; body: string }) => ({ ...ko, body: i.body, status: i.markCopied ? "copied" : "proposed", updatedAt: 20 }));
+  const view = render(wrap(panel(ko)));
+  fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+  view.rerender(wrap(panel(en)));
+  await act(async () => save.resolve({ ...ko, updatedAt: 14 }));
+  await waitFor(() => expect(marks()).toHaveLength(1));
+  const copied = writeText.mock.calls[0][0] as string;
+  expect(marks()[0]).toEqual({ path: "/drafts/1/edit", body: ko.body });
+  // 클립보드 글은 검사·기록한 그 초안(한국어)의 추적 링크판이다. 영어 초안은 기록되지 않는다.
+  expect(copied.startsWith("툴 소개 문장입니다.")).toBe(true);
+  expect(postLength("x", copied)).toBe(postLength("x", ko.body));
+  expect(post.mock.calls.every(([path]) => path === "/drafts/1/edit")).toBe(true);
+  expect(screen.queryByText("복사 완료 · 이제 게시해 보세요")).toBeNull();
+});
+
+it("text typed while a copy is pending is neither copied nor recorded", async () => {
+  const save = deferred<Draft>();
+  post.mockImplementationOnce(() => save.promise).mockImplementation(async (_: string, i: { markCopied: boolean; body: string }) => ({ ...en, body: i.body, status: i.markCopied ? "copied" : "edited", updatedAt: 20 }));
+  render(wrap(panel(en)));
+  fireEvent.click(screen.getByRole("button", { name: "수정" }));
+  const box = screen.getByRole("textbox", { name: "초안 본문" });
+  const first = `Edited A.\n${HOME}`;
+  fireEvent.change(box, { target: { value: first } });
+  fireEvent.click(screen.getByRole("button", { name: "저장하고 복사" }));
+  fireEvent.change(box, { target: { value: `Edited B, longer and different.\n${HOME}/other` } });
+  await act(async () => save.resolve({ ...en, body: first, status: "edited", updatedAt: 14 }));
+  await waitFor(() => expect(marks()).toHaveLength(1));
+  expect(post.mock.calls[0][1].body).toBe(first);
+  expect(marks()[0].body).toBe(first);
+  const copied = writeText.mock.calls[0][0] as string;
+  expect(copied.startsWith("Edited A.")).toBe(true);
+  expect(copied).not.toContain("/other");
+  expect(postLength("x", copied)).toBe(postLength("x", first));
+});
+
+it("a clipboard that resolves after a newer version arrives records the copied version, not the new one", async () => {
+  const clip = deferred<void>();
+  writeText.mockImplementationOnce(() => clip.promise);
+  post.mockImplementation(async (_: string, i: { markCopied: boolean; body: string }) => ({ ...en, body: i.body, status: i.markCopied ? "copied" : "proposed", updatedAt: i.markCopied ? 20 : 14 }));
+  const view = render(wrap(panel(en)));
+  fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+  const v2: Draft = { ...en, id: 3, version: 2, body: `Second version.\n${HOME}`, createdAt: 30, updatedAt: 30 };
+  view.rerender(wrap(createElement(DraftPanel, { key: "x:en", cid: 1, channel: "x", lang: "en", langs: ["ko", "en"], onLang: vi.fn(), drafts: [{ ...en, updatedAt: 14 }, v2], busy: false, onRedraft: async () => true, showToast: vi.fn(), homepage: HOME })));
+  await act(async () => clip.resolve());
+  await waitFor(() => expect(marks()).toHaveLength(1));
+  expect(marks()[0]).toEqual({ path: "/drafts/2/edit", body: en.body });
+  expect((writeText.mock.calls[0][0] as string).startsWith("Tool intro sentence.")).toBe(true);
+  const href = screen.getByRole("link", { name: /X 작성 화면 열기/ }).getAttribute("href")!;
+  const text = new URL(href).searchParams.get("text");
+  // 작성 화면에 미리 채우는 글이 있다면 복사한 판이어야 한다(새 판을 확인 없이 채우지 않는다).
+  if (text !== null) expect(text.startsWith("Tool intro sentence.")).toBe(true);
+});
