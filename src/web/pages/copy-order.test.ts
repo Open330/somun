@@ -170,3 +170,21 @@ it("names the language when the channel has several, and stays short when it has
     cleanup();
   }
 });
+
+it.each([
+  ["a failed publication record", (reject: (e: Error) => void) => reject(new Error("offline")), "X · KO: 게시 링크를 저장하지 못했습니다. offline"],
+  ["a saved publication record", (_: unknown, resolve: (v: { id: number }) => void) => resolve({ id: 7 }), "X · KO: 발행 기록에 저장했습니다."],
+])("names the post for %s after switching language", async (_, finish, message) => {
+  let resolve!: (v: { id: number }) => void, reject!: (e: Error) => void;
+  const pending = new Promise<{ id: number }>((a, b) => { resolve = a; reject = b; });
+  post.mockImplementation(() => pending);
+  const showToast = vi.fn();
+  const view = render(wrap(panel({ ...ko, status: "copied" }, { showToast })));
+  const input = view.container.querySelector<HTMLInputElement>(".publication-form input[type=url]")!;
+  fireEvent.change(input, { target: { value: "https://x.com/example/status/1" } });
+  fireEvent.submit(input.closest("form")!);
+  await waitFor(() => expect(post).toHaveBeenCalledWith("/publications", expect.anything()));
+  view.rerender(wrap(panel(en, { showToast })));
+  await act(async () => finish(reject, resolve));
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith(message));
+});

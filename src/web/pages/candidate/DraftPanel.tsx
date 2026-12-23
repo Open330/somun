@@ -218,7 +218,8 @@ export default function DraftPanel({
     });
   // 저장·복사를 기다리는 사이 다른 언어·채널로 옮기면 이 패널은 사라지고 알림만 남는다. 그때는 어느 글의 결과인지 알림에 적는다.
   const postName = targetLabel(channel, lang, Boolean(spec.fixedLang));
-  const report = (message: string) => (here.current ? setActionError(message) : showToast(`${postName}: ${message}`));
+  const notice = (message: string) => showToast(here.current ? message : `${postName}: ${message}`);
+  const report = (message: string) => (here.current ? setActionError(message) : notice(message));
   const save = async (copyAfter: boolean, overwrite = false) => {
     if (!latest || action || !body.trim()) return;
     const bodyChanged = latest.body !== body || (latest.title ?? "") !== (title || "");
@@ -312,8 +313,7 @@ export default function DraftPanel({
         if (after) report(warningText(after));
       }
       void flushReview();
-      const done = t("수정한 내용을 저장했습니다.");
-      if (!copyAfter) showToast(here.current ? done : `${postName}: ${done}`);
+      if (!copyAfter) notice(t("수정한 내용을 저장했습니다."));
       else if (!here.current || langs.length > 1) showToast(t("{target} 글을 복사했습니다. 채널에 게시한 뒤 {target} 화면에 링크를 남겨주세요.", { target: postName }));
       else showToast(t("복사했습니다. 채널에 게시한 뒤 아래에 링크를 남겨주세요."));
     } catch (err) {
@@ -441,7 +441,7 @@ export default function DraftPanel({
       });
       setSavedDraft({ ...displayed, conditionReview: review });
     } catch (error) {
-      setActionError(`${t("조건 확인을 저장하지 못했습니다.")} ${(error as Error).message}`);
+      report(`${t("조건 확인을 저장하지 못했습니다.")} ${(error as Error).message}`);
     } finally {
       setAction(null);
     }
@@ -760,9 +760,9 @@ export default function DraftPanel({
                 void flushReview();
                 await post(`/drafts/${latest.id}/drop`, { reason: dropReason });
                 setDropOpen(false);
-                showToast(t("버렸습니다. 사유가 다음 초안에 반영됩니다."));
+                notice(t("버렸습니다. 사유가 다음 초안에 반영됩니다."));
               } catch (err) {
-                setActionError(`${t("버리지 못했습니다. 사유는 학습에 쓰이니 다시 시도해 주세요.")} ${(err as Error).message}`);
+                report(`${t("버리지 못했습니다. 사유는 학습에 쓰이니 다시 시도해 주세요.")} ${(err as Error).message}`);
               } finally {
                 setAction(null);
               }
@@ -881,9 +881,9 @@ export default function DraftPanel({
                 setRecorded({ id: r.id, draftId: postDraft.id, url: url.trim(), publishedAt: new Date(publishedAt).getTime() });
                 setShowDraft(false);
                 setUrl("");
-                showToast(t("발행 기록에 저장했습니다."));
+                notice(t("발행 기록에 저장했습니다."));
               } catch (err) {
-                setActionError(`${t("게시 링크를 저장하지 못했습니다.")} ${(err as Error).message}`);
+                report(`${t("게시 링크를 저장하지 못했습니다.")} ${(err as Error).message}`);
               } finally {
                 setAction(null);
               }
