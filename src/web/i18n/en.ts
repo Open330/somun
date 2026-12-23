@@ -903,6 +903,7 @@ export const en: Record<string, string> = {
   "확인했다면 그대로 복사할까요?": "If you've checked them, copy as is?",
   "복사했습니다.": "Copied.",
   "복사했습니다. 채널에 게시한 뒤 아래에 링크를 남겨주세요.": "Copied. After posting to the channel, leave the link below.",
+  "{target} 글을 복사했습니다. 채널에 게시한 뒤 {target} 화면에 링크를 남겨주세요.": "Copied the {target} post. After posting to the channel, leave the link on the {target} screen.",
   "수정한 내용을 저장했습니다.": "Edits saved.",
   "복사는 완료했지만 저장하지 못했습니다. 내용을 유지한 채 다시 저장해 주세요.":
     "Copied, but couldn't save. Keep the content and save again.",

@@ -122,3 +122,51 @@ it.each(["writeText", "ClipboardItem"])("a copy superseded by another language's
     vi.unstubAllGlobals();
   }
 });
+
+// 언어를 바꾸면 이전 패널은 사라지고 화면 공통 알림만 남는다. 알림만 보고 어느 글의 결과인지 알 수 있어야 한다.
+const leaveWhileSaving = async (finish: (save: { resolve: (d: Draft) => void; reject: (e: unknown) => void }) => void) => {
+  let resolve!: (d: Draft) => void, reject!: (e: unknown) => void;
+  const pending = new Promise<Draft>((a, b) => { resolve = a; reject = b; });
+  const showToast = vi.fn();
+  post.mockImplementationOnce(() => pending).mockImplementation(async (_: string, i: { markCopied: boolean; body: string }) => ({ ...ko, body: i.body, status: i.markCopied ? "copied" : "proposed", updatedAt: 20 }));
+  const view = render(wrap(panel(ko, { showToast })));
+  fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+  view.rerender(wrap(panel(en, { showToast })));
+  await act(async () => finish({ resolve, reject }));
+  await waitFor(() => expect(showToast).toHaveBeenCalled());
+  expect(showToast).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("alert")).toBeNull();
+  return showToast.mock.calls[0][0] as string;
+};
+
+it("names the copied post after switching language", async () => {
+  expect(await leaveWhileSaving((s) => s.resolve({ ...ko, updatedAt: 14 }))).toBe("X · KO 글을 복사했습니다. 채널에 게시한 뒤 X · KO 화면에 링크를 남겨주세요.");
+  expect(writeText).toHaveBeenCalledOnce();
+});
+
+it("reports a copy that failed after switching language instead of dropping the error", async () => {
+  writeText.mockRejectedValue(new Error("denied"));
+  expect(await leaveWhileSaving((s) => s.resolve({ ...ko, updatedAt: 14 }))).toBe("X · KO: 저장했지만 복사하지 못했습니다. 복사를 한 번 더 눌러 주세요.");
+});
+
+it("reports a save that failed after switching language", async () => {
+  expect(await leaveWhileSaving((s) => s.reject(new Error("offline")))).toBe("X · KO: 저장하지 못했습니다. offline");
+  expect(writeText).not.toHaveBeenCalled();
+});
+
+it("does not call a held copy saved-and-done after switching language", async () => {
+  const text = await leaveWhileSaving((s) => s.resolve({ ...ko, updatedAt: 14, lint: [{ rule: "numbers_need_review", ok: false }] }));
+  expect(text).toMatch(/^X · KO: .*다시 복사를 눌러/);
+  expect(writeText).not.toHaveBeenCalled();
+});
+
+it("names the language when the channel has several, and stays short when it has one", async () => {
+  post.mockImplementation(async (_: string, i: { markCopied: boolean; body: string }) => ({ ...ko, body: i.body, status: i.markCopied ? "copied" : "proposed", updatedAt: 20 }));
+  for (const [langs, message] of [[["ko", "en"], "X · KO 글을 복사했습니다. 채널에 게시한 뒤 X · KO 화면에 링크를 남겨주세요."], [["ko"], "복사했습니다. 채널에 게시한 뒤 아래에 링크를 남겨주세요."]] as const) {
+    const showToast = vi.fn();
+    render(wrap(panel(ko, { showToast, langs: [...langs] })));
+    fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(message));
+    cleanup();
+  }
+});

@@ -146,6 +146,13 @@ export default function DraftPanel({
   const [rewriteOpen, setRewriteOpen] = useState(false);
   const [instruction, setInstruction] = useState("");
   const [action, setAction] = useState<string | null>(null);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const [actionError, setActionError] = useState<string | null>(null);
   // 다른 탭이 먼저 저장했을 때 다시 시도할 동작. 입력은 그대로 두고 덮어쓸지 사용자가 고른다.
   const [conflict, setConflict] = useState<{ copyAfter: boolean } | null>(null);
@@ -209,6 +216,9 @@ export default function DraftPanel({
       copyIfClean,
       base: overwrite ? undefined : { title: base.title ?? undefined, body: base.body, updatedAt: markCopied ? base.updatedAt : undefined },
     });
+  // 저장·복사를 기다리는 사이 다른 언어·채널로 옮기면 이 패널은 사라지고 알림만 남는다. 그때는 어느 글의 결과인지 알림에 적는다.
+  const postName = targetLabel(channel, lang, Boolean(spec.fixedLang));
+  const report = (message: string) => (here.current ? setActionError(message) : showToast(`${postName}: ${message}`));
   const save = async (copyAfter: boolean, overwrite = false) => {
     if (!latest || action || !body.trim()) return;
     const bodyChanged = latest.body !== body || (latest.title ?? "") !== (title || "");
@@ -266,14 +276,14 @@ export default function DraftPanel({
         if (held(saved)) {
           const warning = unsupported(saved);
           warned.current = `${saved.id}\n${saved.body}`;
-          setActionError(
+          report(
             saved.conditionReview?.required && saved.conditionReview.confirmedAt === undefined
               ? t("저장했습니다. 원문 조건을 확인한 뒤 복사해 주세요.")
               : [t("저장했습니다."), warning ? warningText(warning) : "", t("확인했다면 다시 복사를 눌러 주세요.")]
                   .filter(Boolean)
                   .join(" "),
           );
-          showToast(t("수정한 내용을 저장했습니다."));
+          if (here.current) showToast(t("수정한 내용을 저장했습니다."));
           return;
         }
         // 저장은 남기되, 그사이 시작한 새 복사를 이 글로 덮거나 이 판을 복사한 것으로 세지 않는다.
@@ -282,7 +292,7 @@ export default function DraftPanel({
           await (clip ?? navigator.clipboard.writeText(text));
           copied = true;
         } catch {
-          setActionError(t("저장했지만 복사하지 못했습니다. 복사를 한 번 더 눌러 주세요."));
+          report(t("저장했지만 복사하지 못했습니다. 복사를 한 번 더 눌러 주세요."));
           return;
         }
         // 복사 사이 다른 탭에서 고친 판을 덮어쓰거나 그 판에 복사를 기록하지 않는다.
@@ -290,7 +300,7 @@ export default function DraftPanel({
         keep(marked);
         if (held(marked) || marked.status !== "copied") {
           setHeldCopy({ id: marked.id, updatedAt: marked.updatedAt });
-          setActionError(t("복사는 완료했지만 저장하지 못했습니다."));
+          report(t("복사는 완료했지만 저장하지 못했습니다."));
           return;
         }
         setHeldCopy(null);
@@ -299,18 +309,21 @@ export default function DraftPanel({
         keep(saved);
         setEditing(false);
         const after = bodyChanged ? unsupported(saved) : undefined;
-        if (after) setActionError(warningText(after));
+        if (after) report(warningText(after));
       }
       void flushReview();
-      showToast(copyAfter ? t("복사했습니다. 채널에 게시한 뒤 아래에 링크를 남겨주세요.") : t("수정한 내용을 저장했습니다."));
+      const done = t("수정한 내용을 저장했습니다.");
+      if (!copyAfter) showToast(here.current ? done : `${postName}: ${done}`);
+      else if (!here.current || langs.length > 1) showToast(t("{target} 글을 복사했습니다. 채널에 게시한 뒤 {target} 화면에 링크를 남겨주세요.", { target: postName }));
+      else showToast(t("복사했습니다. 채널에 게시한 뒤 아래에 링크를 남겨주세요."));
     } catch (err) {
       if (copied) {
-        setActionError(t("복사는 완료했지만 저장하지 못했습니다."));
+        report(t("복사는 완료했지만 저장하지 못했습니다."));
       } else if ((err as { status?: number }).status === 409) {
         setConflict({ copyAfter });
-        setActionError(t("편집하는 사이 다른 곳에서 이 초안이 먼저 저장되었습니다. 입력한 내용은 그대로 있습니다."));
+        report(t("편집하는 사이 다른 곳에서 이 초안이 먼저 저장되었습니다. 입력한 내용은 그대로 있습니다."));
       } else {
-        setActionError(`${t("저장하지 못했습니다.")} ${(err as Error).message}`);
+        report(`${t("저장하지 못했습니다.")} ${(err as Error).message}`);
       }
     } finally {
       setAction(null);
