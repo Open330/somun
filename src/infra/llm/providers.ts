@@ -63,7 +63,7 @@ export class LlmError extends Error {
   }
 }
 
-export type LlmFailureKind = "missing_key" | "unreachable" | "bad_output" | "refused";
+export type LlmFailureKind = "missing_key" | "unreachable" | "bad_output" | "refused" | "not_api";
 const failed = (kind: LlmFailureKind, message: string): LlmError => Object.assign(new LlmError(message), { kind });
 /** 실패의 종류. 게이트웨이 경로는 네트워크·해석 오류를 LlmError로 감싸되 name을 남기므로 이름으로 본다. 원문(주소·키가 들어갈 수 있다)은 넘기지 않는다. */
 export function llmFailureKind(err: unknown): LlmFailureKind | undefined {
@@ -104,6 +104,16 @@ function extractJson(text: string): unknown {
   }
 }
 
+type Completion = { model?: string; choices?: { message?: { content?: string | null; refusal?: string | null }; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } };
+/** 성공 응답의 본문과 답. 본문이 JSON이 아니면(잘못된 주소의 웹 페이지, 프록시) 모델의 답이 아니라 서버·주소 문제다. */
+async function readCompletion(res: Response): Promise<{ data: Completion; content: string }> {
+  const data = await (res.json() as Promise<Completion | null>).catch((e: unknown) => { throw e instanceof Error && e.name === "SyntaxError" ? failed("not_api", "응답 본문이 JSON이 아닙니다") : e; });
+  const choice = data?.choices?.[0];
+  if (choice?.message?.refusal || choice?.finish_reason === "content_filter") throw failed("refused", "모델이 답을 거절했습니다");
+  if (!data || !choice?.message?.content) throw failed("bad_output", "빈 응답");
+  return { data, content: choice.message.content };
+}
+
 async function openaiCompatible(baseUrl: string, apiKey: string, model: string, req: LlmRequest, keyLabel?: string, signal?: AbortSignal, guard = false): Promise<LlmResult> {
   const t0 = Date.now();
   const body = {
@@ -128,9 +138,7 @@ async function openaiCompatible(baseUrl: string, apiKey: string, model: string, 
     const text = await res.text();
     throw new LlmError(`${model} → ${res.status}: ${text.slice(0, 300)}`, res.status, res.status === 429 || res.status >= 500, text.slice(0, 2000));
   }
-  const data = (await res.json()) as { choices?: { message?: { content?: string | null } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } };
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) throw failed("bad_output", "빈 응답");
+  const { data, content } = await readCompletion(res);
   const u = data.usage;
   const usage: LlmUsage | undefined = u ? { inputTokens: u.prompt_tokens ?? 0, outputTokens: u.completion_tokens ?? 0, cachedInputTokens: u.prompt_tokens_details?.cached_tokens ?? 0, totalTokens: u.total_tokens ?? (u.prompt_tokens ?? 0) + (u.completion_tokens ?? 0) } : undefined;
   return { json: extractJson(content), provider: baseUrl === GEMINI_OPENAI_BASE ? "gemini" : "openai", model, keyLabel, usage, latencyMs: Date.now() - t0 };
@@ -151,8 +159,11 @@ async function anthropicCall(apiKey: string, model: string, req: LlmRequest, sig
     signal?.throwIfAborted();
     if (e instanceof Anthropic.APIError && e.status) throw new LlmError(`${model} → ${e.status}: ${e.message.slice(0, 300)}`, e.status, e.status === 429 || e.status >= 500);
     if (e instanceof Anthropic.APIConnectionError) throw failed("unreachable", `${model} → connection error`);
+    if (e instanceof Error && e.name === "SyntaxError") throw failed("not_api", `${model} → not JSON`);
     throw e;
   });
+  // SDK는 JSON이 아닌 본문을 문자열로 그대로 돌려준다.
+  if (!Array.isArray((res as { content?: unknown } | null)?.content)) throw failed("not_api", `${model} → not a message`);
   if (res.stop_reason === "refusal") throw failed("refused", "anthropic refusal");
   const text = res.content.find((b) => b.type === "text")?.text ?? "";
   const cached = (res.usage as { cache_read_input_tokens?: number }).cache_read_input_tokens ?? 0;
@@ -268,9 +279,7 @@ async function gatewayCall(gw: LlmGateway, model: string, req: LlmRequest, signa
     onGateway?.({ model, ok: false, status: res.status, code, retryAt });
     throw err;
   }
-  const data = (await res.json()) as { model?: string; choices?: { message?: { content?: string | null } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } };
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) throw Object.assign(failed("bad_output", "빈 응답"), { reported: true });
+  const { data, content } = await readCompletion(res);
   const u = data.usage;
   const answeredBy = res.headers.get("x-jiun-model") || data.model || undefined;
   if (answeredBy && answeredBy !== model) {

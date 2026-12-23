@@ -14,21 +14,15 @@ import { applyLesson } from "./learning.js";
 import { applyProfile, pendingProfileJob } from "./profiles.js";
 import { getSettings } from "./settings.js";
 import { localeOf, say } from "./i18n.js";
-import type { Locale } from "../shared/locale.js";
+import { classifyAgentError } from "../core/agent-errors.js";
+import { shownError, type JobFailure } from "./job-errors.js";
 
 // CLI execution is limited to 5 minutes; allow another 5 minutes for delivery.
 export const JOB_LEASE_MS = 10 * 60_000;
 export const MAX_JOB_ATTEMPTS = 3;
+/** 실패 이유로 저장하는 코드. 읽을 때 문장이 된다(job-errors.ts). */
+const why = (code: JobFailure): string => code;
 const toJob = (r: typeof schema.llmJobs.$inferSelect): Job => ({ ...(r.meta?.sourceExcerpt ? { sourceExcerpt: r.meta.sourceExcerpt } : {}), ...(r.meta?.editorInstruction !== undefined ? { editorInstruction: r.meta.editorInstruction } : {}), ...(r.meta?.approvedLine !== undefined ? { approvedLine: r.meta.approvedLine } : {}), continuation: r.continuation ?? undefined, ...(r.meta?.background ? { background: true } : {}), id: r.id, kind: r.kind as JobKind, candidateId: r.candidateId, channel: (r.channel as Channel | null) ?? undefined, lang: r.lang ?? undefined, system: r.system, user: r.user, schemaJson: r.schemaJson, status: r.status as Job["status"], runner: r.runner ?? undefined, error: r.error ?? undefined, createdAt: r.createdAt });
-
-/** 모델이 비었거나 형식에 맞지 않는 답을 보냈을 때 사용자에게 보이는 이유. */
-export const unusableOutput = (lc?: Locale): string => say(lc, "모델의 답이 비었거나 형식이 맞지 않아 쓰지 못했습니다. 다시 시도하고, 계속되면 설정에서 다른 모델을 선택해 주세요.", "The model's answer was empty or malformed, so it could not be used. Try again, and if it keeps happening, choose another model in settings.");
-const missingRepo = (lc?: Locale): string => say(lc, "저장소 정보가 빠져 분석 결과를 반영하지 못했습니다. 저장소 분석을 다시 요청해 주세요.", "The analysis was not applied because its repository information is missing. Request the repository analysis again.");
-const workerLost = (lc?: Locale): string => say(lc, "작업이 여러 번 도중에 끊겨 중단했습니다. 로컬 워커를 쓴다면 켜져 있는지 확인한 뒤 다시 시도해 주세요.", "The job was interrupted several times, so it stopped. If you use a local worker, check that it is running, then try again.");
-/** DB에 내부 문구로 남은 실패(끊긴 작업, 예전 버전이 저장한 것). 읽을 때 사용자 문장으로 바꾼다. */
-const INTERNAL_ERRORS: Record<string, (lc?: Locale) => string> = { "invalid job result": unusableOutput, "no result": unusableOutput, "invalid job metadata": missingRepo, "worker lease expired; attempt limit reached": workerLost };
-const shownError = (ctx: AppContext, ownerId: string, error: string | null): string | undefined =>
-  error === null ? undefined : Object.hasOwn(INTERNAL_ERRORS, error) ? INTERNAL_ERRORS[error](localeOf(ctx, ownerId)) : error;
 
 const score = z.number().int().min(0).max(2);
 const results = {
@@ -42,7 +36,7 @@ const isSideJob = (kind: string) => (SIDE_JOB_KINDS as readonly string[]).includ
 
 function recoverExpired(ctx: AppContext, ownerId: string, now: number) {
   const expired = and(eq(schema.llmJobs.ownerId, ownerId), eq(schema.llmJobs.status, "claimed"), or(isNull(schema.llmJobs.claimedAt), lte(schema.llmJobs.claimedAt, now - JOB_LEASE_MS)));
-  ctx.db.update(schema.llmJobs).set({ status: "failed", error: "worker lease expired; attempt limit reached", finishedAt: now, claimToken: null })
+  ctx.db.update(schema.llmJobs).set({ status: "failed", error: why("worker_lost"), finishedAt: now, claimToken: null })
     .where(and(expired, gte(schema.llmJobs.attempts, MAX_JOB_ATTEMPTS))).run();
   ctx.db.update(schema.llmJobs).set({ status: "pending", runner: null, claimedAt: null, claimToken: null })
     .where(and(expired, lt(schema.llmJobs.attempts, MAX_JOB_ATTEMPTS))).run();
@@ -93,7 +87,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
       return { applied: false };
     }
     if (input.error || !input.resultJson) {
-      ctx.db.update(schema.llmJobs).set({ status: "failed", error: input.error ?? unusableOutput(localeOf(ctx, ownerId)), finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
+      ctx.db.update(schema.llmJobs).set({ status: "failed", error: !input.error ? why("bad_output") : executor === "local" ? classifyAgentError(input.error) : input.error, finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
     } else {
       let parsed: unknown;
       try {
@@ -101,7 +95,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
         if (j.kind === "draft" && j.meta?.sourceExcerpt) readSourceExcerptResult(raw, j.meta.sourceExcerpt, j.schemaJson);
         parsed = results[j.kind as JobKind].parse(raw);
       } catch {
-        ctx.db.update(schema.llmJobs).set({ status: "failed", error: unusableOutput(localeOf(ctx, ownerId)), finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
+        ctx.db.update(schema.llmJobs).set({ status: "failed", error: why("bad_output"), finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
         events.push({ ownerId, resource: "jobs", id });
         return { applied: false };
       }
@@ -110,7 +104,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
       let applied: ReturnType<typeof applyResult> | undefined;
       const model = executor === "server" ? input.model ?? "server" : `local:${j.runner ?? "agent"}${input.model ? `/${input.model}` : ""}`;
       if (j.kind === "profile" && !applyProfile({ ...ctx, bus }, ownerId, j.meta ?? {}, parsed, model, j.createdAt)) {
-        ctx.db.update(schema.llmJobs).set({ status: "failed", error: missingRepo(localeOf(ctx, ownerId)), finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
+        ctx.db.update(schema.llmJobs).set({ status: "failed", error: why("missing_repo"), finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
         events.push({ ownerId, resource: "jobs", id });
         return { applied: false };
       }
@@ -151,7 +145,7 @@ export function generationStatus(ctx: AppContext, ownerId: string, candidateId?:
   const rows = ctx.db.select().from(schema.llmJobs).where(and(eq(schema.llmJobs.ownerId, ownerId), ne(schema.llmJobs.kind, "lesson"), candidateId === undefined ? undefined : eq(schema.llmJobs.candidateId, candidateId))).orderBy(sql`${schema.llmJobs.id} desc`).limit(200).all();
   const seen = new Set<string>();
   return rows.filter((r) => { const key = `${r.candidateId}:${r.kind}:${r.channel}:${r.lang}:${r.meta?.repo ?? ""}`; if (seen.has(key)) return false; seen.add(key); return true; })
-    .filter((r) => !(r.status === "failed" && supersededAfterFailure(ctx, r))).map((r) => ({ id: r.id, candidateId: r.candidateId, repo: r.meta?.repo, kind: r.kind as JobKind, channel: (r.channel ?? undefined) as Channel | undefined, lang: r.lang ?? undefined, executor: r.executor as "local" | "server", status: r.status as JobProgress["status"], error: shownError(ctx, ownerId, r.error), createdAt: r.createdAt, finishedAt: r.finishedAt ?? undefined }));
+    .filter((r) => !(r.status === "failed" && supersededAfterFailure(ctx, r))).map((r) => ({ id: r.id, candidateId: r.candidateId, repo: r.meta?.repo, kind: r.kind as JobKind, channel: (r.channel ?? undefined) as Channel | undefined, lang: r.lang ?? undefined, executor: r.executor as "local" | "server", status: r.status as JobProgress["status"], error: shownError(r.error, r.executor, () => localeOf(ctx, ownerId)), createdAt: r.createdAt, finishedAt: r.finishedAt ?? undefined }));
 }
 
 /**
