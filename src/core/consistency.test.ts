@@ -100,18 +100,25 @@ describe("copyIssues", () => {
     ]);
   });
 
-  it("bounds the retired-name scan over long copy", () => {
-    // 기계마다 속도가 달라 절대 시간 대신, 2000자 문구와 그보다 훨씬 긴 문구의 시간을 비교한다(앞 2000자만 보므로 비슷해야 한다).
-    const readme = Array.from({ length: 782 }, (_, i) => `AAAAAAAAAAAAAAAAAAAA X${i} is deprecated.`).join("\n");
-    const time = (text: string) => {
-      const start = performance.now();
-      copyIssues({ readme, readmeTruncated: false, texts: [{ source: "homepage_title", text }] });
-      return performance.now() - start;
+  it("reads only the first 2000 characters of long copy", () => {
+    // 걸린 시간은 다른 작업의 부하에 흔들린다. 대신 정규식에 넘어간 글자 수를 센다. test·match·split·replace는 모두 exec를 거친다.
+    const readme = Array.from({ length: 20 }, (_, i) => `AAAAAAAAAAAAAAAAAAAA X${i} is deprecated.`).join("\n");
+    const charsRead = (text: string) => {
+      const exec = RegExp.prototype.exec;
+      let chars = 0;
+      RegExp.prototype.exec = function (value) { chars += String(value).length; return exec.call(this, value); };
+      try { copyIssues({ readme, readmeTruncated: false, texts: [{ source: "homepage_title", text }] }); } finally { RegExp.prototype.exec = exec; }
+      return chars;
     };
-    time("AAAAAAAAAAAAAAAAAAAA ".repeat(95));
-    const short = time("AAAAAAAAAAAAAAAAAAAA ".repeat(95));
-    const long = time("AAAAAAAAAAAAAAAAAAAA ".repeat(9000));
-    expect(long).toBeLessThan(short * 3 + 30);
+    const long = "AAAAAAAAAAAAAAAAAAAA ".repeat(9000);
+    expect(charsRead(long.slice(0, 1000))).toBeLessThan(charsRead(long.slice(0, 2000))); // 실제로 세고 있는지
+    expect(charsRead(long)).toBe(charsRead(long.slice(0, 2000)));
+  });
+
+  it("checks only the first 20 retired names", () => {
+    const readme = Array.from({ length: 21 }, (_, i) => `Tool X${i} is deprecated.`).join("\n");
+    const found = copyIssues({ readme, texts: texts("Works with Tool X19 and Tool X20.") }).filter((i) => i.kind === "retired");
+    expect(found.map((i) => i.term)).toEqual(["Tool X19"]);
   });
 
   it("treats underscores as part of a name when matching the README", () => {
