@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import dns from "node:dns";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import https from "node:https";
@@ -60,24 +61,26 @@ describe("blockOutbound", () => {
     expect(blocked).toEqual([]);
   });
 
-  it("puts everything back when turned off", async () => {
+  it("puts everything back when turned off", () => {
     blockOutbound()();
-    const connect = net.Socket.prototype.connect;
+    const connect = net.Socket.prototype.connect, lookup = dns.lookup, lookupAsync = dns.promises.lookup;
     const off = blockOutbound();
     expect(net.Socket.prototype.connect).not.toBe(connect);
     off();
     expect(net.Socket.prototype.connect).toBe(connect);
-    expect(await codeOf(fetch("https://api.invalid/x"))).not.toBe("EOUTBOUNDBLOCKED");
+    expect(dns.lookup).toBe(lookup);
+    expect(dns.promises.lookup).toBe(lookupAsync);
   });
 });
 
 it("knows this machine's addresses", () => {
-  for (const host of ["localhost", "LOCALHOST", "127.0.0.1", "127.9.9.9", "::1", "[::1]", "::ffff:127.0.0.1"]) expect(isLoopbackHost(host)).toBe(true);
-  for (const host of ["127.0.0.1.example.com", "localhost.example.com", "10.0.0.1", "0.0.0.0", "x.com", "::ffff:10.0.0.1"]) expect(isLoopbackHost(host)).toBe(false);
+  for (const host of ["localhost", "LOCALHOST", "127.0.0.1", "127.9.9.9", "::1", "[::1]", "::ffff:127.0.0.1", new URL("http://[::ffff:127.0.0.1]/").hostname]) expect(isLoopbackHost(host)).toBe(true);
+  for (const host of ["127.0.0.1.example.com", "localhost.example.com", "10.0.0.1", "0.0.0.0", "x.com", "::ffff:10.0.0.1", new URL("http://[::ffff:10.0.0.1]/").hostname, "::ffff:7f0:1"]) expect(isLoopbackHost(host)).toBe(false);
 });
 
 it("is off unless asked for, and rejects a mistyped value", () => {
   expect(loadConfig({ SOMUN_TOKEN: "t" }).SOMUN_BLOCK_OUTBOUND).toBe("false");
+  expect(loadConfig({ SOMUN_TOKEN: "t", SOMUN_BLOCK_OUTBOUND: "" }).SOMUN_BLOCK_OUTBOUND).toBe("false"); // .env에 빈 값으로 둔 경우
   expect(() => loadConfig({ SOMUN_TOKEN: "t", SOMUN_BLOCK_OUTBOUND: "yes" })).toThrow();
 });
 

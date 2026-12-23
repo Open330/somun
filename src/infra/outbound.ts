@@ -17,6 +17,7 @@ export class OutboundBlockedError extends Error {
 export function isLoopbackHost(host: string): boolean {
   const h = host.toLowerCase().replace(/^\[|\]$/g, "");
   if (h === "localhost" || h === "::1") return true;
+  if (/^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(h)) return true; // URL이 ::ffff:127.0.0.1을 바꿔 적은 형태
   const v4 = h.startsWith("::ffff:") ? h.slice(7) : h;
   return net.isIPv4(v4) && v4.startsWith("127.");
 }
