@@ -8,6 +8,7 @@ import { loadConfig } from "../server/config.js";
 import type { AppContext } from "./context.js";
 import { processServerJob } from "./generation-worker.js";
 import { completeJob, generationStatus, JOB_LEASE_MS, MAX_JOB_ATTEMPTS } from "./jobs.js";
+import { AGENT_FAILED_NOTICE } from "../core/agent-errors.js";
 
 // 공급자 코드는 그대로 두고 네트워크만 합성 응답으로 바꿔, 사용자에게 보이는 실패 이유를 본다.
 let ctx: AppContext;
@@ -154,4 +155,30 @@ it("shows a general reason for codes this version does not know", async () => {
   ctx.db.update(schema.llmJobs).set({ executor: "local", status: "claimed", claimToken: "x", claimedAt: Date.now(), error: null }).where(eq(schema.llmJobs.id, id)).run();
   completeJob(ctx, "local", id, { claimToken: "x", error: "anything", errorCode: "agent_from_future" });
   expect(ctx.db.select().from(schema.llmJobs).get()!.error).toBe("agent_failed");
+});
+
+it("translates the two-language notice an older server stored, once the server is upgraded", async () => {
+  await failure("openai", offline);
+  const { id, candidateId } = ctx.db.select().from(schema.llmJobs).get()!;
+  ctx.db.update(schema.llmJobs).set({ executor: "local", status: "failed", error: AGENT_FAILED_NOTICE }).where(eq(schema.llmJobs.id, id)).run();
+  const shown = generationStatus(ctx, "local", candidateId)[0].error!;
+  expect(shown).toContain("로컬 워커가 작업을 끝내지 못했습니다.");
+  expect(shown).not.toContain("The local worker");
+});
+
+it.each([
+  ["a code without a sentence", { errorCode: "agent_login" }],
+  ["a code next to a result", { errorCode: "agent_login", resultJson: "{}" }],
+  ["an empty code", { errorCode: "", error: "Not logged in" }],
+  ["a null code", { errorCode: null, error: "Not logged in" }],
+  ["an overlong code", { errorCode: "x".repeat(101), error: "Not logged in" }],
+])("records the failure when a worker sends %s", async (_name, sent) => {
+  await failure("openai", offline);
+  const { id } = ctx.db.select().from(schema.llmJobs).get()!;
+  const claimToken = "7a1b8a52-6f0e-4a43-9a53-0d1c2b3a4f5e";
+  ctx.db.update(schema.llmJobs).set({ executor: "local", status: "claimed", claimToken, claimedAt: Date.now(), error: null }).where(eq(schema.llmJobs.id, id)).run();
+  const res = await createApp(ctx, loadConfig({ SOMUN_TOKEN: "t" })).request(`/api/jobs/${id}/complete`, { method: "POST", headers: { Authorization: "Bearer t", "Content-Type": "application/json" }, body: JSON.stringify({ claimToken, ...sent }) });
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ applied: false });
+  expect(ctx.db.select().from(schema.llmJobs).get()).toMatchObject({ status: "failed", error: "agent_login" });
 });

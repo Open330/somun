@@ -70,6 +70,8 @@ export function holdsClaim(ctx: AppContext, ownerId: string, id: number, claimTo
 }
 
 export function completeJob(ctx: AppContext, ownerId: string, id: number, input: { claimToken: string; resultJson?: string; error?: string; errorCode?: string; model?: string }, executor: "local" | "server" = "local"): { applied: boolean } {
+  // 로컬 워커는 이유를 코드로 보낸다. 코드만 왔거나 코드가 비어 있어도 실패를 놓치지 않게 하나로 합친다.
+  if (executor === "local") input = { ...input, error: input.errorCode || input.error };
   // Publish only committed changes. The next pipeline jobs are persisted in the same transaction.
   const events: (ChangeEvent & { ownerId: string })[] = [];
   const bus = new EventEmitter();
@@ -87,7 +89,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
       return { applied: false };
     }
     if (input.error || !input.resultJson) {
-      ctx.db.update(schema.llmJobs).set({ status: "failed", error: !input.error ? why("bad_output") : executor === "local" ? classifyAgentError(input.errorCode ?? input.error) : input.error, finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
+      ctx.db.update(schema.llmJobs).set({ status: "failed", error: !input.error ? why("bad_output") : executor === "local" ? classifyAgentError(input.error) : input.error, finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
     } else {
       let parsed: unknown;
       try {

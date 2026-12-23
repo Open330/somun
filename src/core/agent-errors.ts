@@ -8,8 +8,8 @@ export type AgentFailure = (typeof AGENT_FAILURES)[number];
 /** 코드를 모르는 예전 서버가 그대로 보여 줘도 되는 문장. 워커는 계정 언어를 모르므로 두 언어로 쓴다. */
 export const AGENT_FAILED_NOTICE = "로컬 워커가 작업을 끝내지 못했습니다. 워커를 실행한 터미널에서 이유를 확인해 주세요. / The local worker could not finish the job. Check the terminal running the worker for the reason.";
 
-/** 문장이 아니라 코드로 보이는 값(agent_login 등). 다른 버전이 남긴 모르는 코드를 화면에 내지 않으려고 본다. */
-export const looksLikeCode = (error: string): boolean => /^[a-z]+(?:_[a-z0-9]+)+$/.test(error);
+/** 문장이 아니라 코드로 보이는 값(agent_login, refused 등). 다른 버전이 남긴 모르는 코드를 화면에 내지 않으려고 본다. */
+export const looksLikeCode = (error: string): boolean => /^[a-z][a-z0-9_]*$/.test(error);
 
 /** 원문을 분류한다. 이미 분류된 코드는 그대로 둔다. 모르는 원문은 agent_failed. */
 export function classifyAgentError(raw: string): AgentFailure {
@@ -19,10 +19,11 @@ export function classifyAgentError(raw: string): AgentFailure {
   // 숫자만으로는 보지 않는다. 출력의 토큰 수가 우연히 401·429일 수 있다.
   if (/usage limit|hit your [\w ]{0,20}limit|\brate[ _-]limit(?:ed|_error| reached| exceeded)|quota exceeded|credit balance is too low|(?:error|status)\W{0,4}429\b/i.test(raw)) return "agent_limit";
   if (/not logged in|run \/login|codex login|invalid api key|log ?out and sign in|token has expired|unauthorized|(?:error|status)\W{0,4}401\b/i.test(raw)) return "agent_login";
-  if (/issue with the selected model|model\b.{0,80}(?:does not exist|not found|not supported)/i.test(raw)) return "agent_model";
+  // "Model metadata … not found"는 Codex가 이어서 진행하는 경고로 보고, model/…은 경로로 본다.
+  if (/issue with the selected model|\bmodel\b(?!\/| metadata\b).{0,80}(?:does not exist|not found|not supported)/i.test(raw)) return "agent_model";
   // 시간 초과는 워커가 강제로 끝내므로 종료 코드가 없다.
   if (/^\w+ exited null\b/.test(raw)) return "agent_timeout";
-  if (/fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|stream disconnected|connection error/i.test(raw)) return "agent_offline";
+  if (/fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|unable to connect to api|failed to lookup address|error sending request|stream disconnected|connection error/i.test(raw)) return "agent_offline";
   if (/^JSON not found|^Unexpected (?:token|end of JSON|non-whitespace)|\bin JSON at position\b|is not valid JSON/.test(raw)) return "bad_output";
   return "agent_failed";
 }

@@ -1,4 +1,4 @@
-import { classifyAgentError, isRawAgentError, looksLikeCode, type AgentFailure } from "../core/agent-errors.js";
+import { AGENT_FAILED_NOTICE, classifyAgentError, isRawAgentError, looksLikeCode, type AgentFailure } from "../core/agent-errors.js";
 import type { Locale } from "../shared/locale.js";
 import { say } from "./i18n.js";
 
@@ -24,8 +24,8 @@ const TEXT: Record<JobFailure, readonly [ko: string, en: string]> = {
   agent_offline: ["로컬 워커가 네트워크에 연결하지 못했습니다. 워커를 실행한 컴퓨터의 인터넷 연결을 확인한 뒤 다시 시도해 주세요.", "The local worker could not connect to the network. Check the internet connection on the computer running it, then try again."],
   agent_failed: ["로컬 워커가 작업을 끝내지 못했습니다. 자세한 이유는 워커를 실행한 터미널에서 확인한 뒤 다시 시도해 주세요.", "The local worker could not finish the job. Check the terminal running the worker for the reason, then try again."],
 };
-/** 예전 버전이 저장한 내부 문구. */
-const OLD: Record<string, JobFailure> = { "invalid job result": "bad_output", "no result": "bad_output", "invalid job metadata": "missing_repo", "worker lease expired; attempt limit reached": "worker_lost" };
+/** 예전 버전이 저장한 내부 문구와, 코드를 모르는 예전 서버가 그대로 저장한 두 언어 안내. */
+const OLD: Record<string, JobFailure> = { "invalid job result": "bad_output", "no result": "bad_output", "invalid job metadata": "missing_repo", "worker lease expired; attempt limit reached": "worker_lost", [AGENT_FAILED_NOTICE]: "agent_failed" };
 
 /** 저장된 실패 이유를 사용자에게 보일 문장으로. 값이 섞인 문장(HTTP 상태 등)은 만들 때의 언어 그대로다. */
 export function shownError(error: string | null, executor: string, locale: () => Locale): string | undefined {
