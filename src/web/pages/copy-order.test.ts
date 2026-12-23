@@ -2,18 +2,18 @@
 import { createElement } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Draft, Publication } from "../../shared/types";
 import { postLength } from "../../core/post-length";
 import DraftPanel from "./candidate/DraftPanel";
 
-const { post, patch } = vi.hoisted(() => ({ post: vi.fn(), patch: vi.fn() }));
+const { post, patch, del } = vi.hoisted(() => ({ post: vi.fn(), patch: vi.fn(), del: vi.fn() }));
 vi.mock("../lib/api", async (importOriginal) => ({
   ApiError: (await importOriginal<typeof import("../lib/api")>()).ApiError,
   useResource: () => ({ reload() {} }),
   post,
   patch,
-  del: vi.fn(),
+  del,
 }));
 vi.mock("../lib/auth/context", () => ({ useAuth: () => ({ user: null }) }));
 
@@ -257,4 +257,41 @@ it("names a custom channel by the label the user gave it", async () => {
   render(wrap(panel({ ...ko, channel: "custom_team" }, { showToast, channel: "custom_team", preset })));
   fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
   await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/^팀 뉴스레터 · KO 글을 복사했습니다/)));
+});
+
+const review: NonNullable<Draft["conditionReview"]> = { revision: "r1", required: true, sources: [{ kind: "readme", ref: "README", excerpts: ["동기화는 켠 경우에만 동작합니다."] }] };
+const evidence = { repo: "a/b", repoUrl: "https://github.com/a/b", readmeForChecks: "동기화는 켠 경우에만 동작합니다." };
+const link = { id: 5, candidateId: 1, draftId: 1, channel: "x", lang: "ko", url: "https://x.com/example/status/1", publishedAt: 1 } as unknown as Publication;
+const REST: [string, () => void, Partial<Draft>, Publication[], string, string | null, string][] = [
+  ["dropping a draft", () => {
+    fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "버리기 (사유 선택)" }));
+    fireEvent.click(screen.getByRole("button", { name: "버리기" }));
+  }, {}, [], "/drafts/1/drop", "버렸습니다. 사유가 다음 초안에 반영됩니다.", "버리지 못했습니다. 사유는 학습에 쓰이니 다시 시도해 주세요. offline"],
+  ["confirming source conditions", () => fireEvent.click(screen.getByRole("button", { name: "원문 조건을 확인했습니다" })), { conditionReview: review }, [], "/drafts/1/conditions/confirm", null, "조건 확인을 저장하지 못했습니다. offline"],
+  ["removing a publication record", () => fireEvent.click(screen.getByRole("button", { name: "기록 지우기" })), {}, [link], "/publications/5", "게시 기록을 지웠습니다.", "저장하지 못했습니다. offline"],
+];
+describe.each(REST)("%s", (_, act_, draft, publications, path, done, failed) => {
+  it.each([["succeeds", false], ["fails", true]] as const)("%s: stays on the panel, or names the post after leaving", async (_name, fails) => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    for (const leave of [false, true]) {
+      const wait = deferred<void>(), showToast = vi.fn();
+      const request = vi.fn<(path: string) => Promise<unknown>>(() => wait.promise.then(() => { if (fails) throw new Error("offline"); return { ...review, confirmedAt: 5 }; }));
+      post.mockImplementation(request); del.mockImplementation(request);
+      const view = render(wrap(panel({ ...ko, ...draft }, { showToast, publications, evidence })));
+      act_();
+      await waitFor(() => expect(request.mock.calls.map(([p]) => p)).toContain(path));
+      if (leave) view.rerender(wrap(panel(en, { showToast })));
+      await act(async () => { wait.resolve(); await new Promise((r) => setTimeout(r, 5)); });
+      const shown = fails ? failed : done;
+      if (leave) {
+        expect(showToast.mock.calls).toEqual(shown === null ? [] : [[`X · KO: ${shown}`]]);
+        expect(screen.queryByRole("alert")).toBeNull();
+      } else if (fails) {
+        expect(screen.getByRole("alert").textContent).toContain(shown);
+        expect(showToast).not.toHaveBeenCalled();
+      } else expect(showToast.mock.calls).toEqual(shown === null ? [] : [[shown]]);
+      cleanup();
+    }
+  });
 });
