@@ -33,7 +33,7 @@ function toEnglish(html: string): string {
     .replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${attr(EN_HEAD.title)}$2`)
     .replace(/(<meta property="og:description" content=")[^"]*(")/, `$1${attr(EN_HEAD.description)}$2`)
     .replace(/(<meta property="og:site_name" content=")[^"]*(")/, "$1somun$2")
-    .replace(/(<meta property="og:locale" content=")ko_KR(")/, '$1en_US$2\n    <meta property="og:locale:alternate" content="ko_KR" />');
+    .replace(/<meta property="og:locale" content="ko_KR" \/>/, '<meta property="og:locale" content="en_US" />\n    <meta property="og:locale:alternate" content="ko_KR" />');
 }
 
 const attr = (v: string) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
