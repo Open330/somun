@@ -4,7 +4,7 @@ import { Link, useBlocker } from "react-router-dom";
 import { channelSpec, composeLink, draftChannelSpec, submittedTitle, type Channel, type ChannelSpec } from "@core/channels";
 import { trackLinksWithin } from "@core/links";
 import type { ConditionReviewState, Draft, Evidence, Publication } from "@shared/types";
-import { LintBadges, Menu, REASONS, lintDetail, targetLabel } from "../../components/ui";
+import { LintBadges, Menu, REASONS, lintDetail } from "../../components/ui";
 import { ChannelPreview, WordDiff } from "../../components/preview";
 import { del, patch, post, useResource } from "../../lib/api";
 import { useAuth } from "../../lib/auth/context";
@@ -25,6 +25,20 @@ type PublicationLink = Pick<Publication, "id" | "url" | "draftId"> & { published
 // 화면 전체에서 마지막으로 누른 복사. 저장 응답을 기다리는 사이 다른 언어·채널의 초안 복사를 눌렀다면,
 // 늦게 온 이전 복사는 클립보드에 쓰지도 기록하지도 않는다(뒤에 끝난 복사를 이전 글로 덮지 않는다).
 let lastCopy = 0;
+/** 실제로 끝난 복사 중 가장 나중에 누른 것. 버려진 복사를 알릴 때, 뒤에 성공한 복사의 알림을 가리지 않게 한다. */
+let lastCopied = 0;
+
+/** 이 화면이 아직 떠 있는가. 요청을 기다리는 사이 떠났다면 화면 안의 오류 칸 대신 공통 알림으로 결과를 알린다. */
+const useHere = () => {
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  return here;
+};
 
 const REWRITE_HINTS = ["더 짧게", "첫 문장을 문제로 시작", "숫자를 앞으로", "한계를 더 구체적으로", "질문으로 끝내기", "덜 격식 있게"];
 
@@ -146,13 +160,7 @@ export default function DraftPanel({
   const [rewriteOpen, setRewriteOpen] = useState(false);
   const [instruction, setInstruction] = useState("");
   const [action, setAction] = useState<string | null>(null);
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
+  const here = useHere();
   const [actionError, setActionError] = useState<string | null>(null);
   // 다른 탭이 먼저 저장했을 때 다시 시도할 동작. 입력은 그대로 두고 덮어쓸지 사용자가 고른다.
   const [conflict, setConflict] = useState<{ copyAfter: boolean } | null>(null);
@@ -217,7 +225,7 @@ export default function DraftPanel({
       base: overwrite ? undefined : { title: base.title ?? undefined, body: base.body, updatedAt: markCopied ? base.updatedAt : undefined },
     });
   // 저장·복사를 기다리는 사이 다른 언어·채널로 옮기면 이 패널은 사라지고 알림만 남는다. 그때는 어느 글의 결과인지 알림에 적는다.
-  const postName = targetLabel(channel, lang, Boolean(spec.fixedLang));
+  const postName = spec.fixedLang ? t(spec.label) : `${t(spec.label)} · ${lang.toUpperCase()}`;
   const notice = (message: string) => showToast(here.current ? message : `${postName}: ${message}`);
   const report = (message: string) => (here.current ? setActionError(message) : notice(message));
   const save = async (copyAfter: boolean, overwrite = false) => {
@@ -236,6 +244,7 @@ export default function DraftPanel({
     setActionError(null);
     setConflict(null);
     let copied = false;
+    let savedWithWarning = false;
     const keep = (d: Draft) => {
       if (!d?.id) return;
       setSavedDraft(d);
@@ -288,10 +297,14 @@ export default function DraftPanel({
           return;
         }
         // 저장은 남기되, 그사이 시작한 새 복사를 이 글로 덮거나 이 판을 복사한 것으로 세지 않는다.
-        if (superseded()) return;
+        if (superseded()) {
+          if (lastCopied < ticket) notice(t("저장했지만 복사하지 않았습니다. 뒤에 누른 다른 복사가 있습니다."));
+          return;
+        }
         try {
           await (clip ?? navigator.clipboard.writeText(text));
           copied = true;
+          lastCopied = Math.max(lastCopied, ticket);
         } catch {
           report(t("저장했지만 복사하지 못했습니다. 복사를 한 번 더 눌러 주세요."));
           return;
@@ -310,9 +323,11 @@ export default function DraftPanel({
         keep(saved);
         setEditing(false);
         const after = bodyChanged ? unsupported(saved) : undefined;
-        if (after) report(warningText(after));
+        if (after) report(here.current ? warningText(after) : `${t("저장했습니다.")} ${warningText(after)}`);
+        savedWithWarning = Boolean(after) && !here.current;
       }
       void flushReview();
+      if (savedWithWarning) return; // 알림은 하나만 보인다. 경고를 "저장했습니다"로 덮지 않는다.
       if (!copyAfter) notice(t("수정한 내용을 저장했습니다."));
       else if (!here.current || langs.length > 1) showToast(t("{target} 글을 복사했습니다. 채널에 게시한 뒤 {target} 화면에 링크를 남겨주세요.", { target: postName }));
       else showToast(t("복사했습니다. 채널에 게시한 뒤 아래에 링크를 남겨주세요."));
@@ -321,7 +336,11 @@ export default function DraftPanel({
         report(t("복사는 완료했지만 저장하지 못했습니다."));
       } else if ((err as { status?: number }).status === 409) {
         setConflict({ copyAfter });
-        report(t("편집하는 사이 다른 곳에서 이 초안이 먼저 저장되었습니다. 입력한 내용은 그대로 있습니다."));
+        report(
+          here.current
+            ? t("편집하는 사이 다른 곳에서 이 초안이 먼저 저장되었습니다. 입력한 내용은 그대로 있습니다.")
+            : t("다른 곳에서 이 초안을 먼저 바꿔 처리하지 못했습니다. 최신 내용을 확인해 주세요."),
+        );
       } else {
         report(`${t("저장하지 못했습니다.")} ${(err as Error).message}`);
       }
@@ -360,6 +379,7 @@ export default function DraftPanel({
           key={displayedPublication.id}
           publication={displayedPublication}
           onUpdated={(updates) => setRecorded({ ...displayedPublication, ...updates })}
+          postName={postName}
           showToast={showToast}
           onShowDraft={shown ? () => setShowDraft(true) : undefined}
           onRemoved={() => {
@@ -391,7 +411,7 @@ export default function DraftPanel({
         <LangSeg langs={langs} lang={lang} onLang={onLang} />
         <p className="muted small m-0">
           {t("{target} 초안이 아직 없습니다. 설정된 문체와 이 글감의 사실만으로 씁니다.", {
-            target: targetLabel(channel, lang, Boolean(spec.fixedLang)),
+            target: postName,
           })}
         </p>
         <button className="primary" disabled={busy} onClick={() => void onRedraft()}>
@@ -931,12 +951,14 @@ export default function DraftPanel({
 /** 게시 기록. 잘못 적은 링크는 고치거나 지울 수 있다. */
 function PublishedCard({
   publication,
+  postName,
   showToast,
   onShowDraft,
   onRemoved,
   onUpdated,
 }: {
   publication: PublicationLink;
+  postName: string;
   showToast: (m: string) => void;
   onShowDraft?: () => void;
   onRemoved: () => void;
@@ -947,15 +969,18 @@ function PublishedCard({
   const [publishedAt, setPublishedAt] = useState(() => localDateTime(publication.publishedAt));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const here = useHere();
   const run = async (fn: () => Promise<unknown>, done: string) => {
     setBusy(true);
     setError(null);
     try {
       await fn();
-      showToast(done);
+      showToast(here.current ? done : `${postName}: ${done}`);
       return true;
     } catch (err) {
-      setError((err as Error).message);
+      const message = (err as Error).message;
+      if (here.current) setError(message);
+      else showToast(`${postName}: ${t("저장하지 못했습니다.")} ${message}`);
       return false;
     } finally {
       setBusy(false);

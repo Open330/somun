@@ -3,16 +3,16 @@ import { createElement } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Draft } from "../../shared/types";
+import type { Draft, Publication } from "../../shared/types";
 import { postLength } from "../../core/post-length";
 import DraftPanel from "./candidate/DraftPanel";
 
-const { post } = vi.hoisted(() => ({ post: vi.fn() }));
+const { post, patch } = vi.hoisted(() => ({ post: vi.fn(), patch: vi.fn() }));
 vi.mock("../lib/api", async (importOriginal) => ({
   ApiError: (await importOriginal<typeof import("../lib/api")>()).ApiError,
   useResource: () => ({ reload() {} }),
   post,
-  patch: vi.fn(),
+  patch,
   del: vi.fn(),
 }));
 vi.mock("../lib/auth/context", () => ({ useAuth: () => ({ user: null }) }));
@@ -187,4 +187,74 @@ it.each([
   view.rerender(wrap(panel(en, { showToast })));
   await act(async () => finish(reject, resolve));
   await waitFor(() => expect(showToast).toHaveBeenCalledWith(message));
+});
+
+const edited = `고친 문장 30% 빨라졌습니다.\n${HOME}`;
+const editThen = (button: string) => {
+  fireEvent.click(screen.getByRole("button", { name: "수정" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "초안 본문" }), { target: { value: edited } });
+  fireEvent.click(screen.getByRole("button", { name: button }));
+};
+
+it("keeps the unverified-number warning visible when an edit is saved after switching language", async () => {
+  const save = deferred<Draft>();
+  post.mockImplementation(() => save.promise);
+  const showToast = vi.fn();
+  const view = render(wrap(panel(ko, { showToast })));
+  editThen("변경 저장");
+  view.rerender(wrap(panel(en, { showToast })));
+  await act(async () => save.resolve({ ...ko, body: edited, status: "edited", updatedAt: 14, lint: [{ rule: "numbers_need_review", ok: false }] }));
+  await waitFor(() => expect(showToast).toHaveBeenCalled());
+  // 알림 칸은 하나라 마지막 문구만 보인다.
+  expect(showToast.mock.lastCall![0]).toMatch(/^X · KO: 저장했습니다\. .*수치가 있습니다/);
+});
+
+it("does not claim the typed text is kept when a conflict arrives after switching language", async () => {
+  const save = deferred<Draft>();
+  post.mockImplementation(() => save.promise.then(() => { throw Object.assign(new Error("conflict"), { status: 409 }); }));
+  const showToast = vi.fn();
+  const view = render(wrap(panel(ko, { showToast })));
+  editThen("저장하고 복사");
+  view.rerender(wrap(panel(en, { showToast })));
+  await act(async () => save.resolve(ko));
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith("X · KO: 다른 곳에서 이 초안을 먼저 바꿔 처리하지 못했습니다. 최신 내용을 확인해 주세요."));
+});
+
+it("says a superseded copy was only saved when the newer copy failed", async () => {
+  const save = deferred<Draft>();
+  post.mockImplementationOnce(() => save.promise).mockRejectedValue(new Error("offline"));
+  const showToast = vi.fn();
+  const view = render(wrap(panel(ko, { showToast })));
+  fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+  view.rerender(wrap(panel(en, { showToast })));
+  fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("offline"));
+  await act(async () => save.resolve({ ...ko, updatedAt: 14 }));
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith("X · KO: 저장했지만 복사하지 않았습니다. 뒤에 누른 다른 복사가 있습니다."));
+  expect(writeText).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["fails", true, "X · KO: 저장하지 못했습니다. offline"],
+  ["succeeds", false, "X · KO: 링크를 고쳤습니다."],
+])("names the post when correcting its link %s after switching language", async (_, fails, message) => {
+  const save = deferred<void>();
+  patch.mockImplementation(() => save.promise.then(() => { if (fails) throw new Error("offline"); return {}; }));
+  const showToast = vi.fn();
+  const published = { id: 5, candidateId: 1, draftId: 1, channel: "x", lang: "ko", url: "https://x.com/example/status/1", publishedAt: 1 } as unknown as Publication;
+  const view = render(wrap(panel(ko, { showToast, publications: [published] })));
+  fireEvent.click(screen.getByRole("button", { name: "링크 고치기" }));
+  fireEvent.click(screen.getByRole("button", { name: "링크 저장" }));
+  view.rerender(wrap(panel(en, { showToast })));
+  await act(async () => save.resolve());
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith(message));
+});
+
+it("names a custom channel by the label the user gave it", async () => {
+  post.mockImplementation(async (_: string, i: { markCopied: boolean; body: string }) => ({ ...ko, body: i.body, status: i.markCopied ? "copied" : "proposed", updatedAt: 20 }));
+  const showToast = vi.fn();
+  const preset = { id: "custom_team", label: "팀 뉴스레터", defaultLangs: ["ko", "en"], maxChars: null, hasTitle: false, rules: "Facts only.", mediaHint: "", composeUrl: "", runbook: [] } as unknown as Parameters<typeof DraftPanel>[0]["preset"];
+  render(wrap(panel({ ...ko, channel: "custom_team" }, { showToast, channel: "custom_team", preset })));
+  fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/^팀 뉴스레터 · KO 글을 복사했습니다/)));
 });

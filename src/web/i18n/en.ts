@@ -905,6 +905,8 @@ export const en: Record<string, string> = {
   "복사했습니다. 채널에 게시한 뒤 아래에 링크를 남겨주세요.": "Copied. After posting to the channel, leave the link below.",
   "{target} 글을 복사했습니다. 채널에 게시한 뒤 {target} 화면에 링크를 남겨주세요.": "Copied the {target} post. After posting to the channel, leave the link on the {target} screen.",
   "수정한 내용을 저장했습니다.": "Edits saved.",
+  "저장했지만 복사하지 않았습니다. 뒤에 누른 다른 복사가 있습니다.": "Saved, but not copied because you started another copy after it.",
+  "다른 곳에서 이 초안을 먼저 바꿔 처리하지 못했습니다. 최신 내용을 확인해 주세요.": "Not done: this draft was changed elsewhere first. Check the latest version.",
   "복사는 완료했지만 저장하지 못했습니다. 내용을 유지한 채 다시 저장해 주세요.":
     "Copied, but couldn't save. Keep the content and save again.",
   "복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하거나 수정 화면에서 직접 복사해 주세요.":

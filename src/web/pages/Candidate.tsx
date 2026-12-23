@@ -56,6 +56,11 @@ export default function Candidate() {
   const [tab, setTab] = useState<string | null>(null); // channel
   const [langByCh, setLangByCh] = useState<Record<string, string>>({});
   const [toast, showToast] = useToast();
+  // 글감을 옮겨도 이 화면과 알림은 그대로 남는다. 앞 글감에서 시작한 작업의 결과에는 그 글감 제목을 붙인다.
+  const shownCid = useRef(cid);
+  useEffect(() => {
+    shownCid.current = cid;
+  }, [cid]);
 
   const draftsByTarget = useMemo(() => {
     const m = new Map<string, Draft[]>();
@@ -441,7 +446,7 @@ export default function Candidate() {
               drafts={draftsByTarget.get(curKey) ?? []}
               publications={publications.filter((p) => p.channel === current.channel && (p.lang ?? current.lang) === current.lang)}
               busy={busy === `draft:${curKey}` || busy === "draft"}
-              showToast={showToast}
+              showToast={(message) => showToast(shownCid.current === cid ? message : `${c.title} — ${message}`)}
               evidence={e}
               sourceLink={e.repoUrl}
               homepage={e.homepage}
