@@ -132,7 +132,12 @@ async function anthropicCall(apiKey: string, model: string, req: LlmRequest, sig
     system: req.system,
     messages: [{ role: "user", content: req.user }],
     output_config: { format: { type: "json_schema", schema: req.schema } },
-  } as never, { signal });
+  } as never, { signal }).catch((e: unknown) => {
+    // SDK 오류를 다른 제공사와 같은 모양으로 바꾼다. 그대로 두면 과부하·한도·시간 초과가 모두 "API 키 확인"으로 안내된다.
+    signal?.throwIfAborted();
+    if (e instanceof Anthropic.APIError && e.status) throw new LlmError(`${model} → ${e.status}: ${e.message.slice(0, 300)}`, e.status, e.status === 429 || e.status >= 500);
+    throw e;
+  });
   if (res.stop_reason === "refusal") throw new LlmError("anthropic refusal");
   const text = res.content.find((b) => b.type === "text")?.text ?? "";
   const cached = (res.usage as { cache_read_input_tokens?: number }).cache_read_input_tokens ?? 0;
