@@ -166,13 +166,17 @@ it("translates the two-language notice an older server stored, once the server i
   expect(shown).not.toContain("The local worker");
 });
 
+const DIGEST = JSON.stringify({ highlights: ["Adds a watch option."], sessionStory: "", releaseSummary: "" });
 it.each([
   ["a code without a sentence", { errorCode: "agent_login" }],
   ["a code next to a result", { errorCode: "agent_login", resultJson: "{}" }],
   ["an empty code", { errorCode: "", error: "Not logged in" }],
   ["a null code", { errorCode: null, error: "Not logged in" }],
   ["an overlong code", { errorCode: "x".repeat(101), error: "Not logged in" }],
-])("records the failure when a worker sends %s", async (_name, sent) => {
+  ["an empty code next to a result", { errorCode: "", resultJson: DIGEST }, "agent_failed"],
+  ["an overlong code next to a result", { errorCode: "x".repeat(101), resultJson: DIGEST }, "agent_failed"],
+  ["a code of the wrong type next to a result", { errorCode: 5, resultJson: DIGEST }, "agent_failed"],
+] as [string, object, string?][])("records the failure when a worker sends %s", async (_name, sent, stored = "agent_login") => {
   await failure("openai", offline);
   const { id } = ctx.db.select().from(schema.llmJobs).get()!;
   const claimToken = "7a1b8a52-6f0e-4a43-9a53-0d1c2b3a4f5e";
@@ -180,5 +184,14 @@ it.each([
   const res = await createApp(ctx, loadConfig({ SOMUN_TOKEN: "t" })).request(`/api/jobs/${id}/complete`, { method: "POST", headers: { Authorization: "Bearer t", "Content-Type": "application/json" }, body: JSON.stringify({ claimToken, ...sent }) });
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ applied: false });
-  expect(ctx.db.select().from(schema.llmJobs).get()).toMatchObject({ status: "failed", error: "agent_login" });
+  expect(ctx.db.select().from(schema.llmJobs).get()).toMatchObject({ status: "failed", error: stored });
+});
+
+it("applies a result that comes with a null code", async () => {
+  await failure("openai", offline);
+  const { id } = ctx.db.select().from(schema.llmJobs).get()!;
+  const claimToken = "7a1b8a52-6f0e-4a43-9a53-0d1c2b3a4f5e";
+  ctx.db.update(schema.llmJobs).set({ executor: "local", status: "claimed", claimToken, claimedAt: Date.now(), error: null }).where(eq(schema.llmJobs.id, id)).run();
+  const res = await createApp(ctx, loadConfig({ SOMUN_TOKEN: "t" })).request(`/api/jobs/${id}/complete`, { method: "POST", headers: { Authorization: "Bearer t", "Content-Type": "application/json" }, body: JSON.stringify({ claimToken, errorCode: null, resultJson: DIGEST }) });
+  expect(await res.json()).toEqual({ applied: true });
 });

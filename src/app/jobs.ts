@@ -69,9 +69,9 @@ export function holdsClaim(ctx: AppContext, ownerId: string, id: number, claimTo
   return Boolean(j && j.executor === executor && j.claimToken === claimToken && j.status === "claimed" && j.claimedAt !== null && j.claimedAt > Date.now() - JOB_LEASE_MS);
 }
 
-export function completeJob(ctx: AppContext, ownerId: string, id: number, input: { claimToken: string; resultJson?: string; error?: string; errorCode?: string; model?: string }, executor: "local" | "server" = "local"): { applied: boolean } {
+export function completeJob(ctx: AppContext, ownerId: string, id: number, input: { claimToken: string; resultJson?: string; error?: string; errorCode?: string | null; model?: string }, executor: "local" | "server" = "local"): { applied: boolean } {
   // 로컬 워커는 이유를 코드로 보낸다. 코드만 왔거나 코드가 비어 있어도 실패를 놓치지 않게 하나로 합친다.
-  if (executor === "local") input = { ...input, error: input.errorCode || input.error };
+  if (executor === "local") input = { ...input, error: input.errorCode || input.error || (input.errorCode === "" ? "agent_failed" : undefined) };
   // Publish only committed changes. The next pipeline jobs are persisted in the same transaction.
   const events: (ChangeEvent & { ownerId: string })[] = [];
   const bus = new EventEmitter();
