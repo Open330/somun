@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { eq } from "drizzle-orm";
 import pino from "pino";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openDb, schema } from "../infra/db/index.js";
@@ -6,7 +7,7 @@ import { createApp } from "../server/app.js";
 import { loadConfig } from "../server/config.js";
 import type { AppContext } from "./context.js";
 import { processServerJob } from "./generation-worker.js";
-import { generationStatus } from "./jobs.js";
+import { generationStatus, JOB_LEASE_MS, MAX_JOB_ATTEMPTS } from "./jobs.js";
 
 // 공급자 코드는 그대로 두고 네트워크만 합성 응답으로 바꿔, 사용자에게 보이는 실패 이유를 본다.
 let ctx: AppContext;
@@ -15,10 +16,11 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); ctx.db.$client.close(); });
 
-async function failure(provider: "openai" | "anthropic", respond: (init: RequestInit) => Promise<Response>, signal?: AbortSignal) {
+type Provider = "openai" | "anthropic" | "gemini";
+async function failure(provider: Provider, respond: (init: RequestInit) => Promise<Response>, signal?: AbortSignal, more: { llm?: Record<string, unknown>; locale?: "ko" | "en" } = {}) {
   vi.stubGlobal("fetch", vi.fn((_url: unknown, init: RequestInit) => respond(init)));
   const app = createApp(ctx, loadConfig({ SOMUN_TOKEN: "t" })), headers = { Authorization: "Bearer t", "Content-Type": "application/json" };
-  expect((await app.request("/api/settings", { method: "PATCH", headers, body: JSON.stringify({ llm: { provider, apiKey: "synthetic" } }) })).status).toBe(200);
+  expect((await app.request("/api/settings", { method: "PATCH", headers, body: JSON.stringify({ llm: { provider, apiKey: "synthetic", ...more.llm }, ...(more.locale ? { ui: { locale: more.locale } } : {}) }) })).status).toBe(200);
   const { id } = ctx.db.insert(schema.candidates).values({ ownerId: "local", repo: "a/b", title: "Fix", type: "release", key: "k", evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", highlights: ["Fixes CRLF positions."] }, createdAt: 1, updatedAt: 1 }).returning().get();
   expect((await app.request(`/api/candidates/${id}/redraft`, { method: "POST", headers, body: JSON.stringify({ targets: [{ channel: "x", lang: "ko" }], introduction: false }) })).status).toBe(202);
   await processServerJob(ctx, signal);
@@ -36,4 +38,56 @@ it.each(["openai", "anthropic"] as const)("%s rate limits keep their HTTP status
 });
 it.each(["openai", "anthropic"] as const)("%s timeouts are reported as timeouts", async (provider) => {
   expect(await failure(provider, hang, AbortSignal.timeout(50))).toBe("생성 제한 시간을 넘겼거나 서버가 종료되었습니다. 다시 시도해 주세요.");
+});
+
+const offline = async () => { throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED 10.0.0.7:8443"), { code: "ECONNREFUSED" }) }); };
+const answer = (text: string) => async () => Response.json({ type: "message", role: "assistant", content: text ? [{ type: "text", text }] : [], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 }, choices: [{ message: { content: text } }] });
+const html = async () => new Response("<html>proxy</html>", { headers: { "Content-Type": "text/html" } });
+const SECRET = "sk-synthetic-secret", INTERNAL = "http://10.0.0.7:8443/v1";
+const TEXT = {
+  key: ["모델을 호출할 API 키가 등록되어 있지 않습니다. 설정에서 키를 등록하거나 로컬 워커를 선택해 주세요.", "No API key is set for the model. Add a key in settings, or choose a local worker."],
+  offline: ["모델 서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하고, 계속되면 설정에서 다른 모델을 선택해 주세요.", "Could not connect to the model server. Try again later, and if it keeps happening, choose another model in settings."],
+  address: ["모델 서버에 연결하지 못했습니다. 서버가 켜져 있는지, 설정의 모델 주소(baseUrl)가 맞는지 확인한 뒤 다시 시도해 주세요.", "Could not connect to the model server. Check that it is running and that the model address (baseUrl) in settings is correct, then try again."],
+  output: ["모델의 답이 비었거나 형식이 맞지 않아 쓰지 못했습니다. 다시 시도하고, 계속되면 설정에서 다른 모델을 선택해 주세요.", "The model's answer was empty or malformed, so it could not be used. Try again, and if it keeps happening, choose another model in settings."],
+  lost: ["작업이 여러 번 도중에 끊겨 중단했습니다. 로컬 워커를 쓴다면 켜져 있는지 확인한 뒤 다시 시도해 주세요.", "The job was interrupted several times, so it stopped. If you use a local worker, check that it is running, then try again."],
+} as const;
+
+it.each([
+  ["openai without a key", "openai", offline, { apiKey: "" }, TEXT.key],
+  ["anthropic without a key", "anthropic", offline, { apiKey: "" }, TEXT.key],
+  ["gemini without any key", "gemini", offline, { apiKey: "" }, TEXT.key],
+  ["openai offline", "openai", offline, { apiKey: SECRET }, TEXT.offline],
+  ["gemini offline", "gemini", offline, { apiKey: SECRET }, TEXT.offline],
+  ["a custom address offline", "openai", offline, { apiKey: SECRET, baseUrl: INTERNAL }, TEXT.address],
+  ["an empty answer (openai)", "openai", answer(""), { apiKey: SECRET }, TEXT.output],
+  ["an empty answer (anthropic)", "anthropic", answer(""), { apiKey: SECRET }, TEXT.output],
+  ["prose instead of JSON", "anthropic", answer("Sorry"), { apiKey: SECRET }, TEXT.output],
+  ["cut-off JSON", "openai", answer('{"highlights":["a"'), { apiKey: SECRET }, TEXT.output],
+  ["JSON of another shape", "openai", answer('{"foo":1}'), { apiKey: SECRET }, TEXT.output],
+  ["a web page instead of an API", "openai", html, { apiKey: SECRET, baseUrl: INTERNAL }, TEXT.output],
+] as const)("explains %s in Korean and English without addresses or keys", async (_name, provider, respond, llm, [ko, en]) => {
+  for (const [locale, text] of [["ko", ko], ["en", en]] as const) {
+    ctx.db.delete(schema.llmJobs).run(); ctx.db.delete(schema.candidates).run();
+    const shown = await failure(provider, respond, undefined, { llm, locale });
+    expect(shown).toBe(text);
+    expect(shown).not.toMatch(/10\.0\.0\.7|8443|sk-|ECONNREFUSED/);
+  }
+});
+
+it("reports a dropped Claude connection as a connection problem", async () => {
+  // SDK는 연결 실패를 두 번 더 시도한다. 그 대기를 건너뛰려고 시간을 앞당긴다.
+  vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 500 });
+  try { expect(await failure("anthropic", offline)).toBe(TEXT.offline[0]); } finally { vi.useRealTimers(); }
+});
+
+it("explains a job whose worker kept disappearing, and errors stored by older versions", async () => {
+  await failure("openai", http(500));
+  const job = ctx.db.select().from(schema.llmJobs).get()!;
+  const show = () => generationStatus(ctx, "local", job.candidateId)[0].error;
+  ctx.db.update(schema.llmJobs).set({ status: "claimed", attempts: MAX_JOB_ATTEMPTS, claimedAt: Date.now() - JOB_LEASE_MS - 1, claimToken: "x", error: null, finishedAt: null }).where(eq(schema.llmJobs.id, job.id)).run();
+  expect(show()).toBe(TEXT.lost[0]);
+  for (const [old, text] of [["invalid job result", TEXT.output], ["no result", TEXT.output], ["worker lease expired; attempt limit reached", TEXT.lost]] as const) {
+    ctx.db.update(schema.llmJobs).set({ status: "failed", error: old }).where(eq(schema.llmJobs.id, job.id)).run();
+    expect(show()).toBe(text[0]);
+  }
 });

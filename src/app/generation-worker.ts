@@ -7,7 +7,7 @@ import { introFactsEligible, introFactsHint } from "./intro-pipeline.js";
 import { channelSpec, type Channel } from "../core/channels.js";
 import { asc, eq, inArray, and } from "drizzle-orm";
 import { schema } from "../infra/db/index.js";
-import { LlmError, modelFor, runLlm } from "../infra/llm/providers.js";
+import { LlmError, llmFailureKind, modelFor, runLlm } from "../infra/llm/providers.js";
 import { recordLlmUsage } from "./llm-usage.js";
 import { llmCallOptions } from "./llm-gateway.js";
 import { guardsModelEndpoint } from "./net-policy.js";
@@ -15,7 +15,7 @@ import { isBlockedError } from "../infra/net.js";
 import { localeOf, say } from "./i18n.js";
 import type { AppContext } from "./context.js";
 import { SIDE_JOB_KINDS } from "../shared/types.js";
-import { claimJob, completeJob, pendingJobs } from "./jobs.js";
+import { claimJob, completeJob, pendingJobs, unusableOutput } from "./jobs.js";
 import { getSettings } from "./settings.js";
 import { keyPoolOps, recentUpstreamFailure } from "./keys.js";
 import { readSourceExcerptResult } from "./source-excerpt.js";
@@ -230,7 +230,7 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
       completeJob(ctx, ownerId, job.id, { claimToken: claim.claimToken, resultJson: JSON.stringify(res.json), model: `${res.provider}/${res.model}${res.keyLabel ? `@${res.keyLabel}` : ""}` }, "server");
     } catch (err) {
       // Upstream error bodies may echo credentials; persist only a bounded diagnostic.
-      const lc = settings.ui?.locale;
+      const lc = settings.ui?.locale, failure = llmFailureKind(err);
       // 제한 시간을 넘긴 원인이 모델의 서버 오류(503 등)였다면 그렇게 알린다. "다시 시도"만으로는 사용자가 기다릴지 모델을 바꿀지 판단할 수 없다.
       const upstream = config.provider === "gemini" && !config.apiKey ? recentUpstreamFailure(ctx, modelFor(config, modelKind)) : undefined;
       const error = err instanceof SharedQuotaError ? err.message : err instanceof Error && ["TimeoutError", "AbortError"].includes(err.name)
@@ -249,6 +249,12 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
         })()
         : err instanceof LlmError && err.status && err.status >= 500 ? say(lc, `모델 서버가 응답하지 못했습니다(HTTP ${err.status}). 잠시 뒤 다시 시도하거나 설정에서 다른 모델 또는 로컬 워커를 선택해 주세요.`, `The model server could not respond (HTTP ${err.status}). Try again later, or choose another model or a local worker in settings.`)
         : err instanceof LlmError && err.status ? say(lc, `모델 요청 실패 (HTTP ${err.status}). 모델 설정과 사용 한도를 확인한 뒤 다시 시도해 주세요.`, `Model request failed (HTTP ${err.status}). Check the model settings and usage limits, then try again.`)
+        : failure === "missing_key" ? say(lc, "모델을 호출할 API 키가 등록되어 있지 않습니다. 설정에서 키를 등록하거나 로컬 워커를 선택해 주세요.", "No API key is set for the model. Add a key in settings, or choose a local worker.")
+        : failure === "unreachable" ? config.provider === "openai" && config.baseUrl?.trim()
+          ? say(lc, "모델 서버에 연결하지 못했습니다. 서버가 켜져 있는지, 설정의 모델 주소(baseUrl)가 맞는지 확인한 뒤 다시 시도해 주세요.", "Could not connect to the model server. Check that it is running and that the model address (baseUrl) in settings is correct, then try again.")
+          : say(lc, "모델 서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하고, 계속되면 설정에서 다른 모델을 선택해 주세요.", "Could not connect to the model server. Try again later, and if it keeps happening, choose another model in settings.")
+        : failure === "refused" ? say(lc, "모델이 이 글감에 대한 답을 거절했습니다. 지침을 바꾸거나 설정에서 다른 모델을 선택해 주세요.", "The model declined to answer for this candidate. Change the instructions or choose another model in settings.")
+        : failure === "bad_output" ? unusableOutput(lc)
         : say(lc, "생성하지 못했습니다. 모델 설정·API 키·응답 형식을 확인한 뒤 다시 시도해 주세요.", "Generation failed. Check the model settings, API key, and response format, then try again.");
       completeJob(ctx, ownerId, job.id, { claimToken: claim.claimToken, error }, "server");
       if (!mainRecorded && !(err instanceof SharedQuotaError)) recordLlmUsage(ctx, ownerId, config, started, { failedModel: modelFor(config, modelKind), error: err });
