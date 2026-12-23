@@ -141,3 +141,17 @@ it("classifies raw errors from older local workers, on arrival and in stored row
   ctx.db.update(schema.llmJobs).set({ status: "failed", error: claimed }).where(eq(schema.llmJobs.id, id)).run();
   expect(show()).toBe(claimed);
 });
+
+it("shows a general reason for codes this version does not know", async () => {
+  await failure("openai", offline);
+  const { id, candidateId } = ctx.db.select().from(schema.llmJobs).get()!;
+  const show = () => generationStatus(ctx, "local", candidateId)[0].error;
+  for (const [executor, text] of [["local", "로컬 워커가 작업을 끝내지 못했습니다."], ["server", "작업을 완료하지 못했습니다."]] as const) {
+    ctx.db.update(schema.llmJobs).set({ executor, status: "failed", error: "agent_from_future" }).where(eq(schema.llmJobs.id, id)).run();
+    expect(show()).toContain(text);
+  }
+  // 더 새 워커가 보낸 모르는 코드도 일반 안내로 저장한다.
+  ctx.db.update(schema.llmJobs).set({ executor: "local", status: "claimed", claimToken: "x", claimedAt: Date.now(), error: null }).where(eq(schema.llmJobs.id, id)).run();
+  completeJob(ctx, "local", id, { claimToken: "x", error: "anything", errorCode: "agent_from_future" });
+  expect(ctx.db.select().from(schema.llmJobs).get()!.error).toBe("agent_failed");
+});

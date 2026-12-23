@@ -1,10 +1,11 @@
-import { classifyAgentError, isRawAgentError, type AgentFailure } from "../core/agent-errors.js";
+import { classifyAgentError, isRawAgentError, looksLikeCode, type AgentFailure } from "../core/agent-errors.js";
 import type { Locale } from "../shared/locale.js";
 import { say } from "./i18n.js";
 
 /** 값이 섞이지 않는 실패 이유. DB에는 코드로 남기고 읽을 때 계정 언어의 문장으로 바꾼다. */
-export type JobFailure = AgentFailure | "missing_key" | "rejected_key" | "unreachable" | "unreachable_address" | "refused" | "not_api" | "not_api_address" | "missing_repo" | "worker_lost";
+export type JobFailure = AgentFailure | "unknown" | "missing_key" | "rejected_key" | "unreachable" | "unreachable_address" | "refused" | "not_api" | "not_api_address" | "missing_repo" | "worker_lost";
 const TEXT: Record<JobFailure, readonly [ko: string, en: string]> = {
+  unknown: ["작업을 완료하지 못했습니다. 다시 시도하고, 계속되면 설정의 모델을 확인해 주세요.", "The job could not be completed. Try again, and if it keeps happening, check the model in settings."],
   missing_key: ["모델을 호출할 API 키가 등록되어 있지 않습니다. 설정에서 키를 등록하거나 로컬 워커를 선택해 주세요.", "No API key is set for the model. Add a key in settings, or choose a local worker."],
   rejected_key: ["모델 서버가 API 키를 받아들이지 않았습니다. 설정에서 키가 맞는지, 이 모델을 쓸 권한이 있는지 확인해 주세요.", "The model server did not accept the API key. Check in settings that the key is correct and has access to this model."],
   unreachable: ["모델 서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하고, 계속되면 설정에서 다른 모델을 선택해 주세요.", "Could not connect to the model server. Try again later, and if it keeps happening, choose another model in settings."],
@@ -30,7 +31,9 @@ const OLD: Record<string, JobFailure> = { "invalid job result": "bad_output", "n
 export function shownError(error: string | null, executor: string, locale: () => Locale): string | undefined {
   if (error === null) return undefined;
   const code = Object.hasOwn(TEXT, error) ? error as JobFailure : Object.hasOwn(OLD, error) ? OLD[error]
-    : executor === "local" && isRawAgentError(error) ? classifyAgentError(error) : undefined;
+    : executor === "local" && isRawAgentError(error) ? classifyAgentError(error)
+    // 더 새 버전이 남긴 코드(서버를 되돌린 경우 등).
+    : looksLikeCode(error) ? executor === "local" ? "agent_failed" : "unknown" : undefined;
   return code ? say(locale(), ...TEXT[code]) : error;
 }
 

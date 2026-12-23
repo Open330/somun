@@ -69,7 +69,7 @@ export function holdsClaim(ctx: AppContext, ownerId: string, id: number, claimTo
   return Boolean(j && j.executor === executor && j.claimToken === claimToken && j.status === "claimed" && j.claimedAt !== null && j.claimedAt > Date.now() - JOB_LEASE_MS);
 }
 
-export function completeJob(ctx: AppContext, ownerId: string, id: number, input: { claimToken: string; resultJson?: string; error?: string; model?: string }, executor: "local" | "server" = "local"): { applied: boolean } {
+export function completeJob(ctx: AppContext, ownerId: string, id: number, input: { claimToken: string; resultJson?: string; error?: string; errorCode?: string; model?: string }, executor: "local" | "server" = "local"): { applied: boolean } {
   // Publish only committed changes. The next pipeline jobs are persisted in the same transaction.
   const events: (ChangeEvent & { ownerId: string })[] = [];
   const bus = new EventEmitter();
@@ -87,7 +87,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
       return { applied: false };
     }
     if (input.error || !input.resultJson) {
-      ctx.db.update(schema.llmJobs).set({ status: "failed", error: !input.error ? why("bad_output") : executor === "local" ? classifyAgentError(input.error) : input.error, finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
+      ctx.db.update(schema.llmJobs).set({ status: "failed", error: !input.error ? why("bad_output") : executor === "local" ? classifyAgentError(input.errorCode ?? input.error) : input.error, finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
     } else {
       let parsed: unknown;
       try {

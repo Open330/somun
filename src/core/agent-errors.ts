@@ -5,6 +5,12 @@
 export const AGENT_FAILURES = ["agent_missing", "agent_login", "agent_limit", "agent_model", "agent_timeout", "agent_offline", "bad_output", "agent_failed"] as const;
 export type AgentFailure = (typeof AGENT_FAILURES)[number];
 
+/** 코드를 모르는 예전 서버가 그대로 보여 줘도 되는 문장. 워커는 계정 언어를 모르므로 두 언어로 쓴다. */
+export const AGENT_FAILED_NOTICE = "로컬 워커가 작업을 끝내지 못했습니다. 워커를 실행한 터미널에서 이유를 확인해 주세요. / The local worker could not finish the job. Check the terminal running the worker for the reason.";
+
+/** 문장이 아니라 코드로 보이는 값(agent_login 등). 다른 버전이 남긴 모르는 코드를 화면에 내지 않으려고 본다. */
+export const looksLikeCode = (error: string): boolean => /^[a-z]+(?:_[a-z0-9]+)+$/.test(error);
+
 /** 원문을 분류한다. 이미 분류된 코드는 그대로 둔다. 모르는 원문은 agent_failed. */
 export function classifyAgentError(raw: string): AgentFailure {
   const known = AGENT_FAILURES.find((code) => code === raw);
