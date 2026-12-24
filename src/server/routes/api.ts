@@ -97,9 +97,9 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
       trackLinks: z.boolean().optional(),
     }));
     const { keepApiKey, guideBase, ...patch } = input;
-    // 업데이트 전에 열어 둔 화면은 guideBase 없이 문체 전체를 보낸다. 그사이 바뀐 지침을 덮지 않는다.
+    // 업데이트 전에 열어 둔 화면은 guideBase 없이 문체 전체를 보낸다. 그사이 바뀐 지침을 덮거나 지운 지침을 되살리지 않는다.
     const stored = getSettings(ctx, c.get("ownerId"));
-    if (guideBase === undefined && patch.voice?.guide !== undefined && stored.voice.guide && patch.voice.guide !== stored.voice.guide)
+    if (guideBase === undefined && patch.voice?.guide !== undefined && patch.voice.guide !== stored.voice.guide)
       throw new GenerationConflictError(say(stored.ui?.locale ?? "ko", "열어 둔 화면이 예전 버전이라 저장하지 않았습니다. 쓴 내용을 복사해 두고 새로고침한 뒤 다시 저장해 주세요.", "Not saved: this page is from an older version. Copy your text, reload, then save again."));
     if (patch.llm) await assertModelEndpoint(ctx, c.get("ownerId"), patch.llm);
     return c.json(updateSettings(ctx, c.get("ownerId"), patch, keepApiKey ?? true, guideBase));

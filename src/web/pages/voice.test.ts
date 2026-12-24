@@ -273,7 +273,6 @@ it("does not let a tab from before the update replace a guide it has not seen", 
   const old = (voice: object) =>
     fetch("/api/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voice }) });
   const opened = saved();
-  expect((await old({ ...opened, guide: "처음 지침" })).status).toBe(200); // 덮을 지침이 없다
   updateSettings(ctx, "local", { voice: { guide: "다른 창의 지침" } });
   for (const voice of [
     { ...opened, guide: "옛 탭에서 쓴 지침" },
@@ -287,4 +286,25 @@ it("does not let a tab from before the update replace a guide it has not seen", 
   expect((await old({ ...saved(), useExamples: false })).status).toBe(200);
   expect((await old({ preset: "plain" })).status).toBe(200);
   expect(saved()).toMatchObject({ guide: "다른 창의 지침", useExamples: false, preset: "plain" });
+});
+
+it("does not let a tab from before the update bring back a guide cleared elsewhere", async () => {
+  const old = (voice: object) =>
+    fetch("/api/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voice }) });
+  updateSettings(ctx, "local", { voice: { guide: "지운 지침" } });
+  const opened = saved();
+  await open();
+  type(guideBox(), "");
+  await click("지침 저장");
+  await waitFor(() => expect(saved().guide).toBe(""));
+  // 예전 화면은 프리셋이나 예시 설정만 바꿔도 열 때 받은 지침을 함께 보낸다.
+  for (const voice of [
+    { ...opened, useExamples: false },
+    { ...opened, guide: "지운 지침에 덧붙인 줄" },
+  ])
+    expect((await old(voice)).status).toBe(409);
+  expect(saved()).toMatchObject({ guide: "", useExamples: true });
+  // 지침을 건드리지 않는 저장은 예전 화면에서도 된다.
+  expect((await old({ ...saved(), useExamples: false })).status).toBe(200);
+  expect(saved()).toMatchObject({ guide: "", useExamples: false });
 });
