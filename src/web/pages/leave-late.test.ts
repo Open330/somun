@@ -82,3 +82,23 @@ it("names the page when a success arrives after leaving", async () => {
     "설정 — 보냈습니다. Discord를 확인하세요.",
   ]);
 });
+
+it("does not pull the reader to GitHub when the install link arrives after leaving", async () => {
+  resources.set("/github/app", { configured: true, installUrl: "https://github.com/apps/x" });
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, assign });
+  const install = () => screen.getAllByRole("button", { name: /GitHub 연결/ })[0];
+  const link = { url: "https://github.com/apps/x/installations/new?state=s" };
+  try {
+    expect(await (await start(Connectors, "", install, true)).succeed(link)).toEqual([
+      "연결 관리 — GitHub 연결 페이지로 이동하지 않았습니다. 계속하려면 연결 관리에서 다시 눌러 주세요.",
+    ]);
+    expect(assign).not.toHaveBeenCalled();
+    cleanup();
+    send.mockClear();
+    expect(await (await start(Connectors, "", install, false)).succeed(link)).toEqual([]);
+    expect(assign).toHaveBeenCalledExactlyOnceWith(link.url);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

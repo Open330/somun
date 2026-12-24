@@ -53,7 +53,8 @@ export default function Connectors() {
   const startInstall = async () => {
     try {
       const { url } = await post<{ url: string }>("/github/install-link");
-      window.location.assign(url);
+      // 기다리는 사이 다른 화면으로 떠났으면 끌고 가지 않는다.
+      if (!late(t("GitHub 연결 페이지로 이동하지 않았습니다. 계속하려면 연결 관리에서 다시 눌러 주세요."))) window.location.assign(url);
     } catch (err) {
       setNotice({ text: `${t("연결을 변경하지 못했습니다.")} ${(err as Error).message}`, error: true });
     }
