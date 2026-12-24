@@ -219,6 +219,20 @@ describe("first useful outcome", () => {
     expect(post).toHaveBeenCalledWith("/collect");
     expect(screen.getByRole("link", { name: "연결 확인" })).toBeTruthy();
   });
+  it("says what becomes a candidate when the first check found none", () => {
+    const source = { id: 1, kind: "github", targets: ["a/b"], enabled: true, lastPolledAt: Date.now() };
+    set("/sources", [source]);
+    render(wrap(createElement(Inbox)));
+    expect(screen.queryByText("연결 준비가 끝났어요")).toBeNull();
+    expect(screen.getByText("아직 글감이 될 변경이 없어요")).toBeTruthy();
+    expect(screen.getByText(/최근 7일에 병합된 PR 3개/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "다른 저장소나 블로그 연결" }).getAttribute("href")).toBe("/connectors");
+    cleanup();
+    // 읽지 못한 것을 변경이 없는 것으로 말하지 않는다.
+    set("/sources", [{ ...source, lastError: "GitHub repository unavailable: a/b" }]);
+    render(wrap(createElement(Inbox)));
+    expect(screen.getByText("연결한 소스를 읽지 못했어요")).toBeTruthy();
+  });
   it("tells the user a long check continues in the background instead of failing", async () => {
     set("/sources", [{ id: 1, kind: "github", targets: ["a/b"], enabled: true }]);
     post.mockResolvedValue({ pending: true });
