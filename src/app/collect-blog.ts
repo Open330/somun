@@ -124,6 +124,12 @@ async function read(ctx: AppContext, ownerId: string, url: string, signal: Abort
   return { status: 0 };
 }
 
+/** 첫 화면을 읽지 못하게 막은 블로그의 RSS가 보통 있는 주소. Medium은 주소 앞쪽에 /feed가 들어간다. */
+function usualFeed(address: string): string {
+  const { origin, hostname, pathname } = new URL(address), name = pathname.split("/")[1];
+  return hostname.replace(/^www\./, "") === "medium.com" && name ? `https://medium.com/feed/${name}` : `${origin}/feed`;
+}
+
 /**
  * 블로그를 연결할 때 넣은 주소에서 수집할 피드 주소를 찾는다. 피드면 그대로, 웹 페이지면 페이지가 알려 주는 피드를 쓴다.
  * 사이트 첫 화면을 넣었을 때만 흔한 주소(티스토리 등)도 열어 본다. 하위 주소에서 짐작하거나, 없는 블로그라 첫 화면으로
@@ -132,6 +138,12 @@ async function read(ctx: AppContext, ownerId: string, url: string, signal: Abort
 export async function resolveFeed(ctx: AppContext, ownerId: string, address: string, signal: AbortSignal): Promise<string> {
   const locale = localeOf(ctx, ownerId);
   const page = await read(ctx, ownerId, address, signal);
+  if ("status" in page && [401, 403, 429, 999].includes(page.status)) {
+    const feed = usualFeed(address);
+    throw new InvalidInputError(say(locale,
+      `이 블로그는 자동으로 주소를 읽지 못하게 막고 있습니다(HTTP ${page.status}). RSS 주소를 직접 넣어 주세요. 보통 이 주소입니다: ${feed} 열리지 않으면 블로그의 RSS·구독 링크를 확인해 주세요.`,
+      `This blog blocks automatic reading (HTTP ${page.status}). Enter its RSS address instead. It is usually: ${feed} If that doesn't open, look for an RSS or subscribe link on the blog.`));
+  }
   if ("status" in page) {
     const why = page.status ? ` (HTTP ${page.status})` : "";
     throw new InvalidInputError(say(locale, `블로그 주소를 열지 못했습니다${why}. 주소를 확인해 주세요.`, `Couldn't open that blog address${why}. Check it and try again.`));
