@@ -24,16 +24,30 @@ const entities = (s: string): string => s.replace(/&amp;/g, "&").replace(/&lt;/g
 const INSIDE = `(?:=\\s*(?:"[^"]*"|'[^']*')|[^<>=]+|=){1,200}`;
 const TAG = new RegExp(`<${INSIDE}>?`, "g"), LINK = new RegExp(`<link(?=\\s)${INSIDE}`, "gi");
 
-function unescape(s: string): string {
+const NAMED: Record<string, string> = { nbsp: " ", hellip: "\u2026", ndash: "\u2013", mdash: "\u2014", lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201c", rdquo: "\u201d", middot: "\u00b7" };
+/** 사람이 읽을 글자. 워드프레스는 제목의 따옴표와 &를 &#8217; 같은 숫자로 보낸다. 글자가 아닌 번호는 그대로 둔다. */
+const characters = (s: string): string => entities(s)
+  .replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (raw, hex?: string, dec?: string) => {
+    const code = hex ? parseInt(hex, 16) : Number(dec);
+    return code < 32 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? raw : String.fromCodePoint(code);
+  })
+  .replace(/&(nbsp|hellip|[nm]dash|[lr][sd]quo|middot);/g, (_, name: string) => NAMED[name]);
+const stripTags = (s: string): string => s.replace(TAG, (m) => (m.endsWith(">") ? " " : m));
+const stripComments = (s: string): string => s.split("<!--").map((part, i) => { if (!i) return part; const end = part.indexOf("-->"); return end < 0 ? `<!--${part}` : ` ${part.slice(end + 3)}`; }).join("");
+
+/** address: 저장한 글과 비교하는 주소라 읽는 방식을 바꾸지 않는다. html: 태그까지 이스케이프해 보낸 본문이면 풀어서 태그를 뺀다. */
+function unescape(s: string, kind: "text" | "html" | "address"): string {
   const parts = s.split("]]>"), last = parts.pop();
   const plain = parts.map((part) => { const i = part.indexOf(CDATA); return i < 0 ? `${part}]]>` : part.slice(0, i) + part.slice(i + CDATA.length); }).join("") + last;
-  return entities(plain.replace(TAG, (m) => (m.endsWith(">") ? " " : m))).replace(/\s+/g, " ").trim();
+  const bare = stripTags(stripComments(plain));
+  const text = kind === "address" ? entities(bare) : characters(bare);
+  return (kind === "html" && bare === plain ? stripTags(stripComments(text)) : text).replace(/\s+/g, " ").trim();
 }
-function tag(block: string, name: string): string | undefined {
+function tag(block: string, name: string, kind: "text" | "html" | "address" = "text"): string | undefined {
   const open = new RegExp(`<${name}(?:\\s[^<>]*)?>`, "i").exec(block);
   if (!open) return undefined;
   const rest = block.slice(open.index + open[0].length), end = rest.search(new RegExp(`</${name}>`, "i"));
-  return end < 0 ? undefined : unescape(rest.slice(0, end));
+  return end < 0 ? undefined : unescape(rest.slice(0, end), kind);
 }
 /** <name>…</name> 묶음들. */
 function blocksOf(xml: string, name: string): string[] {
@@ -60,10 +74,10 @@ export function parseFeed(xml: string): FeedItem[] {
     if (isAtom) {
       const links = [...linkTags(b)].filter((link) => link.href);
       url = (links.find(isAlternate) ?? links[0])?.href ?? "";
-    } else url = tag(b, "link") ?? tag(b, "guid") ?? "";
+    } else url = tag(b, "link", "address") ?? tag(b, "guid", "address") ?? "";
     const dateRaw = tag(b, isAtom ? "published" : "pubDate") ?? tag(b, isAtom ? "updated" : "dc:date") ?? "";
     const publishedAt = Date.parse(dateRaw);
-    const summary = (tag(b, isAtom ? "summary" : "description") ?? tag(b, "content") ?? tag(b, "content:encoded") ?? "").slice(0, 1200);
+    const summary = (tag(b, isAtom ? "summary" : "description", "html") ?? tag(b, "content", "html") ?? tag(b, "content:encoded", "html") ?? "").slice(0, 1200);
     if (title && url && !Number.isNaN(publishedAt)) out.push({ title, url, publishedAt, summary: summary || undefined });
   }
   return out;

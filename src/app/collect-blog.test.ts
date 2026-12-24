@@ -40,4 +40,30 @@ describe("parseFeed", () => {
     expect(text(`<img alt="a > b" src="x">hello`)).toBe("hello");
     expect(text("if a < b then <b>stop</b>")).toBe("if a < b then stop");
   });
+
+  describe("text", () => {
+    const read = (title: string, description = "", link = "https://b.test/1") => parseFeed(`<rss><item><title>${title}</title><link>${link}</link><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate><description>${description}</description></item></rss>`)[0];
+
+    it.each([
+      ["It&#8217;s &#038; done", "It\u2019s & done"],
+      ["<![CDATA[It&#8217;s &#x26; done]]>", "It\u2019s & done"],
+      ["Tom &amp; Jerry&amp;#8217;s", "Tom & Jerry\u2019s"],
+      ["a&nbsp;b &ndash; &ldquo;c&rdquo;&hellip;", "a b \u2013 \u201cc\u201d\u2026"],
+      ["The &lt;script&gt; tag", "The <script> tag"],
+      ["&#0; &#xD800; &#x110000; &unknown; R&D", "&#0; &#xD800; &#x110000; &unknown; R&D"],
+    ])("reads the title %s", (raw, title) => expect(read(raw).title).toBe(title));
+
+    it("removes tags from a description whose HTML is escaped, but keeps code written about in HTML", () => {
+      expect(read("t", "&lt;p&gt;It&amp;#8217;s &lt;a href=\"/x\"&gt;here&lt;/a&gt;&lt;/p&gt;").summary).toBe("It\u2019s here");
+      expect(read("t", "<![CDATA[<p>Use &lt;div&gt;</p>]]>").summary).toBe("Use <div>");
+    });
+
+    it("removes comments whatever quotes they contain", () => {
+      expect(read("t", `<![CDATA[<!-- a="b --> hello <b x="1">w</b>]]>`).summary).toBe("hello w");
+    });
+
+    it("keeps addresses as they were, so that known posts are not collected twice", () => {
+      expect(read("t", "", "https://b.test/?a=1&#038;b=2").url).toBe("https://b.test/?a=1&#038;b=2");
+    });
+  });
 });
