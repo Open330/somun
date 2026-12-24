@@ -63,6 +63,7 @@ export default function Inbox() {
   // 같은 저장소의 이전 주 '진행 중' 글감을 펼친 저장소.
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const collectable = (sources ?? []).filter((s) => s.enabled && s.targets.length && ["github", "blog"].includes(s.kind));
+  const unread = collectable.some((s) => s.lastError);
   const latestPoll = Math.max(0, ...collectable.map((s) => s.lastPolledAt ?? 0));
   const counts = useMemo(() => {
     const result = { all: 0, review: 0, fresh: 0, attention: 0, deferred: 0, archived: 0 };
@@ -498,11 +499,27 @@ export default function Inbox() {
           {collectable.length > 0 && (
             <div className="next-action">
               <div>
-                <h2>{t("연결 준비가 끝났어요")}</h2>
-                <p>{t("최근 변경을 가져와 첫 글감을 찾아보세요.")}</p>
+                {!latestPoll ? (
+                  <>
+                    <h2>{t("연결 준비가 끝났어요")}</h2>
+                    <p>{t("최근 변경을 가져와 첫 글감을 찾아보세요.")}</p>
+                  </>
+                ) : (
+                  <>
+                    <h2>{unread ? t("연결한 소스를 읽지 못했어요") : t("아직 글감이 될 변경이 없어요")}</h2>
+                    <p>
+                      {unread
+                        ? t("연결 관리에서 이유를 확인한 뒤 다시 시도해 주세요.")
+                        : t(
+                            "최근 14일의 릴리스, 최근 7일에 병합된 PR 3개 이상, PR 없이 올린 커밋 5개 이상, 최근 30일의 블로그 글이 글감이 됩니다. 오래 쉰 저장소라면 README를 새로 쓰거나 고쳐 올려 보세요. 소개 글감이 생깁니다.",
+                          )}
+                    </p>
+                    <Link to="/connectors">{unread ? t("연결 확인") : t("다른 저장소나 블로그 연결")}</Link>
+                  </>
+                )}
               </div>
               <button className="primary" disabled={busy} onClick={() => void collect()}>
-                {busy ? t("변경 가져오는 중…") : t("첫 글감 가져오기 →")}
+                {busy ? t("변경 가져오는 중…") : latestPoll ? t("다시 확인하기") : t("첫 글감 가져오기 →")}
               </button>
             </div>
           )}

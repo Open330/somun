@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { EventEmitter } from "node:events";
 import pino from "pino";
 import * as homepage from "../infra/homepage.js";
@@ -414,6 +415,25 @@ describe("introduction candidates for never-announced repositories", () => {
     const id = setup({ releases: false });
     await collectGithubSource(ctx, id);
     expect(ctx.db.select().from(schema.candidates).all().map((c) => c.type)).toEqual(["new-repo"]);
+  });
+
+  // GitHub App으로 처음 연결한 사람은 최근 PR이 1~2개뿐이면 글감이 하나도 없어 다음 단계로 갈 수 없었다.
+  it("gives an account's first installation one candidate to start from, and no more", async () => {
+    ctx.db.insert(schema.githubInstallations).values({ installationId: 5, ownerId: "me", account: "me", accountType: "User", repos: ["me/old", "me/two"], createdAt: 1, updatedAt: 1 }).run();
+    vi.stubEnv("GITHUB_APP_ID", "1");
+    vi.stubEnv("GITHUB_APP_PRIVATE_KEY", generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }) as string);
+    const id = setup({ installationId: "5", releases: false });
+    ctx.db.update(schema.sources).set({ targets: ["me/old", "me/two"] }).run();
+    const github = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "synthetic", expires_at: new Date(Date.now() + 3600e3).toISOString() }));
+      const res = await github(url.replace("me/two", "me/old"));
+      return new Response((await res.text()).replaceAll("me/old", url.includes("me/two") ? "me/two" : "me/old"), { status: res.status });
+    });
+    await collectGithubSource(ctx, id);
+    await collectGithubSource(ctx, id);
+    expect(ctx.db.select().from(schema.candidates).all().map((c) => c.type)).toEqual(["new-repo"]);
+    vi.unstubAllEnvs();
   });
 
   it("does not seed without a README to introduce from", async () => {
