@@ -33,6 +33,7 @@ import { addExample, dropDraft, importSeeds, listExamples, recordDraftReview, re
 import { getSettings, getSettingsView, updateSettings } from "../../app/settings.js";
 import { pickWeekly, weeklyPickView } from "../../app/weekly-pick.js";
 import { assertModelEndpoint } from "../../app/net-policy.js";
+import { prProgress } from "../../app/signals.js";
 import { listEnabledSources, listSources, removeSource, upsertSource } from "../../app/sources.js";
 import type { ChangeEvent } from "../../shared/types.js";
 import { TicketStore, type AuthVars } from "../auth.js";
@@ -143,6 +144,7 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
 
   // candidates
   app.get("/candidates", (c) => c.json(listInbox(ctx, c.get("ownerId"))));
+  app.get("/pr-progress", (c) => c.json(prProgress(ctx, c.get("ownerId"))));
   app.get("/candidates/:id", (c) => c.json(getCandidateDetail(ctx, c.get("ownerId"), id(c.req.param("id")))));
   app.post("/candidates/:id/status", async (c) => { setCandidateStatus(ctx, c.get("ownerId"), id(c.req.param("id")), (await body(c, z.object({ status: z.enum(["new", "judged", "drafted", "published", "dropped", "deferred"]) }))).status); return c.body(null, 204); });
   app.post("/candidates/:id/override", async (c) => { const i = await body(c, z.object({ decision: z.enum(["draft", "drop"]), reason, note: z.string().optional() })); overrideJudgment(ctx, c.get("ownerId"), id(c.req.param("id")), i.decision, i.reason, i.note); return c.body(null, 204); });

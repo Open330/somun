@@ -233,6 +233,29 @@ describe("first useful outcome", () => {
     render(wrap(createElement(Inbox)));
     expect(screen.getByText("연결한 소스를 읽지 못했어요")).toBeTruthy();
   });
+  it("says how many more merged PRs a repository needs, with and without other candidates", () => {
+    set("/sources", [{ id: 1, kind: "github", targets: ["a/b"], enabled: true, lastPolledAt: Date.now() }]);
+    set("/pr-progress", [{ repo: "a/b", merged: 2, needed: 1 }]);
+    render(wrap(createElement(Inbox)));
+    const hint = "a/b: 최근 7일에 병합된 PR 2개. 7일 안에 1개가 더 쌓이면 글감이 생깁니다.";
+    expect(screen.getByText(hint)).toBeTruthy();
+    cleanup();
+    set("/candidates", [{ id: 1, title: "A change", repo: "a/x", type: "release", status: "new", evidence: {}, updatedAt: Date.now() }]);
+    render(wrap(createElement(Inbox)));
+    expect(screen.getByText(hint)).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "A change" } });
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+  it("does not ask the user to pick a candidate when the new changes made none", async () => {
+    set("/sources", [{ id: 1, kind: "github", targets: ["a/b"], enabled: true }]);
+    post.mockResolvedValue({ github: { "a/b": 1 } });
+    const view = render(wrap(createElement(Inbox)));
+    fireEvent.click(screen.getByRole("button", { name: /첫 글감 가져오기/ }));
+    await waitFor(() => expect(screen.getByText("새 변경 1건을 가져왔습니다.")).toBeTruthy());
+    set("/candidates", [{ id: 1, title: "A change", repo: "a/x", type: "release", status: "new", evidence: {}, updatedAt: Date.now() }]);
+    view.rerender(wrap(createElement(Inbox)));
+    expect(screen.getByText(/아래에서 글감을 골라보세요/)).toBeTruthy();
+  });
   it("tells the user a long check continues in the background instead of failing", async () => {
     set("/sources", [{ id: 1, kind: "github", targets: ["a/b"], enabled: true }]);
     post.mockResolvedValue({ pending: true });

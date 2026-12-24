@@ -583,6 +583,7 @@ export const en: Record<string, string> = {
   "연결 실패: {message}": "Connection failed: {message}",
   "일부 소스를 확인하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.":
     "Some sources couldn't be checked. Check the connection status and try again.",
+  "새 변경 {n}건을 가져왔습니다.": "New changes collected: {n}.",
   "새 변경 {n}건을 가져왔습니다. 아래에서 글감을 골라보세요.": "Collected {n} new changes. Pick candidates below.",
   "확인을 마쳤습니다. 새로 가져올 변경은 없습니다.": "Check complete. No new changes to collect.",
   "변경을 가져오지 못했습니다.": "Couldn't collect changes.",
@@ -611,6 +612,8 @@ export const en: Record<string, string> = {
   "글감 상태 필터": "Candidate status filter",
   "글감 제목 또는 저장소 검색": "Search candidate titles or repositories",
   "제목 또는 저장소 검색": "Search title or repository",
+  "{repo}: 최근 7일에 병합된 PR {n}개. 7일 안에 {m}개가 더 쌓이면 글감이 생깁니다.":
+    "{repo}: PRs merged in the last 7 days: {n}. Reach 3 within 7 days ({m} more) to get a candidate.",
   "{n}개 글감": "{n} candidates",
   "자동 준비 켜짐": "Auto-prepare on",
   "선택한 글감만 초안 준비": "Prepare drafts for selected only",
