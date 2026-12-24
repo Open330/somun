@@ -10,6 +10,7 @@ import { backfillLedger } from "../app/ledger.js";
 import { assertSecretsReadable, resealSecrets } from "../app/settings.js";
 import { resealGithubApp } from "../app/connectors.js";
 import { logger } from "../infra/logger.js";
+import { blockOutbound } from "../infra/outbound.js";
 import { UsageReporter } from "../infra/usage.js";
 import { SecretBox } from "../infra/secrets.js";
 import { VideoClient } from "../infra/video.js";
@@ -18,6 +19,10 @@ import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 
 const config = loadConfig();
+if (config.SOMUN_BLOCK_OUTBOUND === "true") {
+  blockOutbound((host) => logger.warn({ host }, "outbound request blocked"));
+  logger.warn("SOMUN_BLOCK_OUTBOUND is on: requests outside this machine are blocked (test environments only)");
+}
 const db = openDb(config.dbFile);
 const usage = new UsageReporter(db, logger, { apiUrl: config.JIUN_API_URL, serviceId: config.JIUN_USAGE_SERVICE_ID, serviceKey: config.JIUN_USAGE_KEY });
 // 여러 사람이 로그인하는 배포(JWT)에서는 서버의 특권 자원(서버 토큰의 비공개 저장소, 사설망 주소, 키 풀 상태)을 운영자에게만 준다.

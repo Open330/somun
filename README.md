@@ -149,6 +149,8 @@ npm run seed                    # best-practice voice examples (once)
 npm run push -- --sources omp --days 14   # optional: attach session stats (+ first 120 chars of each first prompt)
 ```
 
+For a test server, set `SOMUN_BLOCK_OUTBOUND=true`: the server then refuses every connection that leaves the machine (models, GitHub, reaction lookups, webhooks) and logs the blocked host, while `localhost` still works. It is off by default; leave it unset in production. It covers the server process only, not local-agent workers or the video server.
+
 Start with one Korean X draft. Choose the first channel and language in Inbox, then add other channels in Settings after finishing a first draft. Existing saved channel settings are preserved.
 
 Add a GitHub source in Settings (`Open330`, `you/repo`), press **Check now** in the Inbox, and read what it found.

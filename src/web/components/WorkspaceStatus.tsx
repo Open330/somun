@@ -206,7 +206,7 @@ export function WorkStatusPanel({ state, candidates }: { state: WorkspaceState; 
               )}
               {job.status === "failed" && (
                 <div className="stack">
-                  <p className="small">{job.error ?? t("작업을 완료하지 못했습니다.")}</p>
+                  <p className="small">{job.error ? t(job.error) : t("작업을 완료하지 못했습니다.")}</p>
                   <div className="row wrap">
                     <button className="sm" disabled={retrying !== null} onClick={() => void retry(job.id)}>
                       {retrying === job.id ? t("접수 중…") : t("다시 시도")}
