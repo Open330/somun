@@ -6,7 +6,7 @@ import { openDb, schema } from "../infra/db/index.js";
 import type { Evidence } from "../shared/types.js";
 import type { AppContext } from "./context.js";
 import { migrateLegacyCandidates } from "./candidates.js";
-import { ingestSignals } from "./signals.js";
+import { ingestSignals, prProgress } from "./signals.js";
 
 const DAY = 86400e3;
 function makeCtx(): AppContext {
@@ -194,4 +194,51 @@ it("keeps same-titled PRs apart and leaves release candidates' PR list to the or
   ingestSignals(ctx, "o", 1, [{ kind: "release", repo: "a/y", ref: "r", title: "a/y v1", payload: { tag: "v1" }, occurredAt: now - 10_000 }], {}, ev("a/y"));
   ingestSignals(ctx, "o", 1, [pr("a/y", 5, "After release"), pr("a/y", 6, "After release 2"), pr("a/y", 7, "After release 3")], { recentPrCount: 3, latestReleaseAt: now - 10_000 }, ev("a/y"));
   expect((ctx.db.select().from(schema.candidates).where(eq(schema.candidates.repo, "a/y")).get()?.evidence as Evidence).mergedPrTitles ?? []).toEqual([]);
+});
+
+describe("prProgress", () => {
+  const now = Date.now();
+  const pr = (repo: string, n: number, at = now - n * 1000) => ({ kind: "pr_merged" as const, repo, ref: `${repo}#${n}`, title: `PR ${n}`, payload: { number: n }, occurredAt: at });
+  const setup = (targets: string[]) => {
+    const ctx = makeCtx();
+    ctx.db.insert(schema.sources).values({ ownerId: "o", kind: "github", targets, enabled: true }).run();
+    return ctx;
+  };
+
+  it("counts down to the candidate that the next collection really creates", () => {
+    const ctx = setup(["a/x"]);
+    expect(prProgress(ctx, "o")).toEqual([]);
+    ingestSignals(ctx, "o", 1, [pr("a/x", 1)], { recentPrCount: 1 }, ev("a/x"));
+    expect(prProgress(ctx, "o")).toEqual([{ repo: "a/x", merged: 1, needed: 2 }]);
+    ingestSignals(ctx, "o", 1, [pr("a/x", 2)], { recentPrCount: 2 }, ev("a/x"));
+    expect(prProgress(ctx, "o")).toEqual([{ repo: "a/x", merged: 2, needed: 1 }]);
+    expect(ctx.db.select().from(schema.candidates).all()).toHaveLength(0);
+    ingestSignals(ctx, "o", 1, [pr("a/x", 3)], { recentPrCount: 3 }, ev("a/x"));
+    expect(ctx.db.select().from(schema.candidates).all()).toHaveLength(1);
+    expect(prProgress(ctx, "o")).toEqual([]);
+  });
+
+  it("leaves out PRs older than 7 days and PRs already in a release", () => {
+    const ctx = setup(["a/x"]);
+    ingestSignals(ctx, "o", 1, [pr("a/x", 1, now - 8 * DAY), pr("a/x", 2, now - 3 * DAY), pr("a/x", 3, now - DAY)], { recentPrCount: 2 }, ev("a/x"));
+    ctx.db.insert(schema.signals).values({ ownerId: "o", sourceId: 1, kind: "release", repo: "a/x", ref: "r", title: "v1", payload: { tag: "v1" }, occurredAt: now - 2 * DAY }).run();
+    expect(prProgress(ctx, "o")).toEqual([{ repo: "a/x", merged: 1, needed: 2 }]);
+  });
+
+  it("does not promise a new candidate while one is open, but does after it is published", () => {
+    const ctx = setup(["a/x"]);
+    ingestSignals(ctx, "o", 1, [{ kind: "repo_created", repo: "a/x", ref: "c", title: "a/x", payload: {}, occurredAt: now }, pr("a/x", 1)], { recentPrCount: 1 }, ev("a/x"));
+    expect(prProgress(ctx, "o")).toEqual([]);
+    ctx.db.update(schema.candidates).set({ status: "published" }).run();
+    expect(prProgress(ctx, "o")).toEqual([{ repo: "a/x", merged: 1, needed: 2 }]);
+  });
+
+  it("shows only the owner's connected repositories, closest first", () => {
+    const ctx = setup(["A/x", "org"]);
+    ctx.db.insert(schema.sources).values([{ ownerId: "o", kind: "github", targets: ["a/off"], enabled: false }, { ownerId: "p", kind: "github", targets: ["a/gone"], enabled: true }]).run();
+    for (const repo of ["a/x", "a/off", "a/gone"]) ingestSignals(ctx, "o", 1, [pr(repo, 1)], { recentPrCount: 1 }, ev(repo));
+    ingestSignals(ctx, "o", 1, [pr("org/y", 1), pr("org/y", 2)], { recentPrCount: 2 }, ev("org/y"));
+    expect(prProgress(ctx, "o").map((p) => p.repo)).toEqual(["org/y", "a/x"]);
+    expect(prProgress(ctx, "p")).toEqual([]);
+  });
 });

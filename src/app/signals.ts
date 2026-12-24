@@ -1,10 +1,11 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { outranks } from "../core/releases.js";
-import { clusterKeyFor, inWindow, strongerType, windowKey, type CandidateType, type SignalLike } from "../core/cluster.js";
+import { clusterKeyFor, inWindow, PR_THRESHOLD, strongerType, windowKey, type CandidateType, type SignalLike } from "../core/cluster.js";
 import { schema } from "../infra/db/index.js";
-import type { Evidence, SignalKind } from "../shared/types.js";
+import type { Evidence, PrProgress, SignalKind } from "../shared/types.js";
 import { emit, type AppContext } from "./context.js";
 import { uniqueKey } from "./candidates.js";
+import { listEnabledSources } from "./sources.js";
 
 const DAY = 24 * 3600 * 1000;
 
@@ -37,7 +38,7 @@ export function ingestSignals(ctx: AppContext, ownerId: string, sourceId: number
         const existing = ck.type === "blog"
           ? tx.select().from(schema.candidates).where(and(eq(schema.candidates.ownerId, ownerId), eq(schema.candidates.key, ck.key))).get()
           : tx.select().from(schema.candidates).where(and(eq(schema.candidates.ownerId, ownerId), eq(schema.candidates.repo, s.repo))).all()
-              .filter((c) => !["published", "dropped"].includes(c.status) && inWindow(c.createdAt, now))
+              .filter((c) => isOpen(c, now))
               .sort((a, b) => b.createdAt - a.createdAt)[0];
         const milestone = s.kind === "star_milestone" || s.kind === "download_milestone"
           ? { metric: (s.kind === "star_milestone" ? "stars" : "downloads") as "stars" | "downloads", threshold: Number(s.payload.threshold ?? 0), at: s.occurredAt }
@@ -134,6 +135,29 @@ function withReleaseNote(notes: Evidence["windowReleaseNotes"], s: IncomingSigna
   if (notes?.some((n) => n.tag === tag)) return notes;
   // 수집기는 최신 릴리스부터 보낸다. 게시 시각으로 정렬한 뒤 최신 10개를 남긴다(오래된 것부터, 끝이 최신).
   return [...(notes ?? []), { tag, notes: String(s.payload.body ?? "").slice(0, 1500), at: s.occurredAt }].sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).slice(-10);
+}
+
+/** 새 신호를 받는 글감: 끝나지 않았고 10일 창 안에 있다. */
+const isOpen = (c: { status: string; createdAt: number }, now: number) => !["published", "dropped"].includes(c.status) && inWindow(c.createdAt, now);
+
+/**
+ * PR이 몇 개 더 병합되면 글감이 생기는지. 마지막 수집까지 저장한 신호로 세고, 수집할 때와 같이 최근 릴리스에 들어간 PR은 뺀다.
+ * 열린 글감이 있는 저장소는 새 PR이 그 글감에 붙어 새 글감이 생기지 않으므로 뺀다. 지금 연결된 저장소만 본다.
+ */
+export function prProgress(ctx: AppContext, ownerId: string): PrProgress[] {
+  const now = Date.now();
+  const targets = new Set(listEnabledSources(ctx, { ownerId, kind: "github" }).flatMap((s) => s.targets.map((t) => t.toLowerCase())));
+  const repos = ctx.db.selectDistinct({ repo: schema.signals.repo }).from(schema.signals)
+    .where(and(eq(schema.signals.ownerId, ownerId), eq(schema.signals.kind, "pr_merged"), gt(schema.signals.occurredAt, now - 7 * DAY))).all()
+    .map((r) => r.repo).filter((repo) => targets.has(repo.toLowerCase()) || targets.has(repo.split("/")[0].toLowerCase()));
+  if (!repos.length) return [];
+  const open = new Set(ctx.db.select({ repo: schema.candidates.repo, status: schema.candidates.status, createdAt: schema.candidates.createdAt }).from(schema.candidates)
+    .where(eq(schema.candidates.ownerId, ownerId)).all().filter((c) => isOpen(c, now)).map((c) => c.repo));
+  return repos.filter((repo) => !open.has(repo)).flatMap((repo) => {
+    const { recentPrs, latestReleaseAt } = latestForRepo(ctx, ownerId, repo);
+    const merged = recentPrs.filter((p) => latestReleaseAt === undefined || p.at > latestReleaseAt).length;
+    return merged > 0 && merged < PR_THRESHOLD ? [{ repo, merged, needed: PR_THRESHOLD - merged }] : [];
+  }).sort((a, b) => b.merged - a.merged || a.repo.localeCompare(b.repo));
 }
 
 export function latestForRepo(ctx: AppContext, ownerId: string, repo: string) {

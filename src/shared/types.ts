@@ -165,6 +165,9 @@ export type ModelAvailability = {
 
 /** background: 예약 작업이 이은 계획. 이어지는 초안도 공유 한도의 자동 작업 몫으로 센다. */
 export type GenerationPlan = { introduction?: boolean; targets: { channel: Channel; lang: string }[]; instruction?: string; background?: boolean };
+/** 아직 글감이 되지 않은 저장소에 최근 7일 동안 쌓인 PR 수와, 글감이 되기까지 남은 수. */
+export type PrProgress = { repo: string; merged: number; needed: number };
+
 export type JobProgress = { id: number; kind: JobKind; candidateId: number; /** profile 작업의 저장소. */ repo?: string; channel?: Channel; lang?: string; status: JobStatus; executor: "local" | "server"; error?: string; createdAt: number; finishedAt?: number };
 
 export type Job = { sourceExcerpt?: SourceExcerptOrigin; editorInstruction?: string; approvedLine?: string; continuation?: GenerationPlan; /** 자동 처리가 시작한 작업(공유 한도의 마지막 몫을 쓰지 않는다). */ background?: boolean; id: number; kind: JobKind; candidateId: number; channel?: Channel; lang?: string; system: string; user: string; schemaJson: string; status: JobStatus; runner?: string; error?: string; createdAt: number };

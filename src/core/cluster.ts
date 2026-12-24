@@ -26,6 +26,9 @@ export type ClusterKey = { type: CandidateType; key: string; title: string };
 
 const DAY = 24 * 60 * 60 * 1000;
 
+/** 최근 7일에 병합된 PR이 이만큼 쌓이면 진행 중 글감이 된다. */
+export const PR_THRESHOLD = 3;
+
 /**
  * 규칙:
  * - release → release:{repo}@{tag}. 그 앞 30일의 pr_merged는 같은 후보에 붙는다.
@@ -61,7 +64,7 @@ export function clusterKeyFor(signal: SignalLike, context: { latestReleaseAt?: n
       // 최근 릴리스 직전 30일 안에 머지된 PR은 그 릴리스의 내용이다. 릴리스 뒤에 머지된 PR은 다음 글감이 된다.
       const inRelease = context.latestReleaseAt !== undefined && signal.occurredAt <= context.latestReleaseAt && context.latestReleaseAt - signal.occurredAt < 30 * DAY;
       if (inRelease) return null;
-      if ((context.recentPrCount ?? 0) < 3) return null;
+      if ((context.recentPrCount ?? 0) < PR_THRESHOLD) return null;
       const week = weekKey(signal.occurredAt);
       return { type: "in-progress", key: `in-progress:${repo}:${week}`, title: `${repo} (${week})` };
     }

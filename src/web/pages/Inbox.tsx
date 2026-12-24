@@ -1,7 +1,7 @@
 import { enabledTargets } from "@core/channels";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import type { CandidateListItem, JobProgress, ModelAvailability, SettingsView, Source, WeeklyPickView } from "@shared/types";
+import type { CandidateListItem, JobProgress, ModelAvailability, PrProgress, SettingsView, Source, WeeklyPickView } from "@shared/types";
 import { ErrorState, Section, Skeleton, StageChip, relTime, stageOf, typeLabel } from "../components/ui";
 import { ApiError, patch, post, useResource } from "../lib/api";
 import { collectError, collectOutcome, collectStarted, type CollectResponse } from "../lib/collect";
@@ -34,6 +34,8 @@ export default function Inbox() {
     "settings",
     "jobs",
   ]);
+  // 곁들이는 안내라 불러오지 못하면 보이지 않을 뿐, 화면을 막지 않는다.
+  const { data: progress } = useResource<PrProgress[]>("/pr-progress", ["candidates", "sources"]);
   const usage = availability?.sharedUsage;
   const quotaFull = Boolean(usage && usage.limit !== null && usage.used >= usage.limit && Date.now() < usage.resetAt);
   // 한도가 초기화되는 시각에 다시 받아 "초안 준비"를 켠다(그 사이 다른 이벤트가 없어도).
@@ -49,7 +51,9 @@ export default function Inbox() {
     [jobs],
   );
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error?: boolean; model?: boolean; channels?: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: string; error?: boolean; model?: boolean; channels?: boolean; collected?: number } | null>(
+    null,
+  );
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [requested, setRequested] = useState<number[]>([]);
@@ -110,6 +114,7 @@ export default function Inbox() {
             ? t("새 변경 {n}건을 가져왔습니다. 아래에서 글감을 골라보세요.", { n: count })
             : t("확인을 마쳤습니다. 새로 가져올 변경은 없습니다."),
         error: failed,
+        collected: failed ? 0 : count,
       });
       reload();
       reloadSources();
@@ -284,6 +289,15 @@ export default function Inbox() {
       </div>
     </article>
   );
+  const prHint = progress?.length ? (
+    <ul className="pr-progress">
+      {progress.slice(0, 3).map((p) => (
+        <li key={p.repo}>
+          {t("{repo}: 최근 7일에 병합된 PR {n}개. 7일 안에 {m}개가 더 쌓이면 글감이 생깁니다.", { repo: p.repo, n: p.merged, m: p.needed })}
+        </li>
+      ))}
+    </ul>
+  ) : null;
   return (
     <>
       <header className="page-head workspace-head">
@@ -316,7 +330,8 @@ export default function Inbox() {
       </header>
       {message && (
         <div className={`inline-notice ${message.error ? "is-error" : ""}`} role={message.error ? "alert" : "status"}>
-          <span>{message.text}</span>
+          {/* 가져온 변경이 아직 글감이 되지 않았으면 고르라고 하지 않는다. */}
+          <span>{message.collected && firstUse ? t("새 변경 {n}건을 가져왔습니다.", { n: message.collected }) : message.text}</span>
           {message.error &&
             (message.model ? (
               <>
@@ -514,6 +529,7 @@ export default function Inbox() {
                             "최근 14일의 릴리스, 최근 7일에 병합된 PR 3개 이상, PR 없이 올린 커밋 5개 이상, 최근 30일의 블로그 글이 글감이 됩니다. 오래 쉰 저장소라면 README를 새로 쓰거나 고쳐 올려 보세요. 소개 글감이 생깁니다.",
                           )}
                     </p>
+                    {prHint}
                     <Link to="/connectors">{unread ? t("연결 확인") : t("다른 저장소나 블로그 연결")}</Link>
                   </>
                 )}
@@ -552,6 +568,7 @@ export default function Inbox() {
               {latestPoll ? ` · ${t("마지막 수집 {when}", { when: relTime(latestPoll) })}` : ""}
             </span>
           </div>
+          {filter === "all" && !query && prHint}
           {visible.length === 0 ? (
             <div className="state-panel">
               <span className="state-symbol" aria-hidden>
