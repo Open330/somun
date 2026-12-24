@@ -6,39 +6,50 @@ import { del, post, useResource } from "../lib/api";
 import { collectError, collectOutcome, collectStarted, type CollectResponse } from "../lib/collect";
 import { t } from "../i18n";
 import { tr } from "../i18n/rich";
-import { sourceError } from "@shared/source-error";
+import { sourceErrors } from "@shared/source-error";
 import { dateLocale } from "../i18n";
 
 function SourceFailure({ error, canInstall, onInstall }: { error: string; canInstall: boolean; onInstall: () => void }) {
-  const issue = sourceError(error);
-  const retry = issue.retryAt ? new Date(issue.retryAt) : undefined;
+  const issues = sourceErrors(error);
+  const retryAt = issues.find((issue) => issue.retryAt)?.retryAt;
+  const retry = retryAt ? new Date(retryAt) : undefined;
   return (
     <div className="small source-error" role="status">
-      <p>
-        {issue.kind === "auth"
-          ? t("GitHub 인증이 필요합니다. GitHub App을 연결하거나 운영자에게 서버 토큰 설정을 요청해 주세요.")
-          : issue.kind === "access"
-            ? t("찾을 수 없거나 접근 권한이 없습니다: {detail}. 이름과 GitHub App의 읽기 권한을 확인해 주세요.", {
-                detail: issue.detail ?? "GitHub",
-              })
-            : issue.kind === "permission"
-              ? t("읽기 권한이 없어 일부를 읽지 못했습니다: {detail}. GitHub App 또는 토큰에 Pull requests·Contents 읽기 권한을 주세요.", {
-                  detail: issue.detail ?? "",
+      {issues.map((issue) => (
+        <p key={issue.kind}>
+          {issue.kind === "auth"
+            ? t("GitHub 인증이 필요합니다. GitHub App을 연결하거나 운영자에게 서버 토큰 설정을 요청해 주세요.")
+            : issue.kind === "access"
+              ? t("찾을 수 없거나 접근 권한이 없습니다: {detail}. 이름과 GitHub App의 읽기 권한을 확인해 주세요.", {
+                  detail: issue.detail ?? "GitHub",
                 })
-              : issue.kind === "skipped"
-                ? t("공개 저장소만 읽을 수 있어 비공개 저장소를 건너뛰었습니다: {detail}. 비공개 저장소는 GitHub App으로 연결해 주세요.", {
-                    detail: issue.detail ?? "",
-                  })
-                : issue.kind === "invalid"
-                  ? t("GitHub 저장소 주소 형식을 확인해 주세요. 연결을 해제한 뒤 올바른 소유자/저장소로 다시 연결할 수 있습니다.")
-                  : issue.kind === "rate"
-                    ? t("GitHub 요청 한도에 도달했습니다. 잠시 후 다시 수집해 주세요.")
-                    : t("최근 수집에 실패했습니다. 주소와 접근 권한을 확인한 뒤 다시 수집해 주세요.")}
-      </p>
+              : issue.kind === "permission"
+                ? t(
+                    "읽기 권한이 없어 일부를 읽지 못했습니다: {detail}. GitHub App 또는 토큰에 Pull requests·Contents 읽기 권한을 주세요.",
+                    {
+                      detail: issue.detail ?? "",
+                    },
+                  )
+                : issue.kind === "partial"
+                  ? t("수집하지 못한 저장소가 있습니다: {detail}. 잠시 후 다시 수집해 주세요.", { detail: issue.detail ?? "" })
+                  : issue.kind === "skipped"
+                    ? t(
+                        "공개 저장소만 읽을 수 있어 비공개 저장소를 건너뛰었습니다: {detail}. 비공개 저장소는 GitHub App으로 연결해 주세요.",
+                        {
+                          detail: issue.detail ?? "",
+                        },
+                      )
+                    : issue.kind === "invalid"
+                      ? t("GitHub 저장소 주소 형식을 확인해 주세요. 연결을 해제한 뒤 올바른 소유자/저장소로 다시 연결할 수 있습니다.")
+                      : issue.kind === "rate"
+                        ? t("GitHub 요청 한도에 도달했습니다. 잠시 후 다시 수집해 주세요.")
+                        : t("최근 수집에 실패했습니다. 주소와 접근 권한을 확인한 뒤 다시 수집해 주세요.")}
+        </p>
+      ))}
       {retry && Number.isFinite(retry.getTime()) && (
         <p>{t("{time} 이후 다시 시도할 수 있습니다.", { time: retry.toLocaleString(dateLocale()) })}</p>
       )}
-      {issue.kind === "auth" && canInstall && (
+      {issues.some((issue) => issue.kind === "auth") && canInstall && (
         <button className="sm" onClick={onInstall}>
           {t("GitHub 연결하기 →")}
         </button>
