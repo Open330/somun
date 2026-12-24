@@ -750,6 +750,8 @@ export const en: Record<string, string> = {
   "반응 입력": "Enter reactions",
   저장: "Save",
   "저장하지 못했습니다.": "Couldn't save.",
+  "다른 곳에서 지침이 바뀌었습니다. 저장하면 위에 적은 내용으로 바뀝니다. 지금 저장된 지침:":
+    "Your guide was changed elsewhere. Saving replaces it with the text above. Currently saved guide:",
   "추세 대비 스타 {n}": "Stars vs. trend: {n}",
   "스타 {n}": "Stars {n}",
   "스타 -": "Stars -",
