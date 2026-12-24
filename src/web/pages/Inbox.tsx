@@ -2,7 +2,7 @@ import { enabledTargets } from "@core/channels";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { CandidateListItem, JobProgress, ModelAvailability, PrProgress, SettingsView, Source, WeeklyPickView } from "@shared/types";
-import { ErrorState, Section, Skeleton, StageChip, relTime, stageOf, typeLabel } from "../components/ui";
+import { ErrorState, mustHide, Section, Skeleton, StageChip, StaleNotice, relTime, stageOf, typeLabel } from "../components/ui";
 import { ApiError, patch, post, useResource } from "../lib/api";
 import { collectError, collectOutcome, collectStarted, type CollectResponse } from "../lib/collect";
 import { channelCatalog, channelSpec, type Channel } from "@core/channels";
@@ -27,8 +27,8 @@ const category = (c: CandidateListItem, running: Set<number>): Exclude<Filter, "
 };
 
 export default function Inbox() {
-  const { data: rows, error, reload } = useResource<CandidateListItem[]>("/candidates", ["candidates", "drafts", "publications"]);
-  const { data: sources, error: sourceError, reload: reloadSources } = useResource<Source[]>("/sources", ["sources"]);
+  const { data: rows, error, status, reload } = useResource<CandidateListItem[]>("/candidates", ["candidates", "drafts", "publications"]);
+  const { data: sources, error: sourceError, status: sourceStatus, reload: reloadSources } = useResource<Source[]>("/sources", ["sources"]);
   const { data: availability, reload: reloadAvailability } = useResource<ModelAvailability>("/model-availability", [
     "keys",
     "settings",
@@ -189,17 +189,12 @@ export default function Inbox() {
     }
   }
 
-  if (error || sourceError)
-    return (
-      <ErrorState
-        title={t("글감을 불러오지 못했습니다")}
-        message={error ?? sourceError!}
-        onRetry={() => {
-          reload();
-          reloadSources();
-        }}
-      />
-    );
+  const reloadList = () => {
+    reload();
+    reloadSources();
+  };
+  if (mustHide({ data: rows, error, status }) || mustHide({ data: sources, error: sourceError, status: sourceStatus }))
+    return <ErrorState title={t("글감을 불러오지 못했습니다")} message={error ?? sourceError!} onRetry={reloadList} />;
   if (!rows || !sources) return <Skeleton rows={4} />;
   const recommended = visible.find((c) => !running.has(c.id) && ["review", "fresh"].includes(category(c, running)));
   const firstDraft = visible.find((c) => category(c, running) === "review");
@@ -300,6 +295,7 @@ export default function Inbox() {
   ) : null;
   return (
     <>
+      {(error || sourceError) && <StaleNotice onRetry={reloadList} />}
       <header className="page-head workspace-head">
         <div>
           <h1>{t("글감")}</h1>

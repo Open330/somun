@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import type { ProductRow } from "@shared/types";
-import { ErrorState, Skeleton } from "../components/ui";
+import { ErrorState, mustHide, Skeleton, StaleNotice } from "../components/ui";
 import { useResource } from "../lib/api";
 import { dateLocale, t } from "../i18n";
 
@@ -16,8 +16,9 @@ const fullDate = (ts: number) => new Date(ts).toLocaleDateString(dateLocale(), {
 /** 제품 표: 무엇을 먼저 알릴지 고르도록 제품마다 승인한 한 줄, 주소, 최근 스타, 마지막 게시를 한곳에 모은다. */
 export default function Products() {
   // 다시 수집해 스타·홈페이지만 바뀐 경우도 반영하도록 소스 변경에도 다시 불러온다.
-  const { data: rows, error, reload } = useResource<ProductRow[]>("/products", ["candidates", "publications", "sources"]);
-  if (error) return <ErrorState title={t("제품 목록을 불러오지 못했습니다")} message={error} onRetry={reload} />;
+  const { data: rows, error, status, reload } = useResource<ProductRow[]>("/products", ["candidates", "publications", "sources"]);
+  if (error && mustHide({ data: rows, error, status }))
+    return <ErrorState title={t("제품 목록을 불러오지 못했습니다")} message={error} onRetry={reload} />;
   // 지금 알릴 수 있는 것과 글감이 있는 것만 먼저 보이고, 글감이 없는 저장소와 보관은 접어 둔다.
   const main = rows?.filter((p) => p.status === "ready" || (p.status === "needs_line" && p.candidateId)) ?? [];
   const rest = rows?.filter((p) => !main.includes(p)) ?? [];
@@ -58,6 +59,7 @@ export default function Products() {
   };
   return (
     <>
+      {error && <StaleNotice onRetry={reload} />}
       <header className="page-head workspace-head">
         <div>
           <h1>{t("제품")}</h1>

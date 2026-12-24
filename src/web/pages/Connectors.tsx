@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { ConnectorsView, Source } from "@shared/types";
-import { ErrorState, Skeleton, relTime, useLateNotice } from "../components/ui";
+import { ErrorState, mustHide, Skeleton, StaleNotice, relTime, useLateNotice } from "../components/ui";
 import { del, post, useResource } from "../lib/api";
 import { collectError, collectOutcome, collectStarted, type CollectResponse } from "../lib/collect";
 import { t } from "../i18n";
@@ -60,8 +60,8 @@ function SourceFailure({ error, canInstall, onInstall }: { error: string; canIns
 }
 
 export default function Connectors() {
-  const { data: view, error, reload } = useResource<ConnectorsView>("/connectors", ["sources", "candidates"]);
-  const { data: sources, error: sourceError, reload: reloadSources } = useResource<Source[]>("/sources", ["sources"]);
+  const { data: view, error, status, reload } = useResource<ConnectorsView>("/connectors", ["sources", "candidates"]);
+  const { data: sources, error: sourceError, status: sourceStatus, reload: reloadSources } = useResource<Source[]>("/sources", ["sources"]);
   const { data: app } = useResource<{ configured: boolean; installUrl?: string }>("/github/app", []);
   // 설치는 이 계정이 발급받은 1회용 state를 단 링크로 시작한다. 콜백에서 이 계정의 설치인지 확인하는 데 쓴다.
   const startInstall = async () => {
@@ -114,12 +114,13 @@ export default function Connectors() {
       setBusy(null);
     }
   }
-  if (error || sourceError)
+  if (mustHide({ data: view, error, status }) || mustHide({ data: sources, error: sourceError, status: sourceStatus }))
     return <ErrorState title={t("연결 정보를 불러오지 못했습니다")} message={error ?? sourceError!} onRetry={refresh} />;
   if (!view || !sources) return <Skeleton rows={3} />;
   const linked = sources.filter((s) => ["github", "blog"].includes(s.kind));
   return (
     <>
+      {(error || sourceError) && <StaleNotice onRetry={refresh} />}
       <header className="page-head workspace-head">
         <div>
           <h1>{t("연결 관리")}</h1>

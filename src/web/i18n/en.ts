@@ -12,6 +12,8 @@ export const en: Record<string, string> = {
   "로그인 갱신에 실패했습니다(HTTP {status}). 잠시 뒤 다시 시도해 주세요.":
     "Could not refresh your sign-in (HTTP {status}). Please try again shortly.",
   "서비스 서버에 연결하지 못했습니다. 네트워크 상태를 확인해 주세요.": "Could not connect to the service. Check your connection.",
+  "최신 내용을 불러오지 못했습니다. 마지막으로 불러온 내용을 보여 줍니다.":
+    "Could not load the latest content. Showing what was last loaded.",
   "수집 서버의 응답을 받지 못했습니다. 요청이 이미 접수됐을 수 있으니 잠시 후 글감 목록과 연결 상태를 확인해 주세요.":
     "Could not receive a response from the collection server. Your request may already have been received. Check your candidates and connections shortly.",
   "공식 홈페이지": "Official homepage",
