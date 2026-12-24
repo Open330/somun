@@ -1,5 +1,6 @@
 import type { Evidence } from "../shared/types.js";
-import type { AppContext } from "./context.js";
+import { InvalidInputError, type AppContext } from "./context.js";
+import { localeOf, say } from "./i18n.js";
 import { fetchForOwner } from "./net-policy.js";
 import { ingestSignals, type IncomingSignal } from "./signals.js";
 import { listEnabledSources, markPolled } from "./sources.js";
@@ -57,6 +58,61 @@ export async function readCapped(r: Response, max: number): Promise<string | nul
   return Buffer.concat(chunks).toString("utf8");
 }
 
+/** 주석을 뺀 본문. 주석 처리된 옛 태그를 읽지 않는다. (정규식은 닫히지 않은 주석이 많으면 느려진다.) */
+const uncommented = (text: string): string => text.split("-->").map((part) => part.split("<!--", 1)[0]).join("");
+
+/** 응답이 피드인가. 웹 페이지(html)가 먼저 나오면 아니다. */
+const isFeed = (text: string): boolean => /^(rss|feed|rdf)$/i.test(/<(?:[\w-]+:)?(rss|feed|rdf|html)[\s>]/i.exec(uncommented(text))?.[1] ?? "");
+
+/** 웹 페이지가 <link rel="alternate">로 알려 주는 피드 주소들(앞의 3개). 글 피드가 보통 댓글 피드보다 앞에 온다. */
+function advertisedFeeds(html: string, base: string): string[] {
+  const attr = (tag: string, name: string) => { const m = new RegExp(`\\s${name}=(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(tag); return m?.[1] ?? m?.[2] ?? m?.[3] ?? ""; };
+  const found = new Set<string>();
+  for (const [tag] of uncommented(html).matchAll(/<link\s[^<>]+>/gi)) {
+    if (found.size === 3) break;
+    const href = attr(tag, "href");
+    if (!href || !/\balternate\b/i.test(attr(tag, "rel")) || !/^application\/(rss|atom)\+xml/i.test(attr(tag, "type"))) continue;
+    try { found.add(new URL(unescape(href), base).href); } catch { /* 잘못된 주소는 건너뛴다 */ }
+  }
+  return [...found];
+}
+
+type Read = { text: string; url: string } | { status: number };
+/** 피드나 웹 페이지를 읽는다. 타임아웃은 본문 읽기까지 묶고, 비정상적으로 크면 읽지 않는다. */
+async function read(ctx: AppContext, ownerId: string, url: string, signal: AbortSignal): Promise<Read> {
+  try {
+    const r = await fetchForOwner(ctx, ownerId, url, { headers: { "User-Agent": "somun/1.0 (+https://somun.jiun.dev)", Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.5" }, signal });
+    if (!r.ok) { await r.body?.cancel(); ctx.log.warn({ feedUrl: url, status: r.status }, "feed fetch failed"); return { status: r.status }; }
+    const text = Number(r.headers.get("content-length") ?? 0) > MAX_FEED_BYTES ? null : await readCapped(r, MAX_FEED_BYTES);
+    if (text !== null) return { text, url: r.url || url };
+    ctx.log.warn({ feedUrl: url }, "feed too large");
+  } catch (e) { ctx.log.warn({ feedUrl: url, err: (e as Error).message }, "feed fetch failed"); }
+  return { status: 0 };
+}
+
+/**
+ * 블로그를 연결할 때 넣은 주소에서 수집할 피드 주소를 찾는다. 피드면 그대로, 웹 페이지면 페이지가 알려 주는 피드를 쓴다.
+ * 사이트 첫 화면을 넣었을 때만 흔한 주소(티스토리 등)도 열어 본다. 하위 주소에서 짐작하거나, 없는 블로그라 첫 화면으로
+ * 넘어간 곳의 피드를 쓰면 남의 글을 가져올 수 있다.
+ */
+export async function resolveFeed(ctx: AppContext, ownerId: string, address: string, signal: AbortSignal): Promise<string> {
+  const locale = localeOf(ctx, ownerId);
+  const page = await read(ctx, ownerId, address, signal);
+  if ("status" in page) {
+    const why = page.status ? ` (HTTP ${page.status})` : "";
+    throw new InvalidInputError(say(locale, `블로그 주소를 열지 못했습니다${why}. 주소를 확인해 주세요.`, `Couldn't open that blog address${why}. Check it and try again.`));
+  }
+  if (isFeed(page.text)) return address;
+  const front = new URL(address).pathname === "/", sentToFront = !front && new URL(page.url).pathname === "/";
+  const candidates = sentToFront ? [] : advertisedFeeds(page.text, page.url);
+  if (front) candidates.push(...["/rss", "/feed"].map((path) => new URL(path, page.url).href));
+  for (const url of candidates) {
+    const found = await read(ctx, ownerId, url, signal);
+    if ("text" in found && isFeed(found.text)) return url;
+  }
+  throw new InvalidInputError(say(locale, "이 주소에서 블로그 글 목록(RSS)을 찾지 못했습니다. 블로그 첫 화면 주소나 RSS 주소를 넣어 주세요. 블로그 설정에서 RSS가 꺼져 있을 수도 있습니다.", "Couldn't find a post feed (RSS) at that address. Enter your blog's home page or its RSS address. RSS may also be turned off in your blog settings."));
+}
+
 export async function collectBlogSource(ctx: AppContext, sourceId: number): Promise<Record<string, number>> {
   const source = listEnabledSources(ctx, { kind: "blog" }).find((s) => s.id === sourceId);
   if (!source) return {};
@@ -65,12 +121,10 @@ export async function collectBlogSource(ctx: AppContext, sourceId: number): Prom
   const summary: Record<string, number> = {};
   try {
     for (const feedUrl of source.targets) {
-      // 타임아웃은 본문 읽기까지 묶는다. 피드가 비정상적으로 크면 읽지 않는다.
-      const r = await fetchForOwner(ctx, ownerId, feedUrl, { headers: { "User-Agent": "somun/1.0 (+https://somun.jiun.dev)", Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml" }, signal: AbortSignal.timeout(15_000) }).catch((e: Error) => { ctx.log.warn({ feedUrl, err: e.message }, "feed fetch failed"); return null; });
-      if (!r?.ok || Number(r.headers.get("content-length") ?? 0) > MAX_FEED_BYTES) { summary[feedUrl] = -1; if (r) ctx.log.warn({ feedUrl, status: r.status }, "feed fetch failed"); continue; }
-      const text = await readCapped(r, MAX_FEED_BYTES);
-      if (text === null) { summary[feedUrl] = -1; ctx.log.warn({ feedUrl }, "feed too large"); continue; }
-      const items = parseFeed(text).filter((i) => i.publishedAt >= since);
+      const r = await read(ctx, ownerId, feedUrl, AbortSignal.timeout(15_000));
+      // 피드가 아닌 주소를 "새 글 없음"으로 넘기지 않는다.
+      if ("status" in r || !isFeed(r.text)) { summary[feedUrl] = -1; continue; }
+      const items = parseFeed(r.text).filter((i) => i.publishedAt >= since);
       const host = new URL(feedUrl).host;
       const signals: IncomingSignal[] = items.map((i) => ({ kind: "blog_post", repo: `blog:${host}`, ref: `blog:${i.url}`, title: i.title, payload: { title: i.title, url: i.url, summary: i.summary }, occurredAt: i.publishedAt }));
       let inserted = 0;
@@ -81,7 +135,7 @@ export async function collectBlogSource(ctx: AppContext, sourceId: number): Prom
       }
       summary[feedUrl] = inserted;
     }
-    markPolled(ctx, sourceId);
+    markPolled(ctx, sourceId, Object.values(summary).some((n) => n < 0) ? "Blog feed unreadable" : undefined);
   } catch (e) {
     markPolled(ctx, sourceId, (e as Error).message);
     throw e;

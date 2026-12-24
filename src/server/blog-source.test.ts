@@ -1,0 +1,108 @@
+import { EventEmitter } from "node:events";
+import pino from "pino";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { AppContext } from "../app/context.js";
+import { openDb, schema } from "../infra/db/index.js";
+import { createApp } from "./app.js";
+import { loadConfig } from "./config.js";
+
+// 블로그를 연결할 때 사람들이 넣는 주소는 피드가 아니라 대개 블로그 첫 화면이다.
+const post = `<item><title>First</title><link>https://blog.test/first</link><pubDate>${new Date().toUTCString()}</pubDate></item>`;
+const feed = `<?xml version="1.0"?><rss version="2.0"><channel><title>b</title>${post}</channel></rss>`;
+const page = (head = "") => `<!DOCTYPE html><html><head><title>Blog</title>${head}</head><body>Hello</body></html>`;
+let ctx: AppContext;
+let app: ReturnType<typeof createApp>;
+let pages: Record<string, string>;
+let asked: string[];
+beforeEach(() => {
+  ctx = { db: openDb(":memory:"), log: pino({ level: "silent" }), env: {}, bus: new EventEmitter(), usage: { record: vi.fn() } as unknown as AppContext["usage"] };
+  app = createApp(ctx, loadConfig({ SOMUN_TOKEN: "t" }));
+  pages = {};
+  asked = [];
+  vi.stubGlobal("fetch", async (input: string) => {
+    const url = new URL(input).href;
+    asked.push(url);
+    return url in pages ? new Response(pages[url]) : new Response("missing", { status: 404 });
+  });
+});
+afterEach(() => { vi.unstubAllGlobals(); ctx.db.$client.close(); });
+
+const send = (path: string, body: object = {}) => app.request(`/api${path}`, { method: "POST", headers: { Authorization: "Bearer t", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const connect = (...targets: string[]) => send("/sources", { kind: "blog", targets, enabled: true });
+const saved = () => ctx.db.select().from(schema.sources).all();
+
+it("finds the feed a blog's home page points to, and collects from it", async () => {
+  pages["https://blog.test/@me"] = page(`<link rel="stylesheet" href="/a.css"><link href='/feed.xml?a=1&amp;b=2' title="Posts" type="application/rss+xml" rel="alternate"/><link rel="alternate" type="application/rss+xml" href="/comments.xml">`);
+  pages["https://blog.test/feed.xml?a=1&b=2"] = feed;
+  expect((await connect("https://blog.test/@me")).status).toBe(200);
+  expect(saved()[0].targets).toEqual(["https://blog.test/feed.xml?a=1&b=2"]);
+  await send("/collect");
+  expect(ctx.db.select().from(schema.candidates).all().map((c) => c.title)).toEqual(["First"]);
+});
+
+it("reads link tags written without quotes", async () => {
+  pages["https://blog.test/"] = page("<link rel=alternate type=application/atom+xml href=/atom.xml>");
+  pages["https://blog.test/atom.xml"] = feed;
+  expect((await connect("https://blog.test")).status).toBe(200);
+  expect(saved()[0].targets).toEqual(["https://blog.test/atom.xml"]);
+});
+
+it("skips commented-out, empty and dead feed links", async () => {
+  const link = (href: string) => `<link rel="alternate" type="application/rss+xml" href="${href}">`;
+  pages["https://blog.test/me"] = page(`<!-- ${link("/old.xml")} -->${link("")}${link("/gone.xml")}${link("/new.xml")}`);
+  pages["https://blog.test/old.xml"] = pages["https://blog.test/new.xml"] = `<!-- <html> -->${feed}`;
+  expect((await connect("https://blog.test/me")).status).toBe(200);
+  expect(saved()[0].targets).toEqual(["https://blog.test/new.xml"]);
+});
+
+it("does not connect the whole site's feed when a missing blog redirects to the front page", async () => {
+  const front = new Response(page(`<link rel="alternate" type="application/rss+xml" href="/rss">`));
+  Object.defineProperty(front, "url", { value: "https://blog.test/" });
+  vi.stubGlobal("fetch", async (url: string) => url.endsWith("/@typo") ? front : new Response(feed));
+  expect((await connect("https://blog.test/@typo")).status).toBe(400);
+  expect(saved()).toEqual([]);
+});
+
+it("tries the usual feed addresses only for a site's front page", async () => {
+  pages["https://blog.test/"] = page();
+  pages["https://blog.test/rss"] = feed;
+  expect((await connect("https://blog.test")).status).toBe(200);
+  expect(saved()[0].targets).toEqual(["https://blog.test/rss"]);
+  // 하위 주소에서 첫 화면의 피드를 짐작하면 남의 글을 가져올 수 있다.
+  pages["https://blog.test/@other"] = page();
+  expect((await connect("https://blog.test/@other")).status).toBe(400);
+  expect(saved()).toHaveLength(1);
+});
+
+it("keeps a feed address as entered", async () => {
+  pages["https://blog.test/atom.xml"] = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>`;
+  expect((await connect("https://blog.test/atom.xml")).status).toBe(200);
+  expect(saved()[0].targets).toEqual(["https://blog.test/atom.xml"]);
+  expect(asked).toEqual(["https://blog.test/atom.xml"]);
+});
+
+it("says what is wrong instead of connecting an address it cannot read posts from", async () => {
+  pages["https://blog.test/about"] = page(`<link rel="alternate" type="application/rss+xml" href="/gone.xml">`);
+  const noFeed = await connect("https://blog.test/about");
+  expect(noFeed.status).toBe(400);
+  expect((await noFeed.json()).error).toContain("RSS");
+  const missing = await connect("https://blog.test/typo");
+  expect(missing.status).toBe(400);
+  expect((await missing.json()).error).toContain("404");
+  expect(saved()).toEqual([]);
+});
+
+it("pauses and resumes a connected blog without reading it again", async () => {
+  ctx.db.insert(schema.sources).values({ ownerId: "local", kind: "blog", targets: ["https://blog.test/down"], enabled: true }).run();
+  const { id } = saved()[0];
+  expect((await send("/sources", { id, kind: "blog", targets: ["https://blog.test/down"], enabled: false })).status).toBe(200);
+  expect(asked).toEqual([]);
+  expect(saved()[0].enabled).toBe(false);
+});
+
+it("reports a page saved as a blog before this check, instead of calling it up to date", async () => {
+  ctx.db.insert(schema.sources).values({ ownerId: "local", kind: "blog", targets: ["https://blog.test/"], enabled: true }).run();
+  pages["https://blog.test/"] = page();
+  expect(Object.values(await (await send("/collect")).json())).toEqual([{ "https://blog.test/": -1 }]);
+  expect(saved()[0].lastError).toBe("Blog feed unreadable");
+});

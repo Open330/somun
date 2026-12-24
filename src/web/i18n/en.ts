@@ -552,7 +552,7 @@ export const en: Record<string, string> = {
   "이미 쓴 긴 글을 짧은 소셜 게시글로 이어가세요. 피드에서 최근 30일의 글을 가져옵니다.":
     "Turn long posts you've already written into short social posts. Pulls posts from the last 30 days of your feed.",
   "블로그를 연결했습니다. 글감 화면에서 첫 글을 가져와 보세요.": "Blog connected. Collect your first post from the Candidates page.",
-  "블로그 피드 주소": "Blog feed URL",
+  "블로그 주소 또는 RSS 주소": "Blog or RSS address",
   "블로그 연결": "Connect blog",
   "연결한 소스": "Connected sources",
   "저장소 선택이 필요해요": "Select repositories",

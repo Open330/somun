@@ -126,6 +126,14 @@ describe("per-account isolation", () => {
     expect((await asBob("PATCH", "/settings", { llm: { provider: "gemini", baseUrl: "http://10.0.0.5:11434/v1" } })).status).toBe(200);
   });
 
+  it("lets an account pause a connected blog whose address no longer resolves", async () => {
+    const blog = { kind: "blog" as const, targets: ["https://gone.invalid/rss"] };
+    ctx.db.insert(schema.sources).values({ ownerId: "bob", ...blog, enabled: true }).run();
+    const [{ id }] = await (await asBob("GET", "/sources")).json() as { id: number }[];
+    expect((await asBob("POST", "/sources", { id, ...blog, enabled: false })).status).toBe(200);
+    expect((await asBob("POST", "/sources", { ...blog, enabled: true })).status).toBe(400);
+  });
+
   it("rejects oversized request bodies", async () => {
     const res = await asBob("POST", "/examples/import", { items: [{ channel: "x", lang: "en", body: "x".repeat(3 * 1024 * 1024) }] });
     expect(res.status).toBe(413);
