@@ -20,10 +20,14 @@ export type FeedItem = { title: string; url: string; publishedAt: number; summar
 const CDATA = "<![CDATA[";
 const entities = (s: string): string => s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'");
 
+/** 태그 안쪽. 따옴표로 묶은 속성값 안의 <와 >는 태그의 끝이 아니다. 조각 수를 묶고 닫는 >를 요구하지 않아 되짚어 읽지 않는다. */
+const INSIDE = `(?:=\\s*(?:"[^"]*"|'[^']*')|[^<>=]+|=){1,200}`;
+const TAG = new RegExp(`<${INSIDE}>?`, "g"), LINK = new RegExp(`<link(?=\\s)${INSIDE}`, "gi");
+
 function unescape(s: string): string {
   const parts = s.split("]]>"), last = parts.pop();
   const plain = parts.map((part) => { const i = part.indexOf(CDATA); return i < 0 ? `${part}]]>` : part.slice(0, i) + part.slice(i + CDATA.length); }).join("") + last;
-  return entities(plain.replace(/<[^<>]+>/g, " ")).replace(/\s+/g, " ").trim();
+  return entities(plain.replace(TAG, (m) => (m.endsWith(">") ? " " : m))).replace(/\s+/g, " ").trim();
 }
 function tag(block: string, name: string): string | undefined {
   const open = new RegExp(`<${name}(?:\\s[^<>]*)?>`, "i").exec(block);
@@ -36,9 +40,9 @@ function blocksOf(xml: string, name: string): string[] {
   const open = new RegExp(`<${name}[\\s>]`, "i");
   return xml.split(new RegExp(`</${name}>`, "i")).slice(0, -1).flatMap((part) => { const i = part.search(open); return i < 0 ? [] : [part.slice(i)]; });
 }
-/** <link> 태그들의 속성. 따옴표 안의 <와 >는 태그의 끝이 아니다. 조각 수를 묶고 닫는 >를 요구하지 않아 되짚어 읽지 않는다. */
+/** <link> 태그들의 속성. */
 function* linkTags(markup: string): Generator<Record<string, string | undefined>> {
-  for (const [link] of markup.matchAll(/<link(?=\s)(?:=\s*(?:"[^"]*"|'[^']*')|[^<>=]+|=){1,200}/gi)) {
+  for (const [link] of markup.matchAll(LINK)) {
     const attrs: Record<string, string> = Object.create(null) as Record<string, string>;
     for (const m of link.matchAll(/\s([^\s=<>"'/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) attrs[m[1].toLowerCase()] ??= m[2] ?? m[3] ?? m[4];
     yield attrs;
@@ -66,6 +70,8 @@ export function parseFeed(xml: string): FeedItem[] {
 }
 
 const MAX_FEED_BYTES = 5_000_000;
+/** 피드 하나에서 한 번에 가져올 최신 글 수. 글마다 DB에 쓰므로, 수만 개짜리 피드 하나가 서버를 멈추지 않게 묶는다. */
+const MAX_POSTS = 50;
 
 /** 본문을 max 바이트까지만 읽는다. Content-Length가 없는(청크·압축) 응답도 묶는다. 넘으면 null. */
 export async function readCapped(r: Response, max: number): Promise<string | null> {
@@ -83,13 +89,16 @@ export async function readCapped(r: Response, max: number): Promise<string | nul
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** 주석, 스크립트, 스타일을 뺀 본문. 그 안의 글자는 태그가 아니다. */
+/** 주석, 스크립트, 스타일, 제목을 뺀 본문. 그 안의 글자는 태그가 아니다. 다른 태그의 속성값에 적힌 <script>도 태그가 아니다. */
 function markupOf(text: string): string {
-  const open = /<!--|<(script|style)(?=[\s>])/gi;
+  const open = new RegExp(`<!--(-?>)?|<(script|style|title)(?=[\\s>])|<[a-z]${INSIDE}`, "gi");
   let out = "", at = 0;
   for (let m = open.exec(text); m; m = open.exec(text)) {
+    const comment = m[0].startsWith("<!--");
+    if (!comment && !m[2]) continue;
     out += text.slice(at, m.index);
-    const close = m[1] ? new RegExp(`</${m[1]}`, "gi") : /-->/g;
+    if (m[1]) { at = open.lastIndex; continue; }
+    const close = comment ? /--!?>/g : new RegExp(`</${m[2]}`, "gi");
     close.lastIndex = m.index + m[0].length;
     if (!close.exec(text)) return out;
     at = open.lastIndex = close.lastIndex;
@@ -170,7 +179,7 @@ export async function collectBlogSource(ctx: AppContext, sourceId: number): Prom
       const r = await read(ctx, ownerId, feedUrl, AbortSignal.timeout(15_000));
       // 피드가 아닌 주소를 "새 글 없음"으로 넘기지 않는다.
       if ("status" in r || !isFeed(r.text)) { summary[feedUrl] = -1; continue; }
-      const items = parseFeed(r.text).filter((i) => i.publishedAt >= since);
+      const items = parseFeed(r.text).filter((i) => i.publishedAt >= since).sort((a, b) => b.publishedAt - a.publishedAt).slice(0, MAX_POSTS);
       const host = new URL(feedUrl).host;
       const signals: IncomingSignal[] = items.map((i) => ({ kind: "blog_post", repo: `blog:${host}`, ref: `blog:${i.url}`, title: i.title, payload: { title: i.title, url: i.url, summary: i.summary }, occurredAt: i.publishedAt }));
       let inserted = 0;

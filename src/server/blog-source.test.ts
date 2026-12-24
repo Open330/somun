@@ -72,6 +72,29 @@ it.each(["<", "<![CDATA["])("is not held up by a feed address full of %s", async
   expect(performance.now() - started).toBeLessThan(1000);
 });
 
+it.each([
+  `<meta name="description" content="How to use the <script> tag">`,
+  `<meta content='A <style> guide' name=description>`,
+  "<title>The <script> tag</title>",
+  "<!-->",
+  "<!--->",
+])("finds the feed link after %s", async (before) => {
+  pages["https://blog.test/me"] = page(`${before}<link rel="alternate" type="application/rss+xml" href="/feed.xml">`);
+  pages["https://blog.test/feed.xml"] = feed;
+  expect((await connect("https://blog.test/me")).status).toBe(200);
+  expect(saved()[0].targets).toEqual(["https://blog.test/feed.xml"]);
+});
+
+it("takes only the newest posts of a feed with far too many, so that one feed cannot hold up the server", async () => {
+  const now = Date.now(), item = (n: number) => `<item><title>P${n}</title><link>https://blog.test/${n}</link><pubDate>${new Date(now - n * 60_000).toUTCString()}</pubDate></item>`;
+  pages["https://blog.test/feed.xml"] = `<rss><channel>${Array.from({ length: 300 }, (_, i) => item(299 - i)).join("")}</channel></rss>`;
+  await connect("https://blog.test/feed.xml");
+  await send("/collect");
+  const titles = ctx.db.select().from(schema.candidates).all().map((c) => c.title);
+  expect(titles).toHaveLength(50);
+  expect(titles).toEqual(expect.arrayContaining(["P0", "P49"]));
+});
+
 it("skips commented-out, empty and dead feed links", async () => {
   const link = (href: string) => `<link rel="alternate" type="application/rss+xml" href="${href}">`;
   pages["https://blog.test/me"] = page(`<!-- ${link("/old.xml")} -->${link("")}${link("/gone.xml")}${link("/new.xml")}`);

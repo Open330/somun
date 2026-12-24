@@ -37,9 +37,10 @@ const DAY = 24 * 3600 * 1000;
  *   스타·fork 스냅샷과 스타 마일스톤만 처리하게 한다(세부 조회·프로필 생성 없이). GitHub App으로 저장소 200개를 고르면
  *   수집마다 수천 번 호출하고, 활동 없는 저장소의 프로필 생성으로 공유 모델 쿼터를 다 썼다.
  * - 공개 저장소만 읽을 수 있는데 비공개면 skipped로 알린다.
+ * - 찾을 수 없는 저장소·계정은 unavailable로 알리고 나머지는 계속한다. 하나도 읽지 못했으면 던진다.
  */
-export async function expandTargets(gh: GitHubClient, targets: string[], publicOnly = false, installation = false): Promise<{ repos: GhRepo[]; quiet: Set<string>; skipped: string[] }> {
-  const explicit: GhRepo[] = [], expanded: GhRepo[] = [], skipped: string[] = [];
+export async function expandTargets(gh: GitHubClient, targets: string[], publicOnly = false, installation = false): Promise<{ repos: GhRepo[]; quiet: Set<string>; skipped: string[]; unavailable: string[] }> {
+  const explicit: GhRepo[] = [], expanded: GhRepo[] = [], skipped: string[] = [], unavailable: string[] = [];
   const quiet = new Set<string>();
   // GitHub App 설치로 저장소를 여럿 고른 소스는 설치 저장소 목록을 한 번(100개씩) 받아 쓴다. 저장소마다 GET /repos를 부르면
   // 200개를 고른 계정은 수집마다 200번 호출한다. 목록에 없는 저장소만 따로 조회한다.
@@ -50,8 +51,8 @@ export async function expandTargets(gh: GitHubClient, targets: string[], publicO
     if (!t) throw new Error("Invalid GitHub target");
     if (t.includes("/")) {
       const r = listed.get(t.toLowerCase()) ?? (await gh.get<GhRepo>(`/repos/${t}`));
-      if (!r) throw new Error(`GitHub repository unavailable: ${t}`);
-      if (publicOnly && r.private !== false) skipped.push(r.full_name);
+      if (!r) unavailable.push(t);
+      else if (publicOnly && r.private !== false) skipped.push(r.full_name);
       else {
         explicit.push(r);
         if (r.archived || !recentlyPushed(r)) quiet.add(r.full_name);
@@ -61,7 +62,7 @@ export async function expandTargets(gh: GitHubClient, targets: string[], publicO
     for (let page = 1; page <= 5; page++) {
       const list = (await gh.get<GhRepo[]>(`/orgs/${t}/repos?per_page=100&page=${page}&sort=pushed`)) ?? (await gh.get<GhRepo[]>(`/users/${t}/repos?per_page=100&page=${page}&sort=pushed`));
       // 계정과 조직 어느 쪽으로도 없으면 이름이 틀린 것이다. "새 변경 없음"으로 넘기지 않는다.
-      if (!list && page === 1) throw new Error(`GitHub repository unavailable: ${t}`);
+      if (!list && page === 1) unavailable.push(t);
       if (!list?.length) break;
       expanded.push(...list);
       if (list.length < 100) break;
@@ -71,8 +72,11 @@ export async function expandTargets(gh: GitHubClient, targets: string[], publicO
   const active = expanded.filter((r) => !r.fork && !r.archived && !(publicOnly && r.private !== false) && recentlyPushed(r));
   const seen = new Set<string>();
   const repos = [...explicit, ...active].filter((r) => !seen.has(r.full_name) && seen.add(r.full_name)).sort((a, b) => (Date.parse(b.pushed_at ?? "") || 0) - (Date.parse(a.pushed_at ?? "") || 0));
-  return { repos, quiet, skipped };
+  if (unavailable.length && !repos.length && !skipped.length) throw new Error(unavailableError(unavailable));
+  return { repos, quiet, skipped, unavailable };
 }
+
+const unavailableError = (names: string[]) => `GitHub repository unavailable: ${names.join(", ")}`;
 
 /** 이 저장소(없으면 계정 전체)의 글감이 하나라도 있었는가(상태 무관). */
 function hasAnyCandidate(ctx: AppContext, ownerId: string, repo?: string): boolean {
@@ -305,7 +309,7 @@ export async function collectGithubSource(ctx: AppContext, sourceId: number, opt
   try {
     // App 설치에서 온 소스는 설치 토큰으로, 아니면 서버 토큰으로 읽는다.
     const { gh, publicOnly } = await githubAccess(ctx, ownerId, source.options?.installationId ? Number(source.options.installationId) : undefined);
-    const { repos, quiet, skipped } = await expandTargets(gh, source.targets, publicOnly, Boolean(source.options?.installationId));
+    const { repos, quiet, skipped, unavailable } = await expandTargets(gh, source.targets, publicOnly, Boolean(source.options?.installationId));
     const missing: string[] = [];
     for (const repo of repos) {
       const name = repo.full_name;
@@ -444,12 +448,12 @@ export async function collectGithubSource(ctx: AppContext, sourceId: number, opt
       if (lacks.length) missing.push(`${repo.full_name} (${lacks.join(", ")})`);
     }
     if (missing.length) ctx.log.warn({ sourceId, missing }, "GitHub permission missing");
-    markPolled(ctx, sourceId, Object.values(summary).some((n) => n < 0) ? "GitHub partial collection failure"
+    markPolled(ctx, sourceId, unavailable.length ? unavailableError(unavailable) : Object.values(summary).some((n) => n < 0) ? "GitHub partial collection failure"
       : missing.length ? `GitHub permission missing: ${missing.join("; ")}`
         : skipped.length ? `GitHub repositories skipped (private): ${skipped.join(", ")}` : undefined);
-    // 권한이 없거나 비공개라 읽지 못한 저장소도 결과에서 실패로 알린다.
+    // 권한이 없거나 비공개이거나 찾을 수 없어 읽지 못한 저장소도 결과에서 실패로 알린다.
     for (const repo of repos) if (missingReads(gh.denied, repo.full_name).length) summary[repo.full_name] = -1;
-    for (const name of skipped) summary[name] = -1;
+    for (const name of [...skipped, ...unavailable]) summary[name] = -1;
   } catch (e) {
     markPolled(ctx, sourceId, (e as Error).message);
     throw e;

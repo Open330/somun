@@ -6,7 +6,8 @@ export function sourceError(error: string): { kind: "auth" | "access" | "permiss
   if (skipped) return { kind: "skipped", detail: skipped[1] };
   if (/GitHub 토큰이 없습니다|No GitHub token|GitHub .*→ 401/.test(error)) return { kind: "auth" };
   if (/GitHub rate limit/.test(error)) return { kind: "rate", retryAt: /reset ([^)]+)/.exec(error)?.[1] };
-  if (/GitHub repository unavailable/.test(error)) return { kind: "access" };
+  const unavailable = /GitHub repository unavailable(?:: (.+))?$/.exec(error);
+  if (unavailable) return { kind: "access", detail: unavailable[1] };
   if (/Invalid GitHub target/.test(error)) return { kind: "invalid" };
   return { kind: "unknown" };
 }

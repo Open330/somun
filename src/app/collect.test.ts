@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import pino from "pino";
 import * as homepage from "../infra/homepage.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sourceError } from "../shared/source-error.js";
 import { openDb, schema } from "../infra/db/index.js";
 import { GitHubClient, GitHubRateLimitError } from "../infra/github/client.js";
 import { reserveSharedExecution } from "./shared-quota.js";
@@ -67,6 +68,19 @@ describe("collection guards", () => {
     const secret = upsertSource(ctx, "me", { kind: "github", targets: ["me/secret"], enabled: true });
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/repos/me/secret") ? new Response(JSON.stringify({ full_name: "me/secret", private: true })) : new Response("{}", { status: 404 })));
     expect(await collectAll(ctx, "me")).toMatchObject({ [typo.id]: { error: "GitHub repository unavailable: mee" }, [secret.id]: { "me/secret": -1 } });
+  });
+
+  it.each(["gone-org", "ok/deleted"])("collects the readable targets and names the one it cannot find (%s)", async (gone) => {
+    const src = upsertSource(ctx, "me", { kind: "github", targets: [gone, "ok"], enabled: true });
+    const repo = { full_name: "ok/a", html_url: "https://github.com/ok/a", description: null, private: false, fork: false, archived: false, pushed_at: new Date().toISOString(), created_at: "2020-01-01T00:00:00Z", stargazers_count: 0, forks_count: 0, language: null, license: null, homepage: null };
+    const release = { tag_name: "v1", name: "v1", body: "notes", html_url: "https://github.com/ok/a/releases/v1", published_at: new Date().toISOString() };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const path = new URL(url).pathname;
+      const body = path === "/orgs/ok/repos" ? [repo] : path === "/repos/ok/a/releases" ? [release] : path === "/repos/ok/a/pulls" || path === "/repos/ok/a/commits" ? [] : undefined;
+      return body ? new Response(JSON.stringify(body)) : new Response("{}", { status: 404 });
+    }));
+    expect(await collectAll(ctx, "me")).toEqual({ [src.id]: { "ok/a": 1, [gone]: -1 } });
+    expect(sourceError(ctx.db.select().from(schema.sources).get()!.lastError!)).toEqual({ kind: "access", detail: gone });
   });
 
   it("re-runs at most once after a running collection, however often check-now is pressed", async () => {
