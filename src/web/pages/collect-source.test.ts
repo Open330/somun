@@ -59,4 +59,6 @@ it("does not call a failed collection a failed connection change", async () => {
 it("says a collection may still be running when no answer came back", async () => {
   send.mockRejectedValue(new ApiError("offline", 0));
   expect((await collect("이 소스만 가져오기")).text).toContain("요청이 이미 접수됐을 수 있으니");
+  // 연결이 끊긴 채 다시 읽으면 화면 전체가 오류로 바뀌어 이 안내가 사라진다.
+  expect(reload).not.toHaveBeenCalled();
 });

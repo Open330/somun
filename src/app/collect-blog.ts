@@ -13,24 +13,49 @@ const DAY = 86400e3;
 
 export type FeedItem = { title: string; url: string; publishedAt: number; summary?: string };
 
+/*
+ * 남의 서버가 준 최대 5MB 본문을 읽는다. 여기서 멈추면 서버 전체가 멈추므로 모두 본문 길이에 비례하는 시간에 끝나야 한다.
+ * 그래서 "여는 것부터 닫는 것까지"를 정규식 하나로 찾지 않는다. 닫는 것이 없으면 여는 곳마다 끝까지 다시 읽는다.
+ */
+const CDATA = "<![CDATA[";
+const entities = (s: string): string => s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'");
+
 function unescape(s: string): string {
-  return s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").trim();
+  const parts = s.split("]]>"), last = parts.pop();
+  const plain = parts.map((part) => { const i = part.indexOf(CDATA); return i < 0 ? `${part}]]>` : part.slice(0, i) + part.slice(i + CDATA.length); }).join("") + last;
+  return entities(plain.replace(/<[^<>]+>/g, " ")).replace(/\s+/g, " ").trim();
 }
 function tag(block: string, name: string): string | undefined {
-  const m = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${name}>`, "i").exec(block);
-  return m ? unescape(m[1]) : undefined;
+  const open = new RegExp(`<${name}(?:\\s[^<>]*)?>`, "i").exec(block);
+  if (!open) return undefined;
+  const rest = block.slice(open.index + open[0].length), end = rest.search(new RegExp(`</${name}>`, "i"));
+  return end < 0 ? undefined : unescape(rest.slice(0, end));
 }
+/** <name>…</name> 묶음들. */
+function blocksOf(xml: string, name: string): string[] {
+  const open = new RegExp(`<${name}[\\s>]`, "i");
+  return xml.split(new RegExp(`</${name}>`, "i")).slice(0, -1).flatMap((part) => { const i = part.search(open); return i < 0 ? [] : [part.slice(i)]; });
+}
+/** <link> 태그들의 속성. 따옴표 안의 <와 >는 태그의 끝이 아니다. 조각 수를 묶고 닫는 >를 요구하지 않아 되짚어 읽지 않는다. */
+function* linkTags(markup: string): Generator<Record<string, string | undefined>> {
+  for (const [link] of markup.matchAll(/<link(?=\s)(?:=\s*(?:"[^"]*"|'[^']*')|[^<>=]+|=){1,200}/gi)) {
+    const attrs: Record<string, string> = Object.create(null) as Record<string, string>;
+    for (const m of link.matchAll(/\s([^\s=<>"'/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) attrs[m[1].toLowerCase()] ??= m[2] ?? m[3] ?? m[4];
+    yield attrs;
+  }
+}
+const isAlternate = (link: { rel?: string }): boolean => /\balternate\b/i.test(link.rel ?? "");
 
 export function parseFeed(xml: string): FeedItem[] {
   const out: FeedItem[] = [];
   const isAtom = /<feed[\s>]/i.test(xml) && !/<rss[\s>]/i.test(xml);
-  const blocks = isAtom ? xml.match(/<entry[\s>][\s\S]*?<\/entry>/gi) ?? [] : xml.match(/<item[\s>][\s\S]*?<\/item>/gi) ?? [];
+  const blocks = blocksOf(xml, isAtom ? "entry" : "item");
   for (const b of blocks) {
     const title = tag(b, "title") ?? "";
     let url = "";
     if (isAtom) {
-      const link = /<link[^>]*rel=["']alternate["'][^>]*href=["']([^"']+)["']/i.exec(b) ?? /<link[^>]*href=["']([^"']+)["']/i.exec(b);
-      url = link?.[1] ?? "";
+      const links = [...linkTags(b)].filter((link) => link.href);
+      url = (links.find(isAlternate) ?? links[0])?.href ?? "";
     } else url = tag(b, "link") ?? tag(b, "guid") ?? "";
     const dateRaw = tag(b, isAtom ? "published" : "pubDate") ?? tag(b, isAtom ? "updated" : "dc:date") ?? "";
     const publishedAt = Date.parse(dateRaw);
@@ -58,23 +83,30 @@ export async function readCapped(r: Response, max: number): Promise<string | nul
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** 주석을 뺀 본문. 주석 처리된 옛 태그를 읽지 않는다. (정규식은 닫히지 않은 주석이 많으면 느려진다.) */
-const uncommented = (text: string): string => text.split("-->").map((part) => part.split("<!--", 1)[0]).join("");
+/** 주석, 스크립트, 스타일을 뺀 본문. 그 안의 글자는 태그가 아니다. */
+function markupOf(text: string): string {
+  const open = /<!--|<(script|style)(?=[\s>])/gi;
+  let out = "", at = 0;
+  for (let m = open.exec(text); m; m = open.exec(text)) {
+    out += text.slice(at, m.index);
+    const close = m[1] ? new RegExp(`</${m[1]}`, "gi") : /-->/g;
+    close.lastIndex = m.index + m[0].length;
+    if (!close.exec(text)) return out;
+    at = open.lastIndex = close.lastIndex;
+  }
+  return out + text.slice(at);
+}
 
 /** 응답이 피드인가. 웹 페이지(html)가 먼저 나오면 아니다. */
-const isFeed = (text: string): boolean => /^(rss|feed|rdf)$/i.test(/<(?:[\w-]+:)?(rss|feed|rdf|html)[\s>]/i.exec(uncommented(text))?.[1] ?? "");
+const isFeed = (text: string): boolean => /^(rss|feed|rdf)$/i.test(/<(?:[\w-]+:)?(rss|feed|rdf|html)[\s>]/i.exec(markupOf(text))?.[1] ?? "");
 
 /** 웹 페이지가 <link rel="alternate">로 알려 주는 피드 주소들(앞의 3개). 글 피드가 보통 댓글 피드보다 앞에 온다. */
 function advertisedFeeds(html: string, base: string): string[] {
   const found = new Set<string>();
-  // 따옴표 안의 <와 >는 태그의 끝이 아니다. 조각 수를 묶고 닫는 >를 요구하지 않아, 깨진 태그가 많아도 되짚어 읽지 않는다.
-  for (const [tag] of uncommented(html).matchAll(/<link(?=\s)(?:=\s*(?:"[^"]*"|'[^']*')|[^<>=]+|=){1,200}/gi)) {
+  for (const link of linkTags(markupOf(html))) {
     if (found.size === 3) break;
-    const attrs: Record<string, string> = {};
-    for (const m of tag.matchAll(/\s([a-z]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) attrs[m[1].toLowerCase()] ??= m[2] ?? m[3] ?? m[4];
-    const { href, rel = "", type = "" } = attrs;
-    if (!href || !/\balternate\b/i.test(rel) || !/^application\/(rss|atom)\+xml/i.test(type)) continue;
-    try { found.add(new URL(unescape(href), base).href); } catch { /* 잘못된 주소는 건너뛴다 */ }
+    if (!link.href || !isAlternate(link) || !/^application\/(rss|atom)\+xml/i.test(link.type ?? "")) continue;
+    try { found.add(new URL(entities(link.href).trim(), base).href); } catch { /* 잘못된 주소는 건너뛴다 */ }
   }
   return [...found];
 }

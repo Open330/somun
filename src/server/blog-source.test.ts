@@ -54,6 +54,24 @@ it.each([`title="I <3 code"`, `title='Dev > Blog'`, `title="set href=/wrong.xml 
   expect(saved()[0].targets).toEqual(["https://blog.test/feed.xml"]);
 });
 
+it.each([
+  ["a script that writes links", `<script>var css='<link rel=stylesheet href='+u;</script>`],
+  ["a script that mentions a comment", `<script>var a="<!--";</script>`],
+  ["a comment that mentions a script", `<!-- <script> -->`],
+])("finds the feed after %s", async (_, before) => {
+  pages["https://blog.test/me"] = page(`${before}<link data-note="set href=/wrong.xml here" rel="alternate" type="application/rss+xml" href="/feed.xml">`).replace("Hello", "it's");
+  pages["https://blog.test/feed.xml"] = feed;
+  expect((await connect("https://blog.test/me")).status).toBe(200);
+  expect(saved()[0].targets).toEqual(["https://blog.test/feed.xml"]);
+});
+
+it.each(["<", "<![CDATA["])("is not held up by a feed address full of %s", async (part) => {
+  pages["https://blog.test/me"] = page(`<link rel="alternate" type="application/rss+xml" href="${part.repeat(200_000 / part.length)}">`);
+  const started = performance.now();
+  expect((await connect("https://blog.test/me")).status).toBe(400);
+  expect(performance.now() - started).toBeLessThan(1000);
+});
+
 it("skips commented-out, empty and dead feed links", async () => {
   const link = (href: string) => `<link rel="alternate" type="application/rss+xml" href="${href}">`;
   pages["https://blog.test/me"] = page(`<!-- ${link("/old.xml")} -->${link("")}${link("/gone.xml")}${link("/new.xml")}`);
