@@ -14,10 +14,14 @@ import { applyLesson } from "./learning.js";
 import { applyProfile, pendingProfileJob } from "./profiles.js";
 import { getSettings } from "./settings.js";
 import { localeOf, say } from "./i18n.js";
+import { classifyAgentError } from "../core/agent-errors.js";
+import { shownError, type JobFailure } from "./job-errors.js";
 
 // CLI execution is limited to 5 minutes; allow another 5 minutes for delivery.
 export const JOB_LEASE_MS = 10 * 60_000;
 export const MAX_JOB_ATTEMPTS = 3;
+/** 실패 이유로 저장하는 코드. 읽을 때 문장이 된다(job-errors.ts). */
+const why = (code: JobFailure): string => code;
 const toJob = (r: typeof schema.llmJobs.$inferSelect): Job => ({ ...(r.meta?.sourceExcerpt ? { sourceExcerpt: r.meta.sourceExcerpt } : {}), ...(r.meta?.editorInstruction !== undefined ? { editorInstruction: r.meta.editorInstruction } : {}), ...(r.meta?.approvedLine !== undefined ? { approvedLine: r.meta.approvedLine } : {}), continuation: r.continuation ?? undefined, ...(r.meta?.background ? { background: true } : {}), id: r.id, kind: r.kind as JobKind, candidateId: r.candidateId, channel: (r.channel as Channel | null) ?? undefined, lang: r.lang ?? undefined, system: r.system, user: r.user, schemaJson: r.schemaJson, status: r.status as Job["status"], runner: r.runner ?? undefined, error: r.error ?? undefined, createdAt: r.createdAt });
 
 const score = z.number().int().min(0).max(2);
@@ -32,7 +36,7 @@ const isSideJob = (kind: string) => (SIDE_JOB_KINDS as readonly string[]).includ
 
 function recoverExpired(ctx: AppContext, ownerId: string, now: number) {
   const expired = and(eq(schema.llmJobs.ownerId, ownerId), eq(schema.llmJobs.status, "claimed"), or(isNull(schema.llmJobs.claimedAt), lte(schema.llmJobs.claimedAt, now - JOB_LEASE_MS)));
-  ctx.db.update(schema.llmJobs).set({ status: "failed", error: "worker lease expired; attempt limit reached", finishedAt: now, claimToken: null })
+  ctx.db.update(schema.llmJobs).set({ status: "failed", error: why("worker_lost"), finishedAt: now, claimToken: null })
     .where(and(expired, gte(schema.llmJobs.attempts, MAX_JOB_ATTEMPTS))).run();
   ctx.db.update(schema.llmJobs).set({ status: "pending", runner: null, claimedAt: null, claimToken: null })
     .where(and(expired, lt(schema.llmJobs.attempts, MAX_JOB_ATTEMPTS))).run();
@@ -65,7 +69,9 @@ export function holdsClaim(ctx: AppContext, ownerId: string, id: number, claimTo
   return Boolean(j && j.executor === executor && j.claimToken === claimToken && j.status === "claimed" && j.claimedAt !== null && j.claimedAt > Date.now() - JOB_LEASE_MS);
 }
 
-export function completeJob(ctx: AppContext, ownerId: string, id: number, input: { claimToken: string; resultJson?: string; error?: string; model?: string }, executor: "local" | "server" = "local"): { applied: boolean } {
+export function completeJob(ctx: AppContext, ownerId: string, id: number, input: { claimToken: string; resultJson?: string; error?: string; errorCode?: string | null; model?: string }, executor: "local" | "server" = "local"): { applied: boolean } {
+  // 로컬 워커는 이유를 코드로 보낸다. 코드만 왔거나 코드가 비어 있어도 실패를 놓치지 않게 하나로 합친다.
+  if (executor === "local") input = { ...input, error: input.errorCode || input.error || (input.errorCode === "" ? "agent_failed" : undefined) };
   // Publish only committed changes. The next pipeline jobs are persisted in the same transaction.
   const events: (ChangeEvent & { ownerId: string })[] = [];
   const bus = new EventEmitter();
@@ -83,7 +89,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
       return { applied: false };
     }
     if (input.error || !input.resultJson) {
-      ctx.db.update(schema.llmJobs).set({ status: "failed", error: input.error ?? "no result", finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
+      ctx.db.update(schema.llmJobs).set({ status: "failed", error: !input.error ? why("bad_output") : executor === "local" ? classifyAgentError(input.error) : input.error, finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
     } else {
       let parsed: unknown;
       try {
@@ -91,7 +97,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
         if (j.kind === "draft" && j.meta?.sourceExcerpt) readSourceExcerptResult(raw, j.meta.sourceExcerpt, j.schemaJson);
         parsed = results[j.kind as JobKind].parse(raw);
       } catch {
-        ctx.db.update(schema.llmJobs).set({ status: "failed", error: "invalid job result", finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
+        ctx.db.update(schema.llmJobs).set({ status: "failed", error: why("bad_output"), finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
         events.push({ ownerId, resource: "jobs", id });
         return { applied: false };
       }
@@ -100,7 +106,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
       let applied: ReturnType<typeof applyResult> | undefined;
       const model = executor === "server" ? input.model ?? "server" : `local:${j.runner ?? "agent"}${input.model ? `/${input.model}` : ""}`;
       if (j.kind === "profile" && !applyProfile({ ...ctx, bus }, ownerId, j.meta ?? {}, parsed, model, j.createdAt)) {
-        ctx.db.update(schema.llmJobs).set({ status: "failed", error: "invalid job metadata", finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
+        ctx.db.update(schema.llmJobs).set({ status: "failed", error: why("missing_repo"), finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
         events.push({ ownerId, resource: "jobs", id });
         return { applied: false };
       }
@@ -141,7 +147,7 @@ export function generationStatus(ctx: AppContext, ownerId: string, candidateId?:
   const rows = ctx.db.select().from(schema.llmJobs).where(and(eq(schema.llmJobs.ownerId, ownerId), ne(schema.llmJobs.kind, "lesson"), candidateId === undefined ? undefined : eq(schema.llmJobs.candidateId, candidateId))).orderBy(sql`${schema.llmJobs.id} desc`).limit(200).all();
   const seen = new Set<string>();
   return rows.filter((r) => { const key = `${r.candidateId}:${r.kind}:${r.channel}:${r.lang}:${r.meta?.repo ?? ""}`; if (seen.has(key)) return false; seen.add(key); return true; })
-    .filter((r) => !(r.status === "failed" && supersededAfterFailure(ctx, r))).map((r) => ({ id: r.id, candidateId: r.candidateId, repo: r.meta?.repo, kind: r.kind as JobKind, channel: (r.channel ?? undefined) as Channel | undefined, lang: r.lang ?? undefined, executor: r.executor as "local" | "server", status: r.status as JobProgress["status"], error: r.error ?? undefined, createdAt: r.createdAt, finishedAt: r.finishedAt ?? undefined }));
+    .filter((r) => !(r.status === "failed" && supersededAfterFailure(ctx, r))).map((r) => ({ id: r.id, candidateId: r.candidateId, repo: r.meta?.repo, kind: r.kind as JobKind, channel: (r.channel ?? undefined) as Channel | undefined, lang: r.lang ?? undefined, executor: r.executor as "local" | "server", status: r.status as JobProgress["status"], error: shownError(r.error, r.executor, () => localeOf(ctx, ownerId)), createdAt: r.createdAt, finishedAt: r.finishedAt ?? undefined }));
 }
 
 /**

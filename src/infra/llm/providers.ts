@@ -54,11 +54,25 @@ export class LlmError extends Error {
   reported = false;
   /** 게이트웨이 오류 코드(pool_exhausted, service_rate_limited, gateway_busy, upstream_unavailable…). */
   code?: string;
+  /** 사용자에게 다음 행동을 알려 줄 수 있는 실패. */
+  kind?: LlmFailureKind;
   /** Retry-After로 받은, 다시 시도해도 되는 시각. */
   retryAt?: number;
   constructor(message: string, public readonly status?: number, public readonly retryable = false, public readonly body?: string) {
     super(message);
   }
+}
+
+export type LlmFailureKind = "missing_key" | "unreachable" | "bad_output" | "refused" | "not_api";
+const failed = (kind: LlmFailureKind, message: string): LlmError => Object.assign(new LlmError(message), { kind });
+/** 실패의 종류. 게이트웨이 경로는 네트워크·해석 오류를 LlmError로 감싸되 name을 남기므로 이름으로 본다. 원문(주소·키가 들어갈 수 있다)은 넘기지 않는다. */
+export function llmFailureKind(err: unknown): LlmFailureKind | undefined {
+  if (err instanceof LlmError && err.kind) return err.kind;
+  if (!(err instanceof Error)) return undefined;
+  if (err.name === "SyntaxError") return "bad_output";
+  // fetch는 연결 실패·거절된 리다이렉트를 "fetch failed", 응답 도중 끊김을 "terminated"로 알린다. 다른 TypeError는 코드 오류다.
+  if (err.name === "TypeError" && /^(?:fetch failed|terminated)$/.test(err.message)) return "unreachable";
+  return undefined;
 }
 
 /** 실패한 모델 요청 한 번(키 순환·재시도 중의 시도 포함). 사용량 보고는 jikji처럼 시도마다 오류 이벤트를 남긴다. */
@@ -86,8 +100,18 @@ function extractJson(text: string): unknown {
     const start = trimmed.indexOf("{");
     const end = trimmed.lastIndexOf("}");
     if (start >= 0 && end > start) return JSON.parse(trimmed.slice(start, end + 1));
-    throw new LlmError("응답에서 JSON을 찾지 못했습니다");
+    throw failed("bad_output", "응답에서 JSON을 찾지 못했습니다");
   }
+}
+
+type Completion = { model?: string; choices?: { message?: { content?: string | null; refusal?: string | null }; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } };
+/** 성공 응답의 본문과 답. 본문이 JSON이 아니면(잘못된 주소의 웹 페이지, 프록시) 모델의 답이 아니라 서버·주소 문제다. */
+async function readCompletion(res: Response): Promise<{ data: Completion; content: string }> {
+  const data = await (res.json() as Promise<Completion | null>).catch((e: unknown) => { throw e instanceof Error && e.name === "SyntaxError" ? failed("not_api", "응답 본문이 JSON이 아닙니다") : e; });
+  const choice = data?.choices?.[0];
+  if (choice?.message?.refusal || choice?.finish_reason === "content_filter") throw failed("refused", "모델이 답을 거절했습니다");
+  if (!data || !choice?.message?.content) throw failed("bad_output", "빈 응답");
+  return { data, content: choice.message.content };
 }
 
 async function openaiCompatible(baseUrl: string, apiKey: string, model: string, req: LlmRequest, keyLabel?: string, signal?: AbortSignal, guard = false): Promise<LlmResult> {
@@ -114,9 +138,7 @@ async function openaiCompatible(baseUrl: string, apiKey: string, model: string, 
     const text = await res.text();
     throw new LlmError(`${model} → ${res.status}: ${text.slice(0, 300)}`, res.status, res.status === 429 || res.status >= 500, text.slice(0, 2000));
   }
-  const data = (await res.json()) as { choices?: { message?: { content?: string | null } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } };
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) throw new LlmError("빈 응답");
+  const { data, content } = await readCompletion(res);
   const u = data.usage;
   const usage: LlmUsage | undefined = u ? { inputTokens: u.prompt_tokens ?? 0, outputTokens: u.completion_tokens ?? 0, cachedInputTokens: u.prompt_tokens_details?.cached_tokens ?? 0, totalTokens: u.total_tokens ?? (u.prompt_tokens ?? 0) + (u.completion_tokens ?? 0) } : undefined;
   return { json: extractJson(content), provider: baseUrl === GEMINI_OPENAI_BASE ? "gemini" : "openai", model, keyLabel, usage, latencyMs: Date.now() - t0 };
@@ -132,8 +154,17 @@ async function anthropicCall(apiKey: string, model: string, req: LlmRequest, sig
     system: req.system,
     messages: [{ role: "user", content: req.user }],
     output_config: { format: { type: "json_schema", schema: req.schema } },
-  } as never, { signal });
-  if (res.stop_reason === "refusal") throw new LlmError("anthropic refusal");
+  } as never, { signal }).catch((e: unknown) => {
+    // SDK 오류를 다른 제공사와 같은 모양으로 바꾼다. 그대로 두면 과부하·한도·시간 초과가 모두 "API 키 확인"으로 안내된다.
+    signal?.throwIfAborted();
+    if (e instanceof Anthropic.APIError && e.status) throw new LlmError(`${model} → ${e.status}: ${e.message.slice(0, 300)}`, e.status, e.status === 429 || e.status >= 500);
+    if (e instanceof Anthropic.APIConnectionError) throw failed("unreachable", `${model} → connection error`);
+    if (e instanceof Error && e.name === "SyntaxError") throw failed("not_api", `${model} → not JSON`);
+    throw e;
+  });
+  // SDK는 JSON이 아닌 본문을 문자열로 그대로 돌려준다.
+  if (!Array.isArray((res as { content?: unknown } | null)?.content)) throw failed("not_api", `${model} → not a message`);
+  if (res.stop_reason === "refusal") throw failed("refused", "anthropic refusal");
   const text = res.content.find((b) => b.type === "text")?.text ?? "";
   const cached = (res.usage as { cache_read_input_tokens?: number }).cache_read_input_tokens ?? 0;
   return { json: extractJson(text), provider: "anthropic", model, usage: { inputTokens: res.usage.input_tokens + cached, outputTokens: res.usage.output_tokens, cachedInputTokens: cached, totalTokens: res.usage.input_tokens + cached + res.usage.output_tokens }, latencyMs: Date.now() - t0 };
@@ -150,11 +181,11 @@ export async function runLlm(config: LlmConfig, req: LlmRequest, kind: "digest" 
   const model = modelFor(config, kind);
 
   if (provider === "anthropic") {
-    if (!config.apiKey) throw new LlmError("Anthropic API 키가 설정에 없습니다 (BYOK)");
+    if (!config.apiKey) throw failed("missing_key", "Anthropic API 키가 설정에 없습니다 (BYOK)");
     return await anthropicCall(config.apiKey, model, req, signal);
   }
   if (provider === "openai") {
-    if (!config.apiKey) throw new LlmError("OpenAI API 키가 설정에 없습니다 (BYOK)");
+    if (!config.apiKey) throw failed("missing_key", "OpenAI API 키가 설정에 없습니다 (BYOK)");
     return await openaiCompatible(config.baseUrl?.trim() || OPENAI_BASE, config.apiKey, model, req, undefined, signal, Boolean(opts.guardBaseUrl && config.baseUrl?.trim()));
   }
   // gemini
@@ -168,7 +199,7 @@ export async function runLlm(config: LlmConfig, req: LlmRequest, kind: "digest" 
     catch (e) { if (e instanceof LlmError) e.reported = true; else if (e instanceof Error) throw Object.assign(new LlmError(e.message), { reported: true, name: e.name }); throw e; }
   }
   const all = freeGeminiKeys(serverGeminiKeys);
-  if (all.length === 0) throw new LlmError("GEMINI_API_KEYS가 서버에 없고 사용자 키도 없습니다");
+  if (all.length === 0) throw failed("missing_key", "GEMINI_API_KEYS가 서버에 없고 사용자 키도 없습니다");
   const byLabel = new Map(all.map((k) => [k.label, k.key]));
   let lastErr: unknown;
   for (let round = 0; round < DEFAULT_WAITS_MS.length; round++) {
@@ -248,9 +279,7 @@ async function gatewayCall(gw: LlmGateway, model: string, req: LlmRequest, signa
     onGateway?.({ model, ok: false, status: res.status, code, retryAt });
     throw err;
   }
-  const data = (await res.json()) as { model?: string; choices?: { message?: { content?: string | null } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } };
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) throw Object.assign(new LlmError("빈 응답"), { reported: true });
+  const { data, content } = await readCompletion(res);
   const u = data.usage;
   const answeredBy = res.headers.get("x-jiun-model") || data.model || undefined;
   if (answeredBy && answeredBy !== model) {

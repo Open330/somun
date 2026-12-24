@@ -7,7 +7,7 @@ import { introFactsEligible, introFactsHint } from "./intro-pipeline.js";
 import { channelSpec, type Channel } from "../core/channels.js";
 import { asc, eq, inArray, and } from "drizzle-orm";
 import { schema } from "../infra/db/index.js";
-import { LlmError, modelFor, runLlm } from "../infra/llm/providers.js";
+import { LlmError, llmFailureKind, modelFor, runLlm } from "../infra/llm/providers.js";
 import { recordLlmUsage } from "./llm-usage.js";
 import { llmCallOptions } from "./llm-gateway.js";
 import { guardsModelEndpoint } from "./net-policy.js";
@@ -15,6 +15,7 @@ import { isBlockedError } from "../infra/net.js";
 import { localeOf, say } from "./i18n.js";
 import type { AppContext } from "./context.js";
 import { SIDE_JOB_KINDS } from "../shared/types.js";
+import type { JobFailure } from "./job-errors.js";
 import { claimJob, completeJob, pendingJobs } from "./jobs.js";
 import { getSettings } from "./settings.js";
 import { keyPoolOps, recentUpstreamFailure } from "./keys.js";
@@ -230,7 +231,11 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
       completeJob(ctx, ownerId, job.id, { claimToken: claim.claimToken, resultJson: JSON.stringify(res.json), model: `${res.provider}/${res.model}${res.keyLabel ? `@${res.keyLabel}` : ""}` }, "server");
     } catch (err) {
       // Upstream error bodies may echo credentials; persist only a bounded diagnostic.
-      const lc = settings.ui?.locale;
+      const lc = settings.ui?.locale, kind = llmFailureKind(err);
+      const address = config.provider === "openai" && Boolean(config.baseUrl?.trim());
+      // 사용자가 넣은 키일 때만 키를 확인하라고 한다. 공유 모델의 키는 사용자가 고칠 수 없다. Gemini는 틀린 키에 400을 준다.
+      const rejectedKey = err instanceof LlmError && Boolean(config.apiKey) && (err.status === 401 || err.status === 403 || (err.status === 400 && /API_KEY_INVALID|API key not valid/i.test(err.body ?? "")));
+      const failure: JobFailure | undefined = rejectedKey ? "rejected_key" : address && kind === "unreachable" ? "unreachable_address" : address && kind === "not_api" ? "not_api_address" : kind;
       // 제한 시간을 넘긴 원인이 모델의 서버 오류(503 등)였다면 그렇게 알린다. "다시 시도"만으로는 사용자가 기다릴지 모델을 바꿀지 판단할 수 없다.
       const upstream = config.provider === "gemini" && !config.apiKey ? recentUpstreamFailure(ctx, modelFor(config, modelKind)) : undefined;
       const error = err instanceof SharedQuotaError ? err.message : err instanceof Error && ["TimeoutError", "AbortError"].includes(err.name)
@@ -248,7 +253,9 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
           return say(lc, `${reason}(${err.code ?? `HTTP ${err.status}`}). ${when} UTC 이후 다시 시도하거나 설정에서 다른 모델 또는 로컬 워커를 선택해 주세요.`, `${reason} (${err.code ?? `HTTP ${err.status}`}). Try again after ${when} UTC, or choose another model or a local worker in settings.`);
         })()
         : err instanceof LlmError && err.status && err.status >= 500 ? say(lc, `모델 서버가 응답하지 못했습니다(HTTP ${err.status}). 잠시 뒤 다시 시도하거나 설정에서 다른 모델 또는 로컬 워커를 선택해 주세요.`, `The model server could not respond (HTTP ${err.status}). Try again later, or choose another model or a local worker in settings.`)
+        : failure === "rejected_key" ? failure
         : err instanceof LlmError && err.status ? say(lc, `모델 요청 실패 (HTTP ${err.status}). 모델 설정과 사용 한도를 확인한 뒤 다시 시도해 주세요.`, `Model request failed (HTTP ${err.status}). Check the model settings and usage limits, then try again.`)
+        : failure ? failure
         : say(lc, "생성하지 못했습니다. 모델 설정·API 키·응답 형식을 확인한 뒤 다시 시도해 주세요.", "Generation failed. Check the model settings, API key, and response format, then try again.");
       completeJob(ctx, ownerId, job.id, { claimToken: claim.claimToken, error }, "server");
       if (!mainRecorded && !(err instanceof SharedQuotaError)) recordLlmUsage(ctx, ownerId, config, started, { failedModel: modelFor(config, modelKind), error: err });

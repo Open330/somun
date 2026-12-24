@@ -11,6 +11,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Job, LocalUsage } from "../src/shared/types.js";
+import { AGENT_FAILED_NOTICE, agentErrorText, classifyAgentError } from "../src/core/agent-errors.js";
 import { claudeUsage, codexModelFrom, codexUsage, mainModel } from "../src/core/agent-usage.js";
 import { call } from "./_client.js";
 
@@ -153,8 +154,12 @@ async function tick(): Promise<number> {
       const { applied } = await call<{ applied: boolean }>(`/jobs/${job.id}/complete`, { claimToken, resultJson: JSON.stringify(json), model, usage });
       console.log(`${applied ? "done" : "not applied"} ${job.kind}${job.channel ? `/${job.channel}` : ""} #${job.id}`);
     } catch (e) {
-      await call(`/jobs/${job.id}/complete`, { claimToken, error: String((e as Error).message ?? e).slice(0, 500), usage });
-      console.error(`failed #${job.id}: ${(e as Error).message}`);
+      // CLI 원문에는 명령·경로가 섞인다. 원문은 이 로그에만 남기고 서버에는 분류한 이유만 보낸다.
+      // errorCode를 모르는 예전 서버는 error를 그대로 보여 주므로, 거기에는 코드가 아니라 문장을 넣는다.
+      const raw = String((e as Error).message ?? e), said = agentErrorText((e as { stdout?: string }).stdout ?? "");
+      const errorCode = classifyAgentError(said ? `${raw}\n${said}` : raw);
+      console.error(`failed #${job.id} (${errorCode}): ${raw}${said && !raw.includes(said) ? `\n${said}` : ""}`);
+      await call(`/jobs/${job.id}/complete`, { claimToken, error: AGENT_FAILED_NOTICE, errorCode, usage });
     }
   }
   return jobs.length;
