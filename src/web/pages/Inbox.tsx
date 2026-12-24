@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import type { CandidateListItem, JobProgress, ModelAvailability, SettingsView, Source, WeeklyPickView } from "@shared/types";
 import { ErrorState, Section, Skeleton, StageChip, relTime, stageOf, typeLabel } from "../components/ui";
 import { ApiError, patch, post, useResource } from "../lib/api";
+import { collectError, collectOutcome, collectStarted, type CollectResponse } from "../lib/collect";
 import { channelCatalog, channelSpec, type Channel } from "@core/channels";
 import { GenerationStatus } from "../components/GenerationStatus";
 import { Onboarding } from "../components/Onboarding";
@@ -93,18 +94,14 @@ export default function Inbox() {
     setBusy(true);
     setMessage(null);
     try {
-      const result = await post<Record<string, Record<string, number> | { error: string }> | { pending: true }>("/collect");
-      if ("pending" in result) {
+      const result = await post<CollectResponse>("/collect");
+      const outcome = collectOutcome(result);
+      if (!outcome) {
         // 저장소가 많아 뒤에서 계속 확인한다. 끝나면 글감 목록과 소스 상태가 자동으로 바뀐다.
-        setMessage({
-          text: t("확인을 시작했습니다. 저장소가 많아 몇 분 걸릴 수 있습니다. 끝나면 새 글감이 목록에 자동으로 나타납니다."),
-          error: false,
-        });
+        setMessage({ text: collectStarted(), error: false });
         return;
       }
-      const values = Object.values(result).flatMap((r) => Object.values(r));
-      const failed = values.some((v) => typeof v === "string" || v < 0);
-      const count = values.reduce<number>((n, value) => n + (typeof value === "number" && value > 0 ? value : 0), 0);
+      const { failed, count } = outcome;
       setMessage({
         text: failed
           ? t("일부 소스를 확인하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.")
@@ -123,10 +120,7 @@ export default function Inbox() {
         reloadPick();
       }
       setMessage({
-        text:
-          err instanceof ApiError && err.status === 0
-            ? t("수집 서버의 응답을 받지 못했습니다. 요청이 이미 접수됐을 수 있으니 잠시 후 글감 목록과 연결 상태를 확인해 주세요.")
-            : `${t("변경을 가져오지 못했습니다.")} ${(err as Error).message}`,
+        text: collectError(err),
         error: true,
       });
     } finally {
