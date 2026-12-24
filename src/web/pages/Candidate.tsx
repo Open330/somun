@@ -16,6 +16,7 @@ import {
   Toast,
   fmtDate,
   stageOf,
+  useAppToast,
   useToast,
 } from "../components/ui";
 import { GenerationStatus } from "../components/GenerationStatus";
@@ -56,10 +57,14 @@ export default function Candidate() {
   const [tab, setTab] = useState<string | null>(null); // channel
   const [langByCh, setLangByCh] = useState<Record<string, string>>({});
   const [toast, showToast] = useToast();
-  // 글감을 옮겨도 이 화면과 알림은 그대로 남는다. 앞 글감에서 시작한 작업의 결과에는 그 글감 제목을 붙인다.
-  const shownCid = useRef(cid);
+  const showAppToast = useAppToast();
+  // 지금 보이는 글감. 글감을 옮겨도 이 화면과 알림은 그대로 남고, 목록이나 설정으로 떠나면 null이다.
+  const shownCid = useRef<number | null>(cid);
   useEffect(() => {
     shownCid.current = cid;
+    return () => {
+      shownCid.current = null;
+    };
   }, [cid]);
 
   const draftsByTarget = useMemo(() => {
@@ -123,6 +128,22 @@ export default function Candidate() {
   const current = tab && curLang ? { channel: tab as Channel, lang: curLang } : null;
   const curKey = current ? targetKey(current.channel, current.lang) : null;
 
+  // 응답을 기다리는 사이 이 글감을 떠났으면, 결과에 글감 제목을 붙여 지금 보이는 화면에 알린다.
+  const tell = (message: string) => {
+    if (shownCid.current === cid) showToast(message);
+    else (shownCid.current === null ? showAppToast : showToast)(`${c.title} — ${message}`);
+  };
+  // 메뉴는 실패를 메뉴 옆에 보인다. 이 글감을 떠난 뒤의 실패만 알림으로 보낸다.
+  const decide = async (path: string, body: unknown, done: string) => {
+    try {
+      await post(`/candidates/${cid}/${path}`, body);
+    } catch (err) {
+      if (shownCid.current === cid) throw err;
+      tell(`${t("작업을 완료하지 못했습니다.")} ${(err as Error).message}`);
+      return;
+    }
+    tell(done);
+  };
   const canGenerate = () => {
     if (settingsError || !settings) {
       setGenerationNotice({ text: t("모델 설정을 확인할 수 없습니다. 설정을 다시 불러온 뒤 시도해 주세요."), error: true });
@@ -149,18 +170,23 @@ export default function Candidate() {
       );
       const failure = results.find((value) => value.error);
       if (failure) throw new Error(failure.error);
-      if (r?.started || results.some((value) => value.queued))
-        setGenerationNotice({
-          text:
-            settings?.llm.provider === "local-agent"
-              ? t("로컬 워커에 요청했습니다. 워커를 실행해 두면 완성된 초안이 여기에 도착합니다.")
-              : t("초안 준비를 요청했습니다. 진행 상태에서 대기·완료·실패를 확인할 수 있습니다."),
-        });
-      else showToast(t("새 초안을 준비했습니다. 내용을 확인해 주세요."));
+      if (r?.started || results.some((value) => value.queued)) {
+        const requested = t("초안 준비를 요청했습니다. 진행 상태에서 대기·완료·실패를 확인할 수 있습니다.");
+        if (shownCid.current !== cid) tell(requested);
+        else
+          setGenerationNotice({
+            text:
+              settings?.llm.provider === "local-agent"
+                ? t("로컬 워커에 요청했습니다. 워커를 실행해 두면 완성된 초안이 여기에 도착합니다.")
+                : requested,
+          });
+      } else tell(t("새 초안을 준비했습니다. 내용을 확인해 주세요."));
       reload();
       return true;
     } catch (err) {
-      setGenerationNotice({ text: `${t("초안을 만들지 못했습니다.")} ${(err as Error).message}`, error: true });
+      const text = `${t("초안을 만들지 못했습니다.")} ${(err as Error).message}`;
+      if (shownCid.current === cid) setGenerationNotice({ text, error: true });
+      else tell(text);
       return false;
     } finally {
       setBusy(null);
@@ -220,9 +246,9 @@ export default function Candidate() {
                             : "new",
                     });
                     reload();
-                    showToast(t("글감 목록으로 되돌렸습니다."));
+                    tell(t("글감 목록으로 되돌렸습니다."));
                   } catch (err) {
-                    showToast(`${t("복원하지 못했습니다.")} ${(err as Error).message}`);
+                    tell(`${t("복원하지 못했습니다.")} ${(err as Error).message}`);
                   } finally {
                     setBusy(null);
                   }
@@ -241,7 +267,7 @@ export default function Candidate() {
                     await post(`/candidates/${cid}/override`, { decision: "draft", reason: "other", note: "manual draft request" });
                     await redraftAll();
                   } catch (err) {
-                    showToast(`${t("요청하지 못했습니다.")} ${(err as Error).message}`);
+                    tell(`${t("요청하지 못했습니다.")} ${(err as Error).message}`);
                   }
                 }}
               >
@@ -257,9 +283,9 @@ export default function Candidate() {
                     setBusy("judge");
                     try {
                       await post(`/candidates/${cid}/rejudge`);
-                      showToast(t("분석을 접수했습니다. 생성 진행 상태를 확인해 주세요."));
+                      tell(t("분석을 접수했습니다. 생성 진행 상태를 확인해 주세요."));
                     } catch (err) {
-                      showToast(`${t("실패:")} ${(err as Error).message}`);
+                      tell(`${t("실패:")} ${(err as Error).message}`);
                     } finally {
                       setBusy(null);
                     }
@@ -268,18 +294,18 @@ export default function Candidate() {
                 { label: t("모든 채널 다시 쓰기"), onClick: redraftAll },
                 {
                   label: t("보류"),
-                  onClick: async () => {
-                    await post(`/candidates/${cid}/status`, { status: "deferred" });
-                    showToast(t("보류했습니다"));
-                  },
+                  onClick: () => decide("status", { status: "deferred" }, t("보류했습니다")),
                 },
                 {
                   label: t("글감 아님으로 보관"),
                   danger: true,
                   onClick: async () => {
                     if (!window.confirm(t("이 글감을 보관할까요? 글감의 보관 필터에서 다시 열 수 있습니다."))) return;
-                    await post(`/candidates/${cid}/override`, { decision: "drop", reason: "not_worth" });
-                    showToast(t("보관했습니다. 보관 필터에서 다시 열 수 있습니다."));
+                    await decide(
+                      "override",
+                      { decision: "drop", reason: "not_worth" },
+                      t("보관했습니다. 보관 필터에서 다시 열 수 있습니다."),
+                    );
                   },
                 },
               ]}
@@ -446,7 +472,7 @@ export default function Candidate() {
               drafts={draftsByTarget.get(curKey) ?? []}
               publications={publications.filter((p) => p.channel === current.channel && (p.lang ?? current.lang) === current.lang)}
               busy={busy === `draft:${curKey}` || busy === "draft"}
-              showToast={(message) => showToast(shownCid.current === cid ? message : `${c.title} — ${message}`)}
+              showToast={tell}
               evidence={e}
               sourceLink={e.repoUrl}
               homepage={e.homepage}
@@ -460,7 +486,7 @@ export default function Candidate() {
         <aside className="cand-side">
           <details className="context-details">
             <summary>{t("프로젝트 배경과 문체 참고")}</summary>
-            <ProfileBlock repo={c.repo} view={profile} showToast={showToast} />
+            <ProfileBlock repo={c.repo} view={profile} showToast={tell} />
           </details>
           <section className="side-block">
             <h2>{t("무엇이 달라졌나")}</h2>

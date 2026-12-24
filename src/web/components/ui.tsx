@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 import type { Candidate, Judgment } from "@shared/types";
 import { LANGS, type CustomChannel } from "@core/channels";
 import { dateLocale, getLocale, t } from "../i18n";
@@ -477,6 +486,19 @@ export function useToast(): [string | null, (m: string) => void] {
   }, []);
   useEffect(() => () => clearTimeout(timer.current), []);
   return [msg, show];
+}
+
+/** 화면을 떠난 뒤 온 결과를 알리는 앱 전체 알림. 화면 안의 결과는 그 화면의 useToast로 보인다. */
+const AppToast = createContext<(m: string) => void>(() => undefined);
+export const useAppToast = () => useContext(AppToast);
+export function AppToastProvider({ children }: { children: ReactNode }) {
+  const [msg, show] = useToast();
+  return (
+    <AppToast.Provider value={show}>
+      {children}
+      <Toast msg={msg} />
+    </AppToast.Provider>
+  );
 }
 
 export function ErrorState({
