@@ -482,7 +482,12 @@ describe("draft to publication", () => {
     const saved = { ...draft, status: "proposed" as const, updatedAt: 14 };
     post.mockResolvedValueOnce(saved).mockResolvedValueOnce({ ...saved, status: "copied", updatedAt: 16 });
     let complete!: () => void;
-    const writeText = vi.fn(() => new Promise<void>((resolve) => { complete = resolve; }));
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          complete = resolve;
+        }),
+    );
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     render(panel());
     fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
@@ -493,9 +498,14 @@ describe("draft to publication", () => {
     const href = () => screen.getByRole("link", { name: /X 작성 화면 열기/ }).getAttribute("href");
     expect(href()).not.toContain("text=");
     await act(async () => complete());
-    expect(post).toHaveBeenNthCalledWith(2, "/drafts/1/edit", expect.objectContaining({
-      markCopied: true, base: expect.objectContaining({ body: saved.body, updatedAt: saved.updatedAt }),
-    }));
+    expect(post).toHaveBeenNthCalledWith(
+      2,
+      "/drafts/1/edit",
+      expect.objectContaining({
+        markCopied: true,
+        base: expect.objectContaining({ body: saved.body, updatedAt: saved.updatedAt }),
+      }),
+    );
     expect(screen.getByText("복사 완료 · 이제 게시해 보세요")).toBeTruthy();
     expect(new URL(href()!).searchParams.get("text")).toBe(saved.body);
   });
@@ -511,8 +521,11 @@ describe("draft to publication", () => {
         if (write.mock.calls.length === 1) throw new Error("denied");
       });
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write } });
-      post.mockImplementation(async (_: string, input: { markCopied: boolean }) =>
-        ({ ...draft, status: input.markCopied ? "copied" : "proposed", updatedAt: 14 + post.mock.calls.length }));
+      post.mockImplementation(async (_: string, input: { markCopied: boolean }) => ({
+        ...draft,
+        status: input.markCopied ? "copied" : "proposed",
+        updatedAt: 14 + post.mock.calls.length,
+      }));
       render(panel());
       fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
       await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("복사하지 못했습니다"));
@@ -528,7 +541,14 @@ describe("draft to publication", () => {
   });
 
   it("waits for the save even if creating a ClipboardItem fails synchronously", async () => {
-    vi.stubGlobal("ClipboardItem", class { constructor() { throw new TypeError("unsupported"); } });
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor() {
+          throw new TypeError("unsupported");
+        }
+      },
+    );
     try {
       post.mockResolvedValueOnce({ ...draft, updatedAt: 12 });
       const write = vi.fn();
@@ -559,7 +579,8 @@ describe("draft to publication", () => {
     try {
       post.mockRejectedValueOnce({ status: 409 });
       Object.defineProperty(navigator, "clipboard", {
-        configurable: true, value: { write: vi.fn().mockRejectedValue(new Error("denied")) },
+        configurable: true,
+        value: { write: vi.fn().mockRejectedValue(new Error("denied")) },
       });
       render(panel());
       await act(async () => fireEvent.click(screen.getByRole("button", { name: "초안 복사" })));

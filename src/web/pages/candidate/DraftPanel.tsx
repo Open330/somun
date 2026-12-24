@@ -263,8 +263,7 @@ export default function DraftPanel({
         let decided: boolean | undefined;
         const superseded = () => (decided ??= ticket !== lastCopy);
         const held = (d: Draft & { copyHeld?: boolean }) =>
-          d.copyHeld || (d.conditionReview?.required && d.conditionReview.confirmedAt === undefined) ||
-          (!confirmed && unsupported(d));
+          d.copyHeld || (d.conditionReview?.required && d.conditionReview.confirmedAt === undefined) || (!confirmed && unsupported(d));
         const writeItem = async () => {
           const content = request.then((d) => {
             if (held(d) || superseded()) throw new Error("held");
@@ -275,7 +274,9 @@ export default function DraftPanel({
           await navigator.clipboard.write([new ClipboardItem({ "text/plain": content })]);
         };
         const clip =
-          !(latest.conditionReview?.required && bodyChanged) && typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function"
+          !(latest.conditionReview?.required && bodyChanged) &&
+          typeof ClipboardItem !== "undefined" &&
+          typeof navigator.clipboard?.write === "function"
             ? writeItem()
             : null;
         clip?.catch(() => undefined);
@@ -329,7 +330,8 @@ export default function DraftPanel({
       void flushReview();
       if (savedWithWarning) return; // 알림은 하나만 보인다. 경고를 "저장했습니다"로 덮지 않는다.
       if (!copyAfter) notice(t("수정한 내용을 저장했습니다."));
-      else if (!here.current || langs.length > 1) showToast(t("{target} 글을 복사했습니다. 채널에 게시한 뒤 {target} 화면에 링크를 남겨주세요.", { target: postName }));
+      else if (!here.current || langs.length > 1)
+        showToast(t("{target} 글을 복사했습니다. 채널에 게시한 뒤 {target} 화면에 링크를 남겨주세요.", { target: postName }));
       else showToast(t("복사했습니다. 채널에 게시한 뒤 아래에 링크를 남겨주세요."));
     } catch (err) {
       if (copied) {
@@ -439,13 +441,15 @@ export default function DraftPanel({
       : latest;
   const postDone = postDraft ? records.some((p) => p.draftId === postDraft.id) : true;
   // 복사(원문 조건·수치 확인을 거친 단계)를 마친 판만 작성 화면에 미리 채운다. 확인 전 글을 채워 보내 그 확인을 건너뛰지 않게 한다.
-  const copied = postDraft?.status === "copied" &&
+  const copied =
+    postDraft?.status === "copied" &&
     !(postDraft.conditionReview?.required && postDraft.conditionReview.confirmedAt === undefined) &&
     !(heldCopy?.id === postDraft.id && heldCopy.updatedAt === postDraft.updatedAt);
   const postSpec = draftChannelSpec(baseSpec, postDraft?.purpose);
-  const composeHref = copied && (postSpec.maxChars === null || postLength(channel, postDraft.body) <= postSpec.maxChars)
-    ? composeLink(postSpec, track ? trackLinksWithin(postDraft.body, { channel, homepage, maxChars: postSpec.maxChars }) : postDraft.body)
-    : postSpec.composeUrl;
+  const composeHref =
+    copied && (postSpec.maxChars === null || postLength(channel, postDraft.body) <= postSpec.maxChars)
+      ? composeLink(postSpec, track ? trackLinksWithin(postDraft.body, { channel, homepage, maxChars: postSpec.maxChars }) : postDraft.body)
+      : postSpec.composeUrl;
   const displayed = editing ? latest : (shown ?? latest);
   const count = postLength(channel, editing ? body : displayed.body);
   const checks = displayed.lint.filter((item) => !item.ok && item.detail);
@@ -800,11 +804,7 @@ export default function DraftPanel({
       {!editing && postDraft && !postDone && postDraft.purpose !== "retitle" && (
         <div className="step-post">
           <div className="row between">
-            <b>
-              {copied
-                ? t("복사 완료 · 이제 게시해 보세요")
-                : t("게시하고 링크 남기기")}
-            </b>
+            <b>{copied ? t("복사 완료 · 이제 게시해 보세요") : t("게시하고 링크 남기기")}</b>
             {spec.composeUrl && (
               <a className="btn sm" href={composeHref} target="_blank" rel="noreferrer">
                 {t("{channel} 작성 화면 열기", { channel: spec.label })} ↗

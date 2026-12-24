@@ -12,7 +12,12 @@ vi.mock("../components/GenerationStatus", () => ({ GenerationStatus: () => null 
 vi.mock("./candidate/ProfileBlock", () => ({ default: () => null }));
 vi.mock("./candidate/VideoBlock", () => ({ default: () => null }));
 vi.mock("./candidate/LaunchCheckBlock", () => ({ default: () => null }));
-vi.mock("./candidate/DraftPanel", () => ({ default: ({ showToast }: { showToast: (m: string) => void }) => { toasts.push(showToast); return null; } }));
+vi.mock("./candidate/DraftPanel", () => ({
+  default: ({ showToast }: { showToast: (m: string) => void }) => {
+    toasts.push(showToast);
+    return null;
+  },
+}));
 afterEach(cleanup);
 
 // 글감을 옮겨도 Candidate와 알림은 그대로라, 앞 글감의 복사 결과가 지금 글감의 것처럼 보일 수 있다.
@@ -20,8 +25,17 @@ it("adds the candidate title to a result that arrives after moving to another ca
   resources.set("/settings", DEFAULT_SETTINGS);
   for (const id of [1, 2])
     resources.set(`/candidates/${id}`, {
-      candidate: { id, title: `글감 ${id}`, type: "release", status: "drafted", evidence: { repo: "a/b", repoUrl: "https://example.test" } },
-      judgments: [], consistency: [], told: [], publications: [],
+      candidate: {
+        id,
+        title: `글감 ${id}`,
+        type: "release",
+        status: "drafted",
+        evidence: { repo: "a/b", repoUrl: "https://example.test" },
+      },
+      judgments: [],
+      consistency: [],
+      told: [],
+      publications: [],
       drafts: [{ id, channel: "x", lang: "ko", version: 1, status: "proposed", lint: [] }],
     });
   const router = createMemoryRouter([{ path: "/c/:id", element: createElement(Candidate) }], { initialEntries: ["/c/1"] });
