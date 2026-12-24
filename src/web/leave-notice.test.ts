@@ -25,7 +25,6 @@ vi.mock("./components/WorkspaceStatus", () => ({
 }));
 vi.mock("./components/GenerationStatus", () => ({ GenerationStatus: () => null }));
 vi.mock("./pages/candidate/ProfileBlock", () => ({ default: () => null }));
-vi.mock("./pages/candidate/VideoBlock", () => ({ default: () => null }));
 vi.mock("./pages/candidate/LaunchCheckBlock", () => ({ default: () => null }));
 vi.mock("./pages/candidate/DraftPanel", () => ({ default: () => null }));
 vi.mock("./pages/Settings", () => ({ default: () => createElement("h1", null, "설정 화면") }));
@@ -135,4 +134,26 @@ it.each([
   await go(to, name);
   await act(async () => answer.resolve({}));
   expect(shown()).toEqual(["글감 1 — 초안을 만들 채널과 언어를 먼저 선택해 주세요."]);
+});
+
+it("names the topic when a video request fails after moving away", async () => {
+  resources.set("/video", { enabled: true, bridgeConnected: true });
+  for (const id of [1, 2]) resources.set(`/candidates/${id}/videos`, []);
+  const failAfter = async (to: string | null) => {
+    const router = createMemoryRouter([{ path: "*", element: createElement(App) }], { initialEntries: ["/c/1"] });
+    const view = render(createElement(RouterProvider, { router }));
+    const make = await screen.findByRole("button", { name: "영상 만들기" });
+    await act(async () => fireEvent.click(make));
+    if (to) {
+      await act(() => router.navigate(to));
+      await screen.findByRole("heading", { name: to === "/c/2" ? "글감 2" : "설정 화면" });
+      if (to === "/c/2") expect(screen.getByRole<HTMLButtonElement>("button", { name: "영상 만들기" }).disabled).toBe(false);
+    }
+    await act(async () => answer.reject(new Error("시험 오류")));
+    const shown = [...view.container.querySelectorAll(".toast, .video-block .error-text")].map((x) => x.textContent);
+    cleanup();
+    return shown;
+  };
+  expect(await failAfter(null)).toEqual(["시험 오류"]);
+  for (const to of ["/c/2", "/settings"]) expect(await failAfter(to)).toEqual(["글감 1 — 영상을 요청하지 못했습니다. 시험 오류"]);
 });

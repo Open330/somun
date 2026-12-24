@@ -10,7 +10,7 @@ import {
   type VideoConfigView,
   type VideoItem,
 } from "@shared/video";
-import { channelLabel, fmtDate } from "../../components/ui";
+import { channelLabel, fmtDate, useLateNotice } from "../../components/ui";
 import { apiBlob, post, useResource } from "../../lib/api";
 import { t } from "../../i18n";
 
@@ -67,7 +67,8 @@ function Player({ video, repo }: { video: VideoItem; repo: string }) {
   );
 }
 
-export default function VideoBlock({ cid, repo, drafts }: { cid: number; repo: string; drafts: Draft[] }) {
+/** 글감마다 key를 달리해 쓴다. 고른 초안과 오류가 다음 글감에 남지 않는다. */
+export default function VideoBlock({ cid, title, repo, drafts }: { cid: number; title: string; repo: string; drafts: Draft[] }) {
   const { data: cfg, reload: reloadCfg } = useResource<VideoConfigView>("/video", []);
   const enabled = Boolean(cfg?.enabled);
   const { data: videos, reload } = useResource<VideoItem[]>(enabled ? `/candidates/${cid}/videos` : null, []);
@@ -76,6 +77,7 @@ export default function VideoBlock({ cid, repo, drafts }: { cid: number; repo: s
   const [draftId, setDraftId] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const late = useLateNotice(title);
   const open = videos?.some(renderUnsettled) ?? false;
 
   // bridge 연결 상태는 진행 중인 영상이 없어도 30초마다 다시 본다.
@@ -104,7 +106,8 @@ export default function VideoBlock({ cid, repo, drafts }: { cid: number; repo: s
       await post(`/candidates/${cid}/videos`, { durationSec: duration, aspect, draftId: draftId ? Number(draftId) : undefined });
       reload();
     } catch (e) {
-      setError((e as Error).message);
+      const { message } = e as Error;
+      if (!late(`${t("영상을 요청하지 못했습니다.")} ${message}`)) setError(message);
     } finally {
       setBusy(false);
     }

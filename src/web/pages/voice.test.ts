@@ -173,13 +173,7 @@ it("shows a guide rewritten elsewhere instead of silently replacing either text"
   updateSettings(ctx, "local", { voice: { guide: "처음 지침" } });
   await open();
   type(guideBox(), "여기서 쓴 지침");
-  await act(async () => {
-    await fetch("/api/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ voice: { ...saved(), guide: "다른 창의 지침" } }),
-    });
-  });
+  await elsewhere("다른 창의 지침");
   const notice = await screen.findByText(/다른 곳에서 지침이 바뀌었습니다/);
   expect(notice.parentElement!.textContent).toContain("다른 창의 지침");
   expect(guideBox().value).toBe("여기서 쓴 지침");
@@ -272,4 +266,25 @@ it("moves focus to the question every time leaving is blocked, and drops it once
   expect(router.state.location.pathname).toBe("/voice");
   await act(() => router.navigate("/"));
   expect(router.state.location.pathname).toBe("/");
+});
+
+it("does not let a tab from before the update replace a guide it has not seen", async () => {
+  // 예전 화면은 문체 전체를 보내고, 고치기 시작한 지침(guideBase)은 보내지 않는다.
+  const old = (voice: object) =>
+    fetch("/api/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voice }) });
+  const opened = saved();
+  expect((await old({ ...opened, guide: "처음 지침" })).status).toBe(200); // 덮을 지침이 없다
+  updateSettings(ctx, "local", { voice: { guide: "다른 창의 지침" } });
+  for (const voice of [
+    { ...opened, guide: "옛 탭에서 쓴 지침" },
+    { ...opened, guide: "처음 지침", useExamples: false },
+  ]) {
+    const answer = await old(voice);
+    expect(answer.status).toBe(409);
+    expect((await answer.json()).error).toContain("새로고침");
+  }
+  expect(saved()).toMatchObject({ guide: "다른 창의 지침", useExamples: true });
+  expect((await old({ ...saved(), useExamples: false })).status).toBe(200);
+  expect((await old({ preset: "plain" })).status).toBe(200);
+  expect(saved()).toMatchObject({ guide: "다른 창의 지침", useExamples: false, preset: "plain" });
 });

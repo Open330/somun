@@ -523,6 +523,8 @@ export const en: Record<string, string> = {
   "머지된 PR": "Merged PRs",
   "(없음)": "(none)",
   "연결을 변경하지 못했습니다.": "Couldn't change the connection.",
+  "GitHub 연결 페이지로 이동하지 않았습니다. 계속하려면 연결 관리에서 다시 눌러 주세요.":
+    "Didn't open the GitHub connection page. To continue, press the button again in Connections.",
   "연결 정보를 불러오지 못했습니다": "Couldn't load connection info",
   "저장소나 블로그 하나부터 시작하세요. 연결한 소스에서 변경을 모읍니다.":
     "Start with one repository or blog. Changes are collected from your connected sources.",
@@ -1174,6 +1176,7 @@ export const en: Record<string, string> = {
   "대본: 자동 (검수한 짧은 초안)": "Script: automatic (a short reviewed draft)",
   "요청하는 중…": "Requesting…",
   "영상 만들기": "Make a video",
+  "영상을 요청하지 못했습니다.": "Couldn't request the video.",
   "연출 메모": "Director's note",
   "토큰을 만들지 못했습니다.": "Could not create the token.",
   "토큰을 폐기했습니다.": "Token revoked.",

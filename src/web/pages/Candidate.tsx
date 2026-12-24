@@ -485,7 +485,7 @@ export default function Candidate() {
               onRedraft={(instruction, introduction) => redraft([current], instruction, `draft:${curKey}`, introduction)}
             />
           )}
-          <VideoBlock cid={cid} repo={c.repo} drafts={data.drafts} />
+          <VideoBlock key={cid} cid={cid} title={c.title} repo={c.repo} drafts={data.drafts} />
         </section>
 
         <aside className="cand-side">
