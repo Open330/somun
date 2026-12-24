@@ -258,7 +258,7 @@ details.raw summary { cursor: pointer; color: var(--muted); font-size: 13px; mar
 .chtabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; padding: 8px 10px; color: var(--muted); }
 .chtabs button.active { color: var(--ink); border-bottom-color: var(--accent); }
 .chtabs button .st { font-size: 11px; margin-left: 4px; color: var(--muted); }
-.settabs { display: flex; gap: 4px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.settabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
 .settabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; padding: 8px 12px; color: var(--muted); }
 .settabs button.active { color: var(--ink); border-bottom-color: var(--accent); }
 .topbar { display: none; }
