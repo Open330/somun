@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type { ConnectorsView, Source } from "@shared/types";
 import { ErrorState, Skeleton, relTime, useLateNotice } from "../components/ui";
 import { del, post, useResource } from "../lib/api";
+import { collectError, collectOutcome, collectStarted, type CollectResponse } from "../lib/collect";
 import { t } from "../i18n";
 import { tr } from "../i18n/rich";
 import { sourceError } from "@shared/source-error";
@@ -81,6 +82,22 @@ export default function Connectors() {
     } catch (err) {
       setNotice({ text: `${t("연결을 변경하지 못했습니다.")} ${(err as Error).message}`, error: true });
     } finally {
+      setBusy(null);
+    }
+  }
+  async function collect(key: string, only: { sourceId: number; repo?: string }, done: string) {
+    setBusy(key);
+    setNotice(null);
+    try {
+      const outcome = collectOutcome(await post<CollectResponse>("/collect", only));
+      if (!outcome) setNotice({ text: collectStarted() });
+      else if (outcome.failed)
+        setNotice({ text: t("가져오지 못한 변경이 있습니다. 아래 소스의 안내를 확인한 뒤 다시 시도해 주세요."), error: true });
+      else setNotice({ text: outcome.count ? done : t("확인을 마쳤습니다. 새로 가져올 변경은 없습니다.") });
+    } catch (err) {
+      setNotice({ text: collectError(err), error: true });
+    } finally {
+      refresh();
       setBusy(null);
     }
   }
@@ -234,13 +251,7 @@ export default function Connectors() {
                     <button
                       className="sm"
                       disabled={busy !== null}
-                      onClick={() =>
-                        void run(
-                          `collect-${source.id}`,
-                          () => post("/collect", { sourceId: source.id }),
-                          t("이 소스의 새 변경을 가져왔습니다."),
-                        )
-                      }
+                      onClick={() => void collect(`collect-${source.id}`, { sourceId: source.id }, t("이 소스의 새 변경을 가져왔습니다."))}
                     >
                       {t("이 소스만 가져오기")}
                     </button>
@@ -257,9 +268,9 @@ export default function Connectors() {
                           className="ghost sm"
                           disabled={busy !== null}
                           onClick={() =>
-                            void run(
+                            void collect(
                               `collect-${source.id}-${target}`,
-                              () => post("/collect", { sourceId: source.id, repo: target }),
+                              { sourceId: source.id, repo: target },
                               t("{repo}의 새 변경을 가져왔습니다.", { repo: target }),
                             )
                           }

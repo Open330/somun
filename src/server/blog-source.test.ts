@@ -47,6 +47,13 @@ it("reads link tags written without quotes", async () => {
   expect(saved()[0].targets).toEqual(["https://blog.test/atom.xml"]);
 });
 
+it.each([`title="I <3 code"`, `title='Dev > Blog'`, `title="set href=/wrong.xml here"`, `title = "a > b"`, `title=Bob's`])("reads a feed link with %s", async (title) => {
+  pages["https://blog.test/me"] = page(`<link ${title} rel="alternate" type="application/rss+xml" href="/feed.xml">`);
+  pages["https://blog.test/feed.xml"] = feed;
+  expect((await connect("https://blog.test/me")).status).toBe(200);
+  expect(saved()[0].targets).toEqual(["https://blog.test/feed.xml"]);
+});
+
 it("skips commented-out, empty and dead feed links", async () => {
   const link = (href: string) => `<link rel="alternate" type="application/rss+xml" href="${href}">`;
   pages["https://blog.test/me"] = page(`<!-- ${link("/old.xml")} -->${link("")}${link("/gone.xml")}${link("/new.xml")}`);

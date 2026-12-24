@@ -66,12 +66,14 @@ const isFeed = (text: string): boolean => /^(rss|feed|rdf)$/i.test(/<(?:[\w-]+:)
 
 /** 웹 페이지가 <link rel="alternate">로 알려 주는 피드 주소들(앞의 3개). 글 피드가 보통 댓글 피드보다 앞에 온다. */
 function advertisedFeeds(html: string, base: string): string[] {
-  const attr = (tag: string, name: string) => { const m = new RegExp(`\\s${name}=(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(tag); return m?.[1] ?? m?.[2] ?? m?.[3] ?? ""; };
   const found = new Set<string>();
-  for (const [tag] of uncommented(html).matchAll(/<link\s[^<>]+>/gi)) {
+  // 따옴표 안의 <와 >는 태그의 끝이 아니다. 조각 수를 묶고 닫는 >를 요구하지 않아, 깨진 태그가 많아도 되짚어 읽지 않는다.
+  for (const [tag] of uncommented(html).matchAll(/<link(?=\s)(?:=\s*(?:"[^"]*"|'[^']*')|[^<>=]+|=){1,200}/gi)) {
     if (found.size === 3) break;
-    const href = attr(tag, "href");
-    if (!href || !/\balternate\b/i.test(attr(tag, "rel")) || !/^application\/(rss|atom)\+xml/i.test(attr(tag, "type"))) continue;
+    const attrs: Record<string, string> = {};
+    for (const m of tag.matchAll(/\s([a-z]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) attrs[m[1].toLowerCase()] ??= m[2] ?? m[3] ?? m[4];
+    const { href, rel = "", type = "" } = attrs;
+    if (!href || !/\balternate\b/i.test(rel) || !/^application\/(rss|atom)\+xml/i.test(type)) continue;
     try { found.add(new URL(unescape(href), base).href); } catch { /* 잘못된 주소는 건너뛴다 */ }
   }
   return [...found];

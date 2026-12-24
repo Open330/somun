@@ -1025,6 +1025,8 @@ export const en: Record<string, string> = {
   "예: @open330dev · 비우면 링크에서 읽습니다": "e.g. @open330dev · left empty, it is read from the link",
   계정별: "By account",
   "이 소스만 가져오기": "Collect this source only",
+  "가져오지 못한 변경이 있습니다. 아래 소스의 안내를 확인한 뒤 다시 시도해 주세요.":
+    "Some changes couldn't be collected. Check the note on the source below and try again.",
   "이 소스의 새 변경을 가져왔습니다.": "Collected new changes from this source.",
   "{repo}의 새 변경을 가져왔습니다.": "Collected new changes from {repo}.",
   "{repo}만": "{repo} only",
