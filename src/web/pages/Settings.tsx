@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { channelCatalog, LANGS, type ChannelSpec } from "@core/channels";
 import { DEFAULT_MODEL } from "@core/models";
 import type { KeyStatus, SettingsView } from "@shared/types";
-import { CRITERIA, ErrorState, Skeleton, Toast, fmtDate, useToast, langLabel } from "../components/ui";
+import { CRITERIA, ErrorState, Skeleton, Toast, fmtDate, useLateNotice, useToast, langLabel } from "../components/ui";
 import { api, patch, post, useResource } from "../lib/api";
 import { dateLocale, getLocale, t } from "../i18n";
 import { tr } from "../i18n/rich";
@@ -33,7 +33,11 @@ type Tab = "judge" | "channels" | "model" | "notify" | "account";
 export default function Settings() {
   const { data: remoteSettings, error, reload } = useResource<SettingsView>("/settings", ["settings"]);
   const { data: keyStatus } = useResource<KeyStatus[]>("/keys", ["keys"]);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, showSaveError] = useState<string | null>(null);
+  const late = useLateNotice(t("설정"));
+  const setSaveError = (message: string | null) => {
+    if (message === null || !late(message)) showSaveError(message);
+  };
   const remoteRef = useRef(remoteSettings);
   remoteRef.current = remoteSettings;
   const [saved, setSaved] = useState<{ source: SettingsView | undefined; value: SettingsView } | null>(null);
@@ -79,7 +83,8 @@ export default function Settings() {
       params.set("tab", value);
       return params;
     });
-  const [toast, showToast] = useToast();
+  const [toast, showPageToast] = useToast();
+  const showToast = (message: string) => void (late(message) || showPageToast(message));
   const [bannedEdit, setBanned] = useState<string | null>(null);
   const [thresholdsEdit, setThresholds] = useState<{ draft: number; defer: number } | null>(null);
   const [llmEdit, setLlm] = useState<ModelForm | null>(null);

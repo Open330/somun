@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { ConnectorsView, Source } from "@shared/types";
-import { ErrorState, Skeleton, relTime } from "../components/ui";
+import { ErrorState, Skeleton, relTime, useLateNotice } from "../components/ui";
 import { del, post, useResource } from "../lib/api";
 import { t } from "../i18n";
 import { tr } from "../i18n/rich";
@@ -61,7 +61,11 @@ export default function Connectors() {
   const [targets, setTargets] = useState("");
   const [feed, setFeed] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const [notice, showNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const late = useLateNotice(t("연결 관리"));
+  const setNotice = (next: { text: string; error?: boolean } | null) => {
+    if (!next || !late(next.text)) showNotice(next);
+  };
   const refresh = () => {
     reload();
     reloadSources();
