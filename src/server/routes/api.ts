@@ -9,6 +9,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { ALL_CHANNELS, channelSpec, enabledTargets, knownChannel, type Channel } from "../../core/channels.js";
 import { getCandidateDetail, listInbox, overrideJudgment, setCandidateStatus } from "../../app/candidates.js";
+import { resolveFeed } from "../../app/collect-blog.js";
 import { backfillStarTrend, collectAll, collectSource, profileMaterialFor } from "../../app/collect.js";
 import { checkLocalResult } from "../../app/draft-repair.js";
 import { editProfile, EDIT_LIMITS, getProfile, listProfiles, regenerateProfile } from "../../app/profiles.js";
@@ -109,9 +110,19 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
   app.get("/sources", (c) => c.json(listSources(ctx, c.get("ownerId"))));
   app.post("/sources", async (c) => {
     const input = await body(c, z.object({ id: z.number().optional(), kind: z.enum(["github", "npm", "blog", "omp"]), targets: z.array(z.string().min(1)), options: z.record(z.string(), z.string()).optional(), enabled: z.boolean() }));
-    // 피드 주소는 저장할 때도 확인해 바로 알려준다(수집할 때 다시 확인한다).
-    if (input.kind === "blog" && !isTrusted(ctx, c.get("ownerId"))) for (const url of input.targets) await assertPublicUrl(url);
-    return c.json(upsertSource(ctx, c.get("ownerId"), input));
+    const ownerId = c.get("ownerId");
+    if (input.kind === "blog") {
+      // 새로 넣은 주소만 열어 피드를 찾는다. 이미 연결한 블로그는 응답하지 않아도 끄고 켤 수 있어야 한다.
+      const known = input.id === undefined ? [] : listSources(ctx, ownerId).find((s) => s.id === input.id)?.targets ?? input.targets;
+      const targets: string[] = [], signal = AbortSignal.timeout(15_000);
+      for (const url of input.targets) {
+        // 내부 주소는 저장할 때도 확인해 바로 알려준다(수집할 때 다시 확인한다).
+        if (!known.includes(url) && !isTrusted(ctx, ownerId)) await assertPublicUrl(url);
+        targets.push(known.includes(url) ? url : await resolveFeed(ctx, ownerId, url, signal));
+      }
+      input.targets = targets;
+    }
+    return c.json(upsertSource(ctx, ownerId, input));
   });
   app.delete("/sources/:id", (c) => { removeSource(ctx, c.get("ownerId"), id(c.req.param("id"))); return c.body(null, 204); });
   // 저장소가 많으면 수집이 몇 분 걸린다. 응답은 잠깐만 기다리고(프록시 시간 제한 524를 피한다), 그 뒤에는 202로 돌려준 채 뒤에서 끝낸다.

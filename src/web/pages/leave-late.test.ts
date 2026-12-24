@@ -60,7 +60,7 @@ const start = async (page: ComponentType, path: string, act1: () => HTMLElement,
 const box = (name: RegExp) => () => screen.getByRole("checkbox", { name });
 const button = (name: string) => () => screen.getByRole("button", { name });
 const blog = () => {
-  fireEvent.change(screen.getByLabelText("블로그 피드 주소"), { target: { value: "https://blog.example.com/feed.xml" } });
+  fireEvent.change(screen.getByLabelText("블로그 주소 또는 RSS 주소"), { target: { value: "https://blog.example.com/feed.xml" } });
   return screen.getByRole("button", { name: "블로그 연결" });
 };
 const cases = [

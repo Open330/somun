@@ -193,11 +193,11 @@ export default function Connectors() {
             }}
           >
             <label className="field">
-              <span>{t("블로그 피드 주소")}</span>
+              <span>{t("블로그 주소 또는 RSS 주소")}</span>
               <input
                 type="url"
                 required
-                placeholder="https://blog.example.com/feed.xml"
+                placeholder="https://blog.example.com"
                 value={feed}
                 onChange={(event) => setFeed(event.target.value)}
               />
