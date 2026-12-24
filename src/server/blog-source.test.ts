@@ -117,6 +117,21 @@ it("says what is wrong instead of connecting an address it cannot read posts fro
   expect(saved()).toEqual([]);
 });
 
+it.each([
+  ["https://medium.com/@me", "https://medium.com/feed/@me"],
+  ["https://medium.com/some-team/a-post-123", "https://medium.com/feed/some-team"],
+  ["https://me.medium.com/about", "https://me.medium.com/feed"],
+  ["https://blog.test/", "https://blog.test/feed"],
+])("says where the feed usually is when %s refuses to be read", async (address, feedAddress) => {
+  vi.stubGlobal("fetch", async () => new Response("no bots", { status: 403 }));
+  const res = await connect(address);
+  expect(res.status).toBe(400);
+  const { error } = await res.json();
+  expect(error).toContain("403");
+  expect(error.split(/\s/)).toContain(feedAddress);
+  expect(saved()).toEqual([]);
+});
+
 it("pauses and resumes a connected blog without reading it again", async () => {
   ctx.db.insert(schema.sources).values({ ownerId: "local", kind: "blog", targets: ["https://blog.test/down"], enabled: true }).run();
   const { id } = saved()[0];
