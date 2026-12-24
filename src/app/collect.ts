@@ -22,6 +22,7 @@ import { hasAnnounced, lastSnapshot, snapshotMetrics } from "./publications.js";
 import { ingestSignals, latestForRepo, type IncomingSignal } from "./signals.js";
 import { representative } from "../core/releases.js";
 import { listEnabledSources, markPolled } from "./sources.js";
+import { replaceWarnings, warningText, type SourceWarnings } from "../shared/source-error.js";
 
 const DAY = 24 * 3600 * 1000;
 
@@ -72,11 +73,13 @@ export async function expandTargets(gh: GitHubClient, targets: string[], publicO
   const active = expanded.filter((r) => !r.fork && !r.archived && !(publicOnly && r.private !== false) && recentlyPushed(r));
   const seen = new Set<string>();
   const repos = [...explicit, ...active].filter((r) => !seen.has(r.full_name) && seen.add(r.full_name)).sort((a, b) => (Date.parse(b.pushed_at ?? "") || 0) - (Date.parse(a.pushed_at ?? "") || 0));
-  if (unavailable.length && !repos.length && !skipped.length) throw new Error(unavailableError(unavailable));
+  if (unavailable.length && !repos.length && !skipped.length) throw new UnavailableError(unavailable);
   return { repos, quiet, skipped, unavailable };
 }
 
-const unavailableError = (names: string[]) => `GitHub repository unavailable: ${names.join(", ")}`;
+class UnavailableError extends Error {
+  constructor(readonly names: string[]) { super(warningText({ unavailable: names })); }
+}
 
 /** 이 저장소(없으면 계정 전체)의 글감이 하나라도 있었는가(상태 무관). */
 function hasAnyCandidate(ctx: AppContext, ownerId: string, repo?: string): boolean {
@@ -304,6 +307,7 @@ export async function collectGithubSource(ctx: AppContext, sourceId: number, opt
   const ownerId = source.ownerId;
   const since = Date.now() - 14 * DAY;
   const summary: Record<string, number> = {};
+  const warn = (now: SourceWarnings) => markPolled(ctx, sourceId, opts.only ? replaceWarnings(found.lastError, opts.only, now) : warningText(now));
   const local = getSettings(ctx, ownerId).llm.provider === "local-agent";
   let profileBudget = local ? PROFILE_BUDGET_LOCAL : PROFILE_BUDGET;
   try {
@@ -448,14 +452,13 @@ export async function collectGithubSource(ctx: AppContext, sourceId: number, opt
       if (lacks.length) missing.push(`${repo.full_name} (${lacks.join(", ")})`);
     }
     if (missing.length) ctx.log.warn({ sourceId, missing }, "GitHub permission missing");
-    markPolled(ctx, sourceId, unavailable.length ? unavailableError(unavailable) : Object.values(summary).some((n) => n < 0) ? "GitHub partial collection failure"
-      : missing.length ? `GitHub permission missing: ${missing.join("; ")}`
-        : skipped.length ? `GitHub repositories skipped (private): ${skipped.join(", ")}` : undefined);
+    warn({ unavailable, failed: Object.keys(summary).filter((name) => summary[name] < 0), missing, skipped });
     // 권한이 없거나 비공개이거나 찾을 수 없어 읽지 못한 저장소도 결과에서 실패로 알린다.
     for (const repo of repos) if (missingReads(gh.denied, repo.full_name).length) summary[repo.full_name] = -1;
     for (const name of [...skipped, ...unavailable]) summary[name] = -1;
   } catch (e) {
-    markPolled(ctx, sourceId, (e as Error).message);
+    if (e instanceof UnavailableError) warn({ unavailable: e.names });
+    else markPolled(ctx, sourceId, (e as Error).message);
     throw e;
   }
   void processNewCandidates(ctx, ownerId).catch((err: Error) => ctx.log.error({ ownerId, err: err.message }, "processing new candidates after collect failed"));

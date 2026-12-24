@@ -83,6 +83,32 @@ describe("collection guards", () => {
     expect(sourceError(ctx.db.select().from(schema.sources).get()!.lastError!)).toEqual({ kind: "access", detail: gone });
   });
 
+  it("keeps every warning of a source, and only updates the repository that was collected alone", async () => {
+    const src = upsertSource(ctx, "me", { kind: "github", targets: ["me/a", "me/b", "me/gone"], enabled: true });
+    const denied = new Set(["me/a", "me/b"]), pushed = new Date().toISOString();
+    const repo = (name: string) => ({ full_name: name, html_url: `https://github.com/${name}`, description: null, private: false, fork: false, archived: false, pushed_at: pushed, created_at: "2020-01-01T00:00:00Z", stargazers_count: 0, forks_count: 0, language: null, license: null, homepage: null });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const m = /^\/repos\/(me\/[ab])(\/.*)?$/.exec(new URL(url).pathname);
+      if (!m) return new Response("{}", { status: 404 });
+      if (!m[2]) return new Response(JSON.stringify(repo(m[1])));
+      if (m[2] === "/pulls") return denied.has(m[1]) ? new Response("{}", { status: 403 }) : new Response("[]");
+      return ["/releases", "/commits"].includes(m[2]) ? new Response("[]") : new Response("{}", { status: 404 });
+    }));
+    const warnings = () => (ctx.db.select().from(schema.sources).get()!.lastError ?? "").split("\n").filter(Boolean);
+    await collectGithubSource(ctx, src.id);
+    expect(warnings()).toEqual(["GitHub repository unavailable: me/gone", "GitHub permission missing: me/a (pull requests); me/b (pull requests)"]);
+    // b만 고친 뒤 b만 다시 가져오면 b의 경고만 사라진다.
+    denied.delete("me/b");
+    await collectGithubSource(ctx, src.id, { only: "me/b" });
+    expect(warnings()).toEqual(["GitHub repository unavailable: me/gone", "GitHub permission missing: me/a (pull requests)"]);
+    // 여전히 없는 저장소 하나만 다시 확인해도 a의 경고는 남는다.
+    await expect(collectGithubSource(ctx, src.id, { only: "me/gone" })).rejects.toThrow("unavailable");
+    expect(warnings()).toEqual(["GitHub repository unavailable: me/gone", "GitHub permission missing: me/a (pull requests)"]);
+    denied.clear();
+    await collectGithubSource(ctx, src.id, { only: "me/a" });
+    expect(warnings()).toEqual(["GitHub repository unavailable: me/gone"]);
+  });
+
   it("re-runs at most once after a running collection, however often check-now is pressed", async () => {
     ctx.db.insert(schema.sources).values({ ownerId: "me", kind: "blog", targets: ["https://blog.example/feed.xml"], enabled: true }).run();
     const fetchMock = vi.fn(async () => { await new Promise((r) => setTimeout(r, 20)); return new Response("<rss><channel></channel></rss>", { status: 200 }); });
