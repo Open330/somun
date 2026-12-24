@@ -1,4 +1,4 @@
-import { useLayoutEffect, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useBlocker } from "react-router-dom";
 import { t } from "../i18n";
 import { setUnsaved } from "../lib/unsaved";
@@ -22,12 +22,18 @@ export function useUnsavedGuard(dirty: boolean): ReactNode {
       window.removeEventListener("beforeunload", beforeLeave);
     };
   }, [dirty]);
-  if (blocker.state !== "blocked") return null;
+  // 긴 화면 아래쪽에서 이동을 눌러도 물음이 보이게, 막을 때마다 초점을 옮긴다.
+  const stay = useRef<HTMLButtonElement>(null);
+  useEffect(() => stay.current?.focus(), [blocker.location]);
+  // 묻는 사이 저장이 끝났으면 물음을 거둔다.
+  useEffect(() => {
+    if (!dirty && blocker.state === "blocked") blocker.reset();
+  }, [dirty, blocker]);
+  if (!dirty || blocker.state !== "blocked") return null;
   return (
     <div className="inline-notice" role="alert">
       <p>{t("저장하지 않은 수정 내용이 있습니다. 내용을 버리고 이동할까요?")}</p>
-      {/* 긴 화면 아래쪽에서 이동을 눌러도 물음이 보이게 초점을 옮긴다. */}
-      <button autoFocus onClick={() => blocker.reset()}>
+      <button ref={stay} onClick={() => blocker.reset()}>
         {t("계속 수정")}
       </button>
       <button onClick={() => blocker.proceed()}>{t("수정 내용 버리고 이동")}</button>

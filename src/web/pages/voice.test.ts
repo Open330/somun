@@ -18,8 +18,11 @@ import Voice from "./Voice";
 let ctx: AppContext;
 /** 다음 PATCH/POST 응답을 붙잡아 두는 문. */
 let gate: Promise<void> | null;
+/** 서버가 PATCH를 처리한 뒤 응답만 늦추는 문. */
+let slow: Promise<void> | null;
 beforeEach(() => {
   gate = null;
+  slow = null;
   ctx = {
     db: openDb(":memory:"),
     log: pino({ level: "silent" }),
@@ -30,7 +33,13 @@ beforeEach(() => {
   const app = createApp(ctx, loadConfig({ SOMUN_TOKEN: "t" }));
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
     if (gate && ["PATCH", "POST"].includes(init.method ?? "") && !url.includes("/events")) await gate;
-    return app.request(url, { ...init, signal: undefined, headers: { ...(init.headers as object), Authorization: "Bearer t" } });
+    const answer = await app.request(url, {
+      ...init,
+      signal: undefined,
+      headers: { ...(init.headers as object), Authorization: "Bearer t" },
+    });
+    if (slow && init.method === "PATCH") await slow;
+    return answer;
   });
   vi.stubGlobal(
     "EventSource",
@@ -200,4 +209,67 @@ it("does not take typing that the save in progress would discard", async () => {
   release();
   await screen.findByText("추가했습니다");
   expect(examples().filter((body) => body === "예시 하나")).toHaveLength(1);
+});
+
+const elsewhere = (guide: string) => act(async () => void updateSettings(ctx, "local", { voice: { guide } }));
+const conflict = /다른 곳에서 지침이 바뀌었습니다/;
+
+it("keeps showing a guide rewritten elsewhere when a suggestion is accepted on top of it", async () => {
+  updateSettings(ctx, "local", { voice: { guide: "처음 지침" } });
+  suggest("이모지를 쓰지 않기");
+  await open();
+  await screen.findByText("이모지를 쓰지 않기");
+  type(guideBox(), "여기서 쓴 지침");
+  await elsewhere("다른 창의 지침");
+  await screen.findByText(conflict);
+  await click("지침에 추가");
+  await waitFor(() => expect(guideBox().value).toBe("여기서 쓴 지침\n이모지를 쓰지 않기"));
+  expect(screen.getByText(conflict).parentElement!.textContent).toContain("다른 창의 지침");
+});
+
+it("stops showing the other guide once it is the same as the text here", async () => {
+  updateSettings(ctx, "local", { voice: { guide: "처음 지침" } });
+  await open();
+  type(guideBox(), "여기서 쓴 지침");
+  await elsewhere("다른 창의 지침");
+  await screen.findByText(conflict);
+  await elsewhere("여기서 쓴 지침");
+  await waitFor(() => expect(screen.queryByText(conflict)).toBeNull());
+  type(guideBox(), "여기서 더 쓴 지침");
+  expect(screen.queryByText(conflict)).toBeNull();
+});
+
+it("can still save when another window adds a line before a slow save answers", async () => {
+  await open();
+  type(guideBox(), "링크는 마지막 줄에");
+  let release = () => undefined as void;
+  slow = new Promise((done) => (release = done));
+  await click("지침 저장");
+  await waitFor(() => expect(saved().guide).toBe("링크는 마지막 줄에"));
+  await elsewhere("링크는 마지막 줄에\n이모지를 쓰지 않기");
+  // 이벤트로 새 설정이 응답보다 먼저 도착하게 한다.
+  await act(() => new Promise((done) => setTimeout(done, 300)));
+  slow = null;
+  release();
+  await waitFor(() => expect(guideBox().readOnly).toBe(false));
+  expect(guideBox().value).toBe("링크는 마지막 줄에\n이모지를 쓰지 않기");
+  type(guideBox(), "새로 쓴 지침");
+  await click("지침 저장");
+  await waitFor(() => expect(saved().guide).toBe("새로 쓴 지침"));
+});
+
+it("moves focus to the question every time leaving is blocked, and drops it once saved", async () => {
+  const router = await open();
+  type(guideBox(), "링크는 마지막 줄에");
+  for (let i = 0; i < 2; i++) {
+    guideBox().focus();
+    await act(() => router.navigate("/"));
+    expect(document.activeElement?.textContent).toBe("계속 수정");
+  }
+  await click("지침 저장");
+  await waitFor(() => expect(saved().guide).toBe("링크는 마지막 줄에"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "계속 수정" })).toBeNull());
+  expect(router.state.location.pathname).toBe("/voice");
+  await act(() => router.navigate("/"));
+  expect(router.state.location.pathname).toBe("/");
 });

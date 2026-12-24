@@ -50,7 +50,7 @@ export default function Candidate() {
   const [jobs, setJobs] = useState<JobProgress[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState(false);
-  const [generationNotice, setGenerationNotice] = useState<{ text: string; error?: boolean; channels?: boolean } | null>(null);
+  const [generationNotice, showGenerationNotice] = useState<{ text: string; error?: boolean; channels?: boolean } | null>(null);
   const switchDraft = (change: () => void) => {
     if (!unsaved || window.confirm(t("저장하지 않은 수정 내용이 있습니다. 내용을 버리고 이동할까요?"))) change();
   };
@@ -62,6 +62,7 @@ export default function Candidate() {
   const shownCid = useRef<number | null>(cid);
   useEffect(() => {
     shownCid.current = cid;
+    showGenerationNotice(null);
     return () => {
       shownCid.current = null;
     };
@@ -133,6 +134,11 @@ export default function Candidate() {
     if (shownCid.current === cid) showToast(message);
     else (shownCid.current === null ? showAppToast : showToast)(`${c.title} — ${message}`);
   };
+  // 초안 요청 안내는 그 글감에만 보인다. 떠난 뒤의 안내는 제목을 붙여 알린다.
+  const setGenerationNotice = (notice: typeof generationNotice) => {
+    if (shownCid.current === cid) showGenerationNotice(notice);
+    else if (notice) tell(notice.text);
+  };
   // 메뉴는 실패를 메뉴 옆에 보인다. 이 글감을 떠난 뒤의 실패만 알림으로 보낸다.
   const decide = async (path: string, body: unknown, done: string) => {
     try {
@@ -185,8 +191,7 @@ export default function Candidate() {
       return true;
     } catch (err) {
       const text = `${t("초안을 만들지 못했습니다.")} ${(err as Error).message}`;
-      if (shownCid.current === cid) setGenerationNotice({ text, error: true });
-      else tell(text);
+      setGenerationNotice({ text, error: true });
       return false;
     } finally {
       setBusy(null);
