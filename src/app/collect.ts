@@ -60,6 +60,8 @@ export async function expandTargets(gh: GitHubClient, targets: string[], publicO
     }
     for (let page = 1; page <= 5; page++) {
       const list = (await gh.get<GhRepo[]>(`/orgs/${t}/repos?per_page=100&page=${page}&sort=pushed`)) ?? (await gh.get<GhRepo[]>(`/users/${t}/repos?per_page=100&page=${page}&sort=pushed`));
+      // 계정과 조직 어느 쪽으로도 없으면 이름이 틀린 것이다. "새 변경 없음"으로 넘기지 않는다.
+      if (!list && page === 1) throw new Error(`GitHub repository unavailable: ${t}`);
       if (!list?.length) break;
       expanded.push(...list);
       if (list.length < 100) break;
@@ -444,6 +446,9 @@ export async function collectGithubSource(ctx: AppContext, sourceId: number, opt
     markPolled(ctx, sourceId, Object.values(summary).some((n) => n < 0) ? "GitHub partial collection failure"
       : missing.length ? `GitHub permission missing: ${missing.join("; ")}`
         : skipped.length ? `GitHub repositories skipped (private): ${skipped.join(", ")}` : undefined);
+    // 권한이 없거나 비공개라 읽지 못한 저장소도 결과에서 실패로 알린다.
+    for (const repo of repos) if (missingReads(gh.denied, repo.full_name).length) summary[repo.full_name] = -1;
+    for (const name of skipped) summary[name] = -1;
   } catch (e) {
     markPolled(ctx, sourceId, (e as Error).message);
     throw e;

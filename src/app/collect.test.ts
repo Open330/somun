@@ -61,6 +61,13 @@ describe("collection guards", () => {
     expect(ctx.db.select().from(schema.sources).get()?.lastError).toContain("repository unavailable");
   });
 
+  it("reports an account name GitHub does not know, and a private repository it may not read, as failures", async () => {
+    const typo = upsertSource(ctx, "me", { kind: "github", targets: ["mee"], enabled: true });
+    const secret = upsertSource(ctx, "me", { kind: "github", targets: ["me/secret"], enabled: true });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/repos/me/secret") ? new Response(JSON.stringify({ full_name: "me/secret", private: true })) : new Response("{}", { status: 404 })));
+    expect(await collectAll(ctx, "me")).toMatchObject({ [typo.id]: { error: "GitHub repository unavailable: mee" }, [secret.id]: { "me/secret": -1 } });
+  });
+
   it("re-runs at most once after a running collection, however often check-now is pressed", async () => {
     ctx.db.insert(schema.sources).values({ ownerId: "me", kind: "blog", targets: ["https://blog.example/feed.xml"], enabled: true }).run();
     const fetchMock = vi.fn(async () => { await new Promise((r) => setTimeout(r, 20)); return new Response("<rss><channel></channel></rss>", { status: 200 }); });

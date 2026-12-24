@@ -16,4 +16,21 @@ describe("parseFeed", () => {
     expect(i.url).toBe("https://x.dev/a");
     expect(i.summary).toBe("s");
   });
+  it("picks an Atom entry's own page over its other links, whatever the attribute order", () => {
+    const xml = `<feed><entry><title>A</title><link rel="self" href="https://x.dev/a.xml"/><link href='https://x.dev/a?x=1&amp;y=2' rel='alternate'/><published>2026-09-16T00:00:00Z</published></entry></feed>`;
+    expect(parseFeed(xml)[0].url).toBe("https://x.dev/a?x=1&amp;y=2");
+  });
+  // 깨진 피드 하나가 서버 전체를 멈추지 않게 한다. 고치기 전에는 크기의 제곱으로 느려져 100KB에 몇 초가 걸렸다.
+  it.each([
+    ["title of <", `<item><title>${"<".repeat(100_000)}</title>`],
+    ["unclosed CDATA", `<item><title>${"<![CDATA[".repeat(25_000)}</title>`],
+    ["unclosed items", "<item>".repeat(100_000)],
+    ["unclosed titles", `<item>${"<title>".repeat(40_000)}`],
+    ["unclosed tags", `<item>${"<link ".repeat(20_000)}`],
+  ])("reads a broken feed in time: %s", (_, body) => {
+    const started = performance.now();
+    parseFeed(`<rss><channel>${body}</item></channel></rss>`);
+    parseFeed(`<feed>${body.replaceAll("item>", "entry>")}</entry></feed>`);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });

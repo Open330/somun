@@ -94,10 +94,10 @@ export default function Connectors() {
       else if (outcome.failed)
         setNotice({ text: t("가져오지 못한 변경이 있습니다. 아래 소스의 안내를 확인한 뒤 다시 시도해 주세요."), error: true });
       else setNotice({ text: outcome.count ? done : t("확인을 마쳤습니다. 새로 가져올 변경은 없습니다.") });
+      refresh();
     } catch (err) {
       setNotice({ text: collectError(err), error: true });
     } finally {
-      refresh();
       setBusy(null);
     }
   }
