@@ -9,6 +9,8 @@ import {
   typeLabel,
   ChannelIcon,
   ErrorState,
+  mustHide,
+  StaleNotice,
   Menu,
   Meter,
   Skeleton,
@@ -115,7 +117,8 @@ export default function Candidate() {
   }, [cid, requestedDraftId, data, settings, settingsError, channels, tab, targets, draftsByTarget]);
 
   if (!validId || status === 404) return <NotFound what="candidate" />;
-  if (error) return <ErrorState title={t("글감을 열지 못했습니다")} message={error} onRetry={reload} />;
+  if (error && mustHide({ data, error, status }))
+    return <ErrorState title={t("글감을 열지 못했습니다")} message={error} onRetry={reload} />;
   if (!data) return <Skeleton rows={6} />;
   const { candidate: c, judgments, publications, profile, told, consistency } = data;
   const j = judgments[0];
@@ -214,6 +217,7 @@ export default function Candidate() {
 
   return (
     <>
+      {error && <StaleNotice onRetry={reload} />}
       <div className="cand-head">
         <div className="row wrap tiny muted mb-8">
           <Link to="/">{t("글감")}</Link>

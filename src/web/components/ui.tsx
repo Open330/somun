@@ -542,6 +542,20 @@ export function ErrorState({
   );
 }
 
+/** 화면을 오류로 바꿔야 하는 실패인지. 이미 받은 내용은 연결이 잠깐 끊겨도 치우지 않는다(적던 글이 함께 사라진다). 권한이 없거나 지워졌으면 치운다. */
+export const mustHide = (r: { data?: unknown; error?: string | null; status?: number }): boolean =>
+  Boolean(r.error) && (r.data === undefined || [401, 403, 404, 410].includes(r.status ?? 0));
+
+/** 이미 받은 내용을 보여 주면서, 최신이 아닐 수 있음을 알린다. */
+export function StaleNotice({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="inline-notice is-error" role="status">
+      <span>{t("최신 내용을 불러오지 못했습니다. 마지막으로 불러온 내용을 보여 줍니다.")}</span>
+      <button onClick={onRetry}>{t("다시 시도")}</button>
+    </div>
+  );
+}
+
 export function Section({ title, count, children, hint }: { title: string; count?: number; hint?: string; children: ReactNode }) {
   return (
     <section className="tri">

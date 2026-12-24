@@ -2,19 +2,21 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { PerformanceSummary, PublicationStats, PublicationWithMetrics, SettingsView } from "@shared/types";
 import { VOICE_PRESETS } from "@core/voice";
-import { channelLabel, ErrorState, MetricChart, Skeleton, fmtDate } from "../components/ui";
+import { channelLabel, ErrorState, MetricChart, mustHide, Skeleton, StaleNotice, fmtDate } from "../components/ui";
 import { post, useResource } from "../lib/api";
 import { t } from "../i18n";
 
 export default function Published() {
   const { data: settings } = useResource<SettingsView>("/settings", ["settings"]);
-  const { data: rows, error, reload } = useResource<PublicationWithMetrics[]>("/publications", ["publications", "candidates"]);
+  const { data: rows, error, status, reload } = useResource<PublicationWithMetrics[]>("/publications", ["publications", "candidates"]);
   const { data: summary } = useResource<PerformanceSummary>("/publications/summary", ["publications", "candidates"]);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
-  if (error) return <ErrorState title={t("발행 기록을 불러오지 못했습니다")} message={error} onRetry={reload} />;
+  if (error && mustHide({ data: rows, error, status }))
+    return <ErrorState title={t("발행 기록을 불러오지 못했습니다")} message={error} onRetry={reload} />;
   return (
     <>
+      {error && <StaleNotice onRetry={reload} />}
       <header className="page-head workspace-head">
         <div>
           <h1>{t("발행 기록")}</h1>
