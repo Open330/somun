@@ -1,4 +1,4 @@
-import { approvedFits } from "./post-length.js";
+import { approvedFits, approvedLang } from "./post-length.js";
 /**
  * 다이제스트·판단·초안 프롬프트 (순수). 프로바이더와 워커가 같은 텍스트를 쓴다.
  *
@@ -346,7 +346,7 @@ export const INTRODUCTION_SHAPE_EN = [
 const APPROVED_HEADING = "## Approved one-line introduction (the author wrote and approved this)\n";
 
 /** 초안 언어의 승인 문장. */
-export const approvedText = (profile: ProfileLike | undefined, lang: string) => (lang.toLowerCase().startsWith("ko") ? profile?.oneLinerKo : profile?.oneLinerEn)?.trim() || undefined;
+export const approvedText = (profile: ProfileLike | undefined, lang: string) => (approvedLang(lang) === "ko" ? profile?.oneLinerKo : approvedLang(lang) === "en" ? profile?.oneLinerEn : undefined)?.trim() || undefined;
 
 /** Show GN 첫 문단으로 쓸 승인 문장. 편집 지시가 없고, 빈 줄로 나뉜 여러 문단이 아니어야 한다(lint와 같은 조건). 아니면 "". */
 export function showGnApproved(profile: ProfileLike | undefined, lang: string, instruction?: string): string {
@@ -381,7 +381,7 @@ export function showGnOpening(line: string, authored?: boolean): string {
 }
 
 export function approvedOneLiner(profile: ProfileLike | undefined, lang: string, use: "with_link" | "alone" | "first_paragraph" = "with_link", fits?: (line: string) => boolean): string {
-  const line = use === "first_paragraph" ? showGnApproved(profile, lang) || undefined : (lang.toLowerCase().startsWith("ko") ? profile?.oneLinerKo : profile?.oneLinerEn)?.trim();
+  const line = use === "first_paragraph" ? showGnApproved(profile, lang) || undefined : approvedText(profile, lang);
   // lint와 같은 조건: 승인 문장(+링크)이 채널 글자 수를 넘으면 그대로 쓰라고 하지 않는다.
   if (!line || (fits && !fits(line))) return "";
   const head = `${APPROVED_HEADING}${line}\n`;
@@ -453,7 +453,8 @@ export function draftPrompt(c: CandidateLike, channel: Channel, lang: string, ex
     : "";
   if (opts.introduction && (channel === "x" || channel === "threads")) {
     // 승인 문장을 요구하는 조건은 lint(approved_oneliner_changed)와 같다: 편집 지시가 없고, 승인 문장과 본문 링크가 글자 수 안에 들어갈 때.
-    const bodyLink = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : c.evidence.homepage ?? `https://github.com/${c.evidence.repo}`;
+    const homepage = introductionLink({ homepage: c.evidence.homepage });
+    const bodyLink = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : homepage || introductionLink(c.evidence);
     const approvedBlock = opts.instruction?.trim() ? "" : approvedOneLiner(opts.profile, lang, spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "alone" : "with_link", (line) => approvedFits(channel, spec, line, bodyLink));
     return {
       schemaName: "draft",
@@ -473,12 +474,12 @@ export function draftPrompt(c: CandidateLike, channel: Channel, lang: string, ex
         "## Facts",
         baselineIntroduction ? [
           `repo: ${c.evidence.repo} — ${c.evidence.repoUrl}`,
-          c.evidence.homepage ? `homepage: ${c.evidence.homepage}` : "",
+          homepage ? `homepage: ${homepage}` : "",
           c.evidence.description ? `Repository description (may be outdated; the README and homepage win on conflict): ${c.evidence.description}` : "",
           writingProfile ? profileBlock(writingProfile) : "",
           c.evidence.limitations?.length ? `limitations (from README):\n- ${c.evidence.limitations.join("\n- ")}` : "",
           c.evidence.experimental?.length ? `not generally available (never present as available):\n- ${c.evidence.experimental.join("\n- ")}` : "",
-        ].filter(Boolean).join("\n") : factsBlock(publicCandidate, writingProfile),
+        ].filter(Boolean).join("\n") : factsBlock({ ...publicCandidate, evidence: { ...publicCandidate.evidence, homepage: homepage || undefined } }, writingProfile),
         homepageSourceBlock(c.evidence),
         introductionReadme ? `## README (collected source; conditions take priority over profile summaries)\n${introductionReadme.slice(0, README_SOURCE_MAX)}\n${completeIntroductionReadme ? "Collection retained the complete README snapshot." : "The collected README snapshot is truncated or its collection completeness is unknown. Missing text is not evidence that a condition or limitation does not exist."} Repository documentation does not establish production activation or inclusion in a named release.` : "",
         !baselineIntroduction && c.evidence.releaseNotes?.trim() ? `## Current release source\n${c.evidence.releaseNotes.slice(0, RELEASE_NOTES_MAX)}${c.evidence.releaseNotes.length > RELEASE_NOTES_MAX ? "\n[Release source truncated: check the original for missing prerequisites and exclusions.]" : ""}\nPreserve the release's prerequisites, platform scope and limitations.` : "",
@@ -495,7 +496,7 @@ export function draftPrompt(c: CandidateLike, channel: Channel, lang: string, ex
         lang === "ko"
           ? `${INTRODUCTION_SHAPE_KO}\n${approvedBlock ? "문체: 승인한 한 줄 소개의 종결어미를 그대로 둡니다. 채널 문체에 맞춰 바꾸지 않습니다." : `이 채널의 문체: ${koreanRegister(spec.identity?.tone)}.`}`
           : INTRODUCTION_SHAPE_EN,
-        `Do not combine independent capabilities into a simultaneous behavior. No hype, hashtags, emoji, exclamation marks or closing questions. ${spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "No URLs in the body; the link goes in the first reply." : c.evidence.homepage ? `Put the homepage ${c.evidence.homepage} alone on the final line; do not use the repository URL.` : "Put the repository URL alone on the final line."} Historical PR changes belong in updates, not a general introduction.`,
+        `Do not combine independent capabilities into a simultaneous behavior. No hype, hashtags, emoji, exclamation marks or closing questions. ${spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "No URLs in the body; the link goes in the first reply." : homepage ? `Put the homepage ${homepage} alone on the final line; do not use the repository URL.` : "Put the repository URL alone on the final line."} Historical PR changes belong in updates, not a general introduction.`,
         opts.previous ? `## Previous version\n${opts.previous.body}` : "",
         opts.instruction ? `${INSTRUCTION_HEADING}${opts.instruction}` : "",
         `## Final output\nReturn only JSON with an empty title and the complete body in ${langName(lang)}. The angle, channel description and sources may be in another language; they are material, not wording or language to copy. Read the BODY alone: what is this product, when would the reader need it, and what can they actually do?`,

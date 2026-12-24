@@ -103,12 +103,17 @@ export function getCandidateDetail(ctx: AppContext, ownerId: string, id: number)
   // 기존 저장 문안을 바꾸지 않고 현재 원문의 조건 확인만 상세 응답에 반영한다.
   const conditionReview = sourceConditionReview(sourceConditionPrNumbers(c.evidence as Evidence), localeOf(ctx, ownerId));
   const profile = getProfile(ctx, ownerId, c.repo);
-  const drafts = ctx.db.select().from(schema.drafts).where(eq(schema.drafts.candidateId, id)).all().map((r) => {
+  const draftRows = ctx.db.select().from(schema.drafts).where(eq(schema.drafts.candidateId, id)).all();
+  const drafts = draftRows.map((r) => {
     const d = toDraft(r);
     // README·홈페이지만으로 쓴 소개는 PR 원문을 쓰지 않았으므로 PR 조건 확인 경고를 붙이지 않는다.
     return { ...d, conditionReview: conditionReviewState(r, c.evidence as Evidence, profile?.profile), lint: [...d.lint.filter((l) => l.rule !== "source_conditions_need_review"), ...(conditionReview && r.sourceScope !== "readme" ? [conditionReview] : [])] };
   });
-  const publications = ctx.db.select().from(schema.publications).where(eq(schema.publications.candidateId, id)).all().map(toPublication);
+  const draftById = new Map(draftRows.map((d) => [d.id, d]));
+  const publications = ctx.db.select().from(schema.publications).where(eq(schema.publications.candidateId, id)).all().map((r) => {
+    const draft = r.draftId === null ? undefined : draftById.get(r.draftId);
+    return toPublication(!r.lang && draft?.channel === r.channel && draft.ownerId === r.ownerId ? { ...r, lang: draft.lang } : r);
+  });
   const signals = ctx.db.select().from(schema.signals).where(eq(schema.signals.candidateId, id)).orderBy(desc(schema.signals.occurredAt)).limit(30).all().map((s) => ({ id: s.id, kind: s.kind as SignalKind, title: s.title, occurredAt: s.occurredAt }));
   return { candidate: { ...toCandidate(c), evidence: c.evidence as Evidence }, unpublishedDraftCount: unpublishedCount(drafts, publications), judgments, drafts, publications, signals, profile, told: alreadyTold(ctx, ownerId, c.repo, { excludeCandidateId: c.id, limit: 20 }), consistency: crossLangNumberDiff(drafts) };
 }

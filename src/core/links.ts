@@ -1,4 +1,5 @@
 import type { Channel } from "./channels.js";
+import { postLength } from "./post-length.js";
 
 /**
  * 복사할 때 링크에 채널 표시를 붙인다(순수 함수). 저장된 초안은 그대로 두고 클립보드로 가는 글만 바꾼다.
@@ -10,7 +11,7 @@ import type { Channel } from "./channels.js";
 export const TRACKED_CHANNELS: readonly Channel[] = ["x", "threads", "linkedin"];
 
 // ASCII만 링크로 본다. 한국어 글은 "…/에서"처럼 조사가 링크에 붙어 오는데, 그걸 링크로 읽으면 인코딩돼 문장이 깨진다.
-const URL_RE = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&*+,;=%]+/g;
+const URL_RE = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&*+,;=%()'\\]+/g;
 /** 문장 끝 구두점은 링크가 아니다. */
 const TRAILING = /[.,;:!?]+$/;
 
@@ -22,9 +23,15 @@ const host = (raw: string | undefined): string | undefined => {
 export function trackLinks(text: string, opts: { channel: Channel; homepage?: string }): string {
   if (!TRACKED_CHANNELS.includes(opts.channel)) return text;
   const home = host(opts.homepage);
-  return text.replace(URL_RE, (match) => {
-    const tail = match.match(TRAILING)?.[0] ?? "";
-    const raw = tail ? match.slice(0, -tail.length) : match;
+  return text.replace(URL_RE, (match: string, offset: number) => {
+    const punctuation = match.match(TRAILING)?.[0] ?? "";
+    const unpunctuated = punctuation ? match.slice(0, -punctuation.length) : match;
+    const opening = text[offset - 1];
+    const closing = opening === "(" && unpunctuated.endsWith(")") ? ")" : opening === "'" && unpunctuated.endsWith("'") ? "'" : "";
+    const raw = closing ? unpunctuated.slice(0, -1) : unpunctuated;
+    // Consume ambiguous path characters without tagging a partial address.
+    if (/[()'\\]/.test(raw)) return match;
+    const tail = closing + punctuation;
     let url: URL;
     try { url = new URL(raw); } catch { return match; }
     const h = url.hostname.replace(/^www\./, "").toLowerCase();
@@ -39,6 +46,15 @@ export function trackLinks(text: string, opts: { channel: Channel; homepage?: st
     url.searchParams.set("utm_campaign", "somun");
     return url.toString() + tail;
   });
+}
+
+/**
+ * 채널 글자 수 안에 들어갈 때만 채널 표시를 붙인다. lint와 글자 수 표시는 저장된 본문을 재므로,
+ * 표시를 붙여 한도를 넘기면(LinkedIn처럼 링크를 그대로 세는 채널, X가 링크로 보지 않는 주소) 검사를 통과한 원문을 그대로 보낸다.
+ */
+export function trackLinksWithin(text: string, opts: { channel: Channel; homepage?: string; maxChars: number | null }): string {
+  const tracked = trackLinks(text, opts);
+  return opts.maxChars === null || postLength(opts.channel, tracked) <= opts.maxChars || postLength(opts.channel, tracked) <= postLength(opts.channel, text) ? tracked : text;
 }
 
 /**

@@ -250,3 +250,61 @@ it("still edits the time of an older publication whose URL is now detected as an
   expect(ctx.db.select().from(schema.publications).get()?.publishedAt).toBe(corrected);
   expect(() => updatePublicationUrl(ctx, "me", id, "https://disquiet.io/@maker/products/other")).toThrow(/디스콰이엇|Disquiet/);
 });
+
+describe("a publication stays tied to the draft it records", () => {
+  it("rejects another channel, language, candidate or owner without writing anything", () => {
+    const draftId = purposeDraft("introduction");
+    const other = Number(ctx.db.insert(schema.candidates).values({ ownerId: "me", type: "release", title: "t2", repo: "me/tool", key: "k2", evidence: { repo: "me/tool" }, status: "drafted", createdAt: 1, updatedAt: 1 }).run().lastInsertRowid);
+    expect(() => registerPublication(ctx, "me", { candidateId, draftId, channel: "linkedin", lang: "en" })).toThrow();
+    expect(() => registerPublication(ctx, "me", { candidateId, draftId, channel: "x", lang: "ko" })).toThrow();
+    expect(() => registerPublication(ctx, "me", { candidateId: other, draftId, channel: "x", lang: "en" })).toThrow(/draft/);
+    expect(() => registerPublication(ctx, "you", { candidateId, draftId, channel: "x", lang: "en" })).toThrow(/candidate/);
+    expect(ctx.db.select().from(schema.publications).all()).toHaveLength(0);
+    expect(ctx.db.select().from(schema.candidates).get()?.status).toBe("drafted");
+  });
+
+  it("records the draft's language when the language is left out or empty", () => {
+    const draftId = purposeDraft("introduction");
+    registerPublication(ctx, "me", { candidateId, draftId, channel: "x", url: "https://x.com/me/status/1" });
+    registerPublication(ctx, "me", { candidateId, draftId, channel: "x", lang: "", url: "https://x.com/me/status/2" });
+    expect(ctx.db.select().from(schema.publications).all().map((p) => p.lang)).toEqual(["en", "en"]);
+  });
+
+  it("returns the first record when the same post is sent again", () => {
+    const draftId = purposeDraft("introduction");
+    const first = registerPublication(ctx, "me", { candidateId, draftId, channel: "x", lang: "en", url: "https://x.com/me/status/1" });
+    expect(registerPublication(ctx, "me", { candidateId, draftId, channel: "x", lang: "en", url: " https://x.com/me/status/1 " })).toBe(first);
+    expect(ctx.db.select().from(schema.publications).all()).toHaveLength(1);
+    expect(performanceSummary(ctx, "me").byChannel[0]).toMatchObject({ key: "x", count: 1 });
+    // 링크 없는 기록과 다른 링크는 별개의 게시다.
+    registerPublication(ctx, "me", { candidateId, draftId, channel: "x", lang: "en" });
+    registerPublication(ctx, "me", { candidateId, draftId, channel: "x", lang: "en" });
+    registerPublication(ctx, "me", { candidateId, draftId, channel: "x", lang: "en", url: "https://x.com/me/status/2" });
+    expect(ctx.db.select().from(schema.publications).all()).toHaveLength(4);
+  });
+});
+
+describe("legacy publication language", () => {
+  const link = "https://example.test/x";
+
+  it("fills the language on retry using the linked draft and preserves the original posting details", async () => {
+    const draftId = purposeDraft("introduction");
+    const legacy = { ownerId: "me", candidateId, draftId, channel: "x", url: link, publishedAt: 1, account: "@x" };
+    const original = Number(ctx.db.insert(schema.publications).values(legacy).run().lastInsertRowid);
+    const emit = vi.spyOn(ctx.bus, "emit");
+    expect(registerPublication(ctx, "me", { candidateId, draftId, channel: "x", url: link, account: "@y" })).toBe(original);
+    expect(ctx.db.select().from(schema.publications).all()).toMatchObject([{ ...legacy, id: original, lang: "en" }]);
+    expect(emit).toHaveBeenCalledWith("change", { ownerId: "me", resource: "publications", id: original });
+    expect(emit).toHaveBeenCalledWith("change", { ownerId: "me", resource: "candidates", id: candidateId });
+    emit.mockClear();
+    expect(registerPublication(ctx, "me", { candidateId, draftId, channel: "x", url: link })).toBe(original);
+    expect(emit).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the language of an unlinked manual record unset on retry", () => {
+    const original = Number(ctx.db.insert(schema.publications).values({ ownerId: "me", candidateId, channel: "x", url: link, publishedAt: 1 }).run().lastInsertRowid);
+    expect(registerPublication(ctx, "me", { candidateId, channel: "x", lang: "en", url: link })).toBe(original);
+    expect(ctx.db.select().from(schema.publications).all()).toMatchObject([{ id: original, draftId: null, lang: null }]);
+  });
+});

@@ -63,6 +63,29 @@ describe("HTTP response boundaries", () => {
     expect(ctx.db.select().from(schema.candidates).get()!.evidence.highlights).toEqual([]);
   });
 
+  it("records a copy only when the clipboard's checked version is still current", async () => {
+    const now = Date.now(), body = "xx https://example.test";
+    const evidence = { repo: "me/tool", repoUrl: "https://example.test" };
+    const candidateId = Number(ctx.db.insert(schema.candidates).values({ ownerId: "local", type: "release", title: "fixture", repo: "me/tool", key: "copy", evidence, createdAt: now, updatedAt: now }).run().lastInsertRowid);
+    const id = Number(ctx.db.insert(schema.drafts).values({ ownerId: "local", candidateId, channel: "x", lang: "en", version: 1, body, lint: [], status: "proposed", model: "test", createdAt: now, updatedAt: now }).run().lastInsertRowid);
+    const edit = (text: string, stamp?: number) => app.request(`/api/drafts/${id}/edit`, {
+      method: "POST", headers, body: JSON.stringify({
+        body: text, markCopied: stamp !== undefined, copyIfClean: true,
+        base: stamp === undefined ? undefined : { body, updatedAt: stamp },
+      }),
+    });
+    const checked = await (await edit(body)).json();
+    expect(checked.status).toBe("proposed");
+    expect(checked.copyHeld).toBeUndefined();
+    expect(ctx.db.select().from(schema.examples).all()).toHaveLength(0);
+    await edit("yy");
+    const fresh = await (await edit(body)).json();
+    expect(fresh.updatedAt).toBeGreaterThan(checked.updatedAt);
+    expect((await edit(body, checked.updatedAt)).status).toBe(409);
+    expect(ctx.db.select().from(schema.examples).all()).toHaveLength(0);
+    expect((await (await edit(body, fresh.updatedAt)).json()).status).toBe("copied");
+  });
+
   it("shows current source review on legacy drafts without writes and holds unconfirmed copy and learning", async () => {
     const now = Date.now();
     const evidence = { repo: "me/tool", repoUrl: "https://github.com/me/tool", mergedPrDetails: [{ number: 42, title: "Allowance", body: "Free accounts get 150 turns for 24 hours, except operator-disabled accounts.", url: "https://github.com/me/tool/pull/42" }] };

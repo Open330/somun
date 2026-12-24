@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { trackLinks } from "./links.js";
+import { trackLinks, trackLinksWithin } from "./links.js";
+import { postLength } from "./post-length.js";
 
 describe("trackLinks", () => {
   const homepage = "https://somun.jiun.dev";
@@ -32,5 +33,60 @@ describe("trackLinks", () => {
     const text = "https://somun.jiun.dev/";
     expect(trackLinks(text, { channel: "show_hn", homepage })).toBe(text);
     expect(trackLinks(text, { channel: "show_gn", homepage })).toBe(text);
+  });
+});
+
+describe("trackLinksWithin: the copied text stays within the length the checks measured", () => {
+  const home = "https://tool.example.com";
+  const at = (channel: "x" | "linkedin", link: string, max: number) => `${"a".repeat(max - postLength(channel, `\n${link}`))}\n${link}`;
+  it("keeps tracking when the channel counts every link alike (X)", () => {
+    const body = at("x", home, 280);
+    const out = trackLinksWithin(body, { channel: "x", homepage: home, maxChars: 280 });
+    expect(out).toContain("utm_source=x");
+    expect(postLength("x", out)).toBe(280);
+  });
+  it("sends the checked text when tracking would overflow", () => {
+    for (const [channel, link, max] of [["linkedin", home, 3000], ["linkedin", `${home}/a, ${home}/b`, 3000], ["x", "https://tool.invalid", 280]] as const) {
+      const body = at(channel, link, max);
+      expect(postLength(channel, body)).toBe(max);
+      const homepage = link.includes("invalid") ? "https://tool.invalid" : home;
+      expect(postLength(channel, trackLinks(body, { channel, homepage }))).toBeGreaterThan(max);
+      expect(trackLinksWithin(body, { channel, homepage, maxChars: max })).toBe(body);
+    }
+  });
+  it("tracks below the limit and when there is no limit", () => {
+    expect(trackLinksWithin(`Short.\n${home}`, { channel: "linkedin", homepage: home, maxChars: 3000 })).toContain("utm_source=linkedin");
+    expect(trackLinksWithin(`${"a".repeat(5000)}\n${home}`, { channel: "linkedin", homepage: home, maxChars: null })).toContain("utm_source=linkedin");
+  });
+});
+
+describe("tracking link destinations", () => {
+  const homepage = "https://example.test";
+
+  it.each(["/x(y)z", "/x)y", "/x'y", "/x\\y"])("leaves an ambiguous path %s intact", (path) => {
+    const url = homepage + path;
+    const body = "x\n" + url;
+    const output = trackLinksWithin(body, { channel: "x", homepage, maxChars: 280 });
+    expect(new URL(output.split("\n")[1]).pathname).toBe(new URL(url).pathname);
+    expect(output).toBe(body);
+  });
+
+  it("retains normal tracking and Korean suffix and punctuation handling", () => {
+    const url = homepage + "/x?a=1";
+    const tracked = trackLinks(url, { channel: "x", homepage });
+    const parsed = new URL(tracked);
+    expect(parsed.searchParams.get("utm_source")).toBe("x");
+    for (const key of ["utm_source", "utm_medium", "utm_campaign"]) parsed.searchParams.delete(key);
+    expect(parsed.href).toBe(new URL(url).href);
+    expect(trackLinks("(" + url + ").", { channel: "x", homepage })).toBe("(" + tracked + ").");
+    expect(trackLinks(url + "에서 x.", { channel: "x", homepage })).toBe(tracked + "에서 x.");
+  });
+
+  it("retains the destination of a tracked App Store link", () => {
+    const original = "https://apps.apple.com/app/id123?pt=456";
+    const tracked = new URL(trackLinks(original, { channel: "threads" }));
+    expect(tracked.searchParams.get("ct")).toBe("somun-threads");
+    tracked.searchParams.delete("ct");
+    expect(tracked.href).toBe(original);
   });
 });

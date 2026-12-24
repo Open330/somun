@@ -587,3 +587,44 @@ describe("public name in default social introductions", () => {
     }
   });
 });
+
+describe("approved one-liner on X: weighted length, link and language", () => {
+  const LINK = "https://example.com/tool";
+  const facts = (language: string, oneLiners: { ko?: string; en?: string }, extra = {}) => ({ purpose: "introduction" as const, language, publicName: "Tool", preferLink: LINK, oneLiners, ...extra });
+  const x = (body: string, f: import("./lint.js").LintFacts) => lintDraft("x", undefined, body, [], f, "ko", channelSpec("x"));
+  const rule = (r: ReturnType<typeof x>, name: string) => r.find((l) => l.rule === name);
+
+  it("passes at 280 weighted characters and fails one over, for Latin and Hangul", () => {
+    const en = (n: number) => `Tool ${"a".repeat(n - 6)}.`;
+    const ko = (n: number) => `Tool ${"가".repeat(n)}.`;
+    for (const [line, lang, ok] of [[en(256), "en", true], [en(257), "en", false], [ko(125), "ko", true], [ko(126), "ko", false]] as const) {
+      const r = x(`${line}\n${LINK}`, facts(lang, { [lang]: line }));
+      expect(rule(r, "length")?.ok).toBe(ok);
+      expect(lintPassed(r)).toBe(ok);
+      // 넘치는 승인 문장은 그대로 쓰라고 요구하지 않는다(r22 aas 영어 284/280).
+      expect(rule(r, "approved_line")?.detail).toBe(ok ? line : "");
+    }
+  });
+
+  it("a frozen over-length approved line is still blocked by length", () => {
+    const line = `Tool ${"a".repeat(270)}.`;
+    expect(rule(x(`${line}\n${LINK}`, facts("en", { en: line }, { approvedRequired: true })), "length")?.ok).toBe(false);
+  });
+
+  it("an approved line without the link does not pass", () => {
+    const r = x("Tool runs b.", facts("en", { en: "Tool runs b." }));
+    expect(rule(r, "has_link")?.ok).toBe(false);
+    expect(lintPassed(r)).toBe(false);
+  });
+
+  it("does not use the English approved line for other languages", () => {
+    const en = "Tool runs many agents in one terminal.";
+    for (const lang of ["ja", "zh", "de", "pt-BR"]) {
+      const r = x(`ツールの説明です。\n${LINK}`, facts(lang, { en }));
+      expect(rule(r, "approved_oneliner_changed")).toBeUndefined();
+      expect(rule(r, "approved_line")?.detail).toBe("");
+    }
+    expect(rule(x(`${en}\n${LINK}`, facts("en-US", { en })), "approved_line")?.detail).toBe(en);
+    expect(rule(x(`Tool 소개.\n${LINK}`, facts("ko-KR", { ko: "Tool 소개." })), "approved_line")?.detail).toBe("Tool 소개.");
+  });
+});

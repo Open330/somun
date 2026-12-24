@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, ne } from "drizzle-orm";
 import { publicationEffect } from "../core/metrics.js";
 import { unmarkPublished } from "./ledger.js";
 import { refreshPublicationReactions, refreshReactions } from "./reactions.js";
@@ -70,20 +70,32 @@ export function registerPublication(ctx: AppContext, ownerId: string, input: { c
   validateUrl(ctx, ownerId, input.channel, url);
   const now = Date.now(), publishedAt = input.publishedAt ?? now;
   validatePublishedAt(ctx, ownerId, publishedAt);
+  let lang = input.lang;
   if (input.draftId !== undefined) {
     const d = ctx.db.select({ id: schema.drafts.id, channel: schema.drafts.channel, lang: schema.drafts.lang }).from(schema.drafts).where(and(eq(schema.drafts.id, input.draftId), eq(schema.drafts.ownerId, ownerId), eq(schema.drafts.candidateId, input.candidateId))).get();
     if (!d) throw new NotFoundError("draft");
     if (d.channel !== input.channel || (input.lang && d.lang !== input.lang)) throw new InvalidInputError(say(localeOf(ctx, ownerId), "초안과 게시 채널·언어가 다릅니다.", "The publication channel or language does not match the draft."));
+    // 언어를 비워 보내도 초안의 언어로 기록한다. 비워 두면 화면이 이 게시를 모든 언어 탭에 보여 준다.
+    lang = d.lang;
   }
-  const id = ctx.db.$client.transaction(() => {
-    const id = Number(ctx.db.insert(schema.publications).values({ ownerId, candidateId: input.candidateId, draftId: input.draftId ?? null, channel: input.channel, lang: input.lang ?? null, url, publishedAt, account: cleanAccount(input.account) ?? accountFromUrl(input.channel, url) ?? null, accountSource: cleanAccount(input.account) ? "manual" : accountFromUrl(input.channel, url) ? "link" : null }).run().lastInsertRowid);
+  const created = ctx.db.$client.transaction(() => {
+    // 저장 응답을 받지 못해 같은 게시를 다시 보낸 경우(같은 초안·채널·링크): 새로 만들지 않고 처음 기록을 돌려준다. 두 번 세면 게시 수와 반응이 부풀려진다.
+    const same = url ? ctx.db.select({ id: schema.publications.id, lang: schema.publications.lang }).from(schema.publications).where(and(eq(schema.publications.ownerId, ownerId), eq(schema.publications.candidateId, input.candidateId), eq(schema.publications.channel, input.channel), eq(schema.publications.url, url), input.draftId === undefined ? isNull(schema.publications.draftId) : eq(schema.publications.draftId, input.draftId))).get() : undefined;
+    if (same) {
+      const inheritedLang = input.draftId !== undefined && !same.lang ? lang : undefined;
+      if (inheritedLang) ctx.db.update(schema.publications).set({ lang: inheritedLang }).where(eq(schema.publications.id, same.id)).run();
+      return { id: same.id, repeated: true, languageFilled: Boolean(inheritedLang) };
+    }
+    const id = Number(ctx.db.insert(schema.publications).values({ ownerId, candidateId: input.candidateId, draftId: input.draftId ?? null, channel: input.channel, lang: lang || null, url, publishedAt, account: cleanAccount(input.account) ?? accountFromUrl(input.channel, url) ?? null, accountSource: cleanAccount(input.account) ? "manual" : accountFromUrl(input.channel, url) ? "link" : null }).run().lastInsertRowid);
     ctx.db.update(schema.candidates).set({ status: "published", updatedAt: now }).where(and(eq(schema.candidates.id, input.candidateId), eq(schema.candidates.ownerId, ownerId))).run();
     syncPublishedChanges(ctx, ownerId, input.candidateId);
-    return id;
-  })();
+    return { id, repeated: false };
+  }).immediate();
+  if (created.repeated && !created.languageFilled) return created.id;
+  const id = created.id;
   channelResultsCache.get(ctx.db)?.delete(ownerId);
-  // 등록 직후 한 번 반응을 받아 둔다 (기준선). 실패해도 등록은 된다.
-  void refreshReactions(ctx, ownerId, true).catch(() => undefined);
+  // 첫 등록에만 기준선 반응을 받고, 언어만 채운 재등록은 화면을 갱신한다.
+  if (!created.repeated) void refreshReactions(ctx, ownerId, true).catch(() => undefined);
   emit(ctx, ownerId, { resource: "publications", id });
   emit(ctx, ownerId, { resource: "candidates", id: input.candidateId });
   return id;

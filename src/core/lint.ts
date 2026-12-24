@@ -1,5 +1,5 @@
 import { introFactsHash } from "./intro-facts.js";
-import { approvedFits, postLength } from "./post-length.js";
+import { approvedFits, approvedLang, postLength } from "./post-length.js";
 import { approvedPrefixEnd, normalizeForMatch } from "./text-match.js";
 import { introductionLink } from "./links.js";
 import { channelSpec, draftChannelSpec, type Channel, type ChannelSpec } from "./channels.js";
@@ -209,8 +209,10 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   let voiceBody = body;
   // 승인 문장을 써야 하는 글이면 문체는 승인 문장이 정한다. 고쳐 쓴 본문에 채널 해요체를 요구하면 보정이 승인 문장에서 더 멀어진다(Threads, 2026-11-29).
   let approvedApplies = false, showGnLine = "";
+  const socialIntroduction = facts.purpose === "introduction" && (channel === "x" || channel === "threads");
+  const socialLink = socialIntroduction ? introductionLink({ homepage: facts.preferLink, repoUrl: facts.repoUrl, repo: facts.repo }) : undefined;
   // 관찰 가능한 편집 패턴만 검사한다. 연결 동사나 문장의 의미적 유사도를 판정하지 않는다.
-  if (facts.purpose === "introduction" && (channel === "x" || channel === "threads") && !facts.editorInstruction?.trim()) {
+  if (socialIntroduction && !facts.editorInstruction?.trim()) {
     const publicName = facts.publicName?.trim();
     if (publicName) {
       const escaped = normalizeForMatch(publicName).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -221,9 +223,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     }
     // 승인한 한 줄은 그대로 써야 한다. 모델이 고쳐 쓰면(나란히 쓰며, 기본 로그인 없이, MinIO 덧붙이기) 사람이 확인한 관계가 깨졌다(r18).
     // 승인 문장과 링크가 채널 글자 수를 넘으면 그대로 쓸 수 없으므로 이 규칙을 적용하지 않는다(aas 영어 + X 280자, r20).
-    const approved = (facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim();
+    const lang = approvedLang(facts.language), approved = (lang ? facts.oneLiners?.[lang] : undefined)?.trim();
     // 본문에 들어갈 링크만 센다. Threads처럼 링크가 첫 답글로 가면 본문에 링크가 없고, 홈페이지가 없으면 저장소 링크가 들어간다.
-    const bodyLink = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : facts.preferLink ?? (facts.repo ? `https://github.com/${facts.repo}` : "");
+    const bodyLink = spec.linkPlacement === "reply" || spec.linkPlacement === "none" ? "" : socialLink ?? "";
     if (approved && !facts.editorOverride && (facts.approvedRequired || approvedFits(channel, spec, approved, bodyLink))) {
       // 앞에 덧붙인 말("…개발자를 위해")도 승인 문장을 바꾼 것이다. 본문은 승인 문장으로 시작해야 한다.
       // 뒤에 덧붙인 조건("…only on paid plans")도 승인 문장의 뜻을 바꾼다. 승인 문장 뒤에는 링크만 온다.
@@ -260,7 +262,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   }
   // 이 초안을 검사한 승인 문장 기록(없으면 ""). 저장·복사 때 프로필이 바뀌었어도 같은 문장으로 다시 검사한다. 화면에는 실패만 보인다.
   if (facts.purpose === "introduction" && (channel === "x" || channel === "threads" || channel === "show_gn")) {
-    const used = approvedApplies ? (channel === "show_gn" ? showGnLine : facts.language?.toLowerCase().startsWith("ko") ? facts.oneLiners?.ko : facts.oneLiners?.en)?.trim() ?? "" : "";
+    const used = approvedApplies ? (channel === "show_gn" ? showGnLine : facts.oneLiners?.[approvedLang(facts.language)!])?.trim() ?? "" : "";
     results.push({ rule: "approved_line", ok: true, detail: used });
   }
   // 편집 지시로 생성했다는 기록. 초안에 지시가 저장되지 않으므로 저장·복사 때 이 표시로 같은 판단(승인 문장·절 제목 면제)을 이어 간다. 화면에는 실패만 보인다.
@@ -382,8 +384,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   }
   if (spec.linkPlacement === "reply" || spec.linkPlacement === "none") results.push({ rule: "no_body_link", ok: !LINK.test(body), detail: say("이 채널의 링크 위치 설정에 따라 본문에서 URL을 빼 주세요.", "Remove URLs from the body to match this channel’s link placement.") });
   // 홈페이지 값이 주소 하나가 아니면(스킴 없는 도메인 등) Show GN 소개는 위의 마지막 줄 규칙만 본다. 둘이 다른 값을 요구하지 않게 한다.
-  if (facts.preferLink && channel !== "blog" && spec.linkPlacement !== "reply" && spec.linkPlacement !== "none" && channel !== "threads" && !(channel === "show_gn" && facts.purpose === "introduction" && introductionLink({ homepage: facts.preferLink }) !== facts.preferLink.trim())) {
-    results.push(preferredLinkCheck(body, facts.preferLink, locale));
+  const preferred = facts.preferLink && (socialLink ?? facts.preferLink);
+  if (preferred && channel !== "blog" && spec.linkPlacement !== "reply" && spec.linkPlacement !== "none" && channel !== "threads" && !(channel === "show_gn" && facts.purpose === "introduction" && introductionLink({ homepage: preferred }) !== preferred.trim())) {
+    results.push(preferredLinkCheck(body, preferred, locale));
   }
 
   // 적은 근거를 문단 수에 맞춰 반복하지 않는다. 훅+링크의 두 문단도 유효하다.

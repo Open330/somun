@@ -504,3 +504,16 @@ it("marks a judgment angle in another language as an idea, not wording or langua
   expect(prompt.user).toContain("follow the idea, write in English");
   expect(prompt.user).toContain("complete body in English");
 });
+
+describe("approved one-liner language", () => {
+  it("gives the approved line only to Korean and English posts", async () => {
+    const { approvedOneLiner, approvedText } = await import("./prompts.js");
+    const profile = { oneLinerKo: "툴은 한 줄입니다.", oneLinerEn: "Tool is one line." } as import("./prompts.js").ProfileLike;
+    expect(approvedText(profile, "ko-KR")).toBe("툴은 한 줄입니다.");
+    expect(approvedText(profile, "en")).toBe("Tool is one line.");
+    for (const lang of ["ja", "zh", "de"]) {
+      expect(approvedText(profile, lang)).toBeUndefined();
+      expect(approvedOneLiner(profile, lang)).toBe("");
+    }
+  });
+});
