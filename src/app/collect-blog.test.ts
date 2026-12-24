@@ -58,6 +58,32 @@ describe("parseFeed", () => {
       expect(read("t", "<![CDATA[<p>Use &lt;div&gt;</p>]]>").summary).toBe("Use <div>");
     });
 
+    it.each([
+      ["<![CDATA[How to center a &lt;div&gt; with Vec&lt;String&gt; [&#8230;]]]>", "How to center a <div> with Vec<String> [\u2026]"],
+      ["<![CDATA[Runs when a &lt; b and it is cold, but c &gt; d wins]]>", "Runs when a < b and it is cold, but c > d wins"],
+      ["&lt;p&gt;Use &lt;code&gt;&amp;lt;div&amp;gt;&lt;/code&gt; and Vec&amp;lt;T&amp;gt; now&lt;/p&gt;", "Use <div> and Vec<T> now"],
+      ["&lt;p&gt;if x &amp;lt;= 3 then map k -&amp;gt; v&lt;/p&gt;", "if x <= 3 then map k -> v"],
+      ["when a &lt; b and c &gt; d, Vec&lt;T&gt; wins", "when a < b and c > d, Vec<T> wins"],
+      ["&lt;my-widget a=\"1\"&gt;&lt;/my-widget&gt;&lt;br/&gt;done", "done"],
+      ["<div>Use &lt;p&gt; here</div>", "Use <p> here"],
+    ])("keeps code and comparisons in the description %s", (raw, text) => expect(read("t", raw).summary).toBe(text));
+
+    it("takes an Atom summary as plain text unless it says it is HTML", () => {
+      const summary = (attrs: string, body: string) => parseFeed(`<feed><entry><title>t</title><link href="https://b.test/1"/><updated>2024-01-01T00:00:00Z</updated><summary${attrs}>${body}</summary></entry></feed>`)[0].summary;
+      expect(summary(` type="text"`, "The &lt;p&gt; tag")).toBe("The <p> tag");
+      expect(summary("", "The &lt;p&gt; tag")).toBe("The <p> tag");
+      expect(summary(` type="html"`, "&lt;p&gt;Hi&lt;/p&gt;")).toBe("Hi");
+    });
+
+    it.each([
+      ["What does &amp;nbsp; do in HTML?", "What does &nbsp; do in HTML?"],
+      ["It&#146;s &#133;", "It\u2019s \u2026"],
+    ])("reads the title %s", (raw, title) => expect(read(raw).title).toBe(title));
+
+    it("reads an address with a comment in it as before", () => {
+      expect(read("t", "", "<!-- <b>permalink</b> --> https://b.test/1").url).toBe("<!-- permalink --> https://b.test/1");
+    });
+
     it("removes comments whatever quotes they contain", () => {
       expect(read("t", `<![CDATA[<!-- a="b --> hello <b x="1">w</b>]]>`).summary).toBe("hello w");
     });

@@ -24,30 +24,64 @@ const entities = (s: string): string => s.replace(/&amp;/g, "&").replace(/&lt;/g
 const INSIDE = `(?:=\\s*(?:"[^"]*"|'[^']*')|[^<>=]+|=){1,200}`;
 const TAG = new RegExp(`<${INSIDE}>?`, "g"), LINK = new RegExp(`<link(?=\\s)${INSIDE}`, "gi");
 
-const NAMED: Record<string, string> = { nbsp: " ", hellip: "\u2026", ndash: "\u2013", mdash: "\u2014", lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201c", rdquo: "\u201d", middot: "\u00b7" };
-/** 사람이 읽을 글자. 워드프레스는 제목의 따옴표와 &를 &#8217; 같은 숫자로 보낸다. 글자가 아닌 번호는 그대로 둔다. */
-const characters = (s: string): string => entities(s)
-  .replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (raw, hex?: string, dec?: string) => {
-    const code = hex ? parseInt(hex, 16) : Number(dec);
-    return code < 32 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? raw : String.fromCodePoint(code);
-  })
-  .replace(/&(nbsp|hellip|[nm]dash|[lr][sd]quo|middot);/g, (_, name: string) => NAMED[name]);
-const stripTags = (s: string): string => s.replace(TAG, (m) => (m.endsWith(">") ? " " : m));
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", hellip: "\u2026", ndash: "\u2013", mdash: "\u2014", lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201c", rdquo: "\u201d", middot: "\u00b7" };
+/** 128~159번. 비어 있는 번호는 공백으로 둔다. */
+const WINDOWS_1252 = "\u20ac \u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152 \u017d  \u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153 \u017e\u0178";
+/** 이스케이프를 한 단계만 푼다. 두 단계를 한꺼번에 풀면 본문에 적은 &lt;div&gt;가 태그가 된다. 글자가 아닌 번호는 그대로 둔다. */
+const characters = (s: string): string => s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]{2,6}));/gi, (raw, hex?: string, dec?: string, name?: string) => {
+  if (name) return Object.hasOwn(NAMED, name) ? NAMED[name] : raw;
+  const code = hex ? parseInt(hex, 16) : Number(dec);
+  if (code < 32 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return raw;
+  // 브라우저처럼 128~159는 예전 윈도우 글꼴 번호로 읽는다(&#146;은 ’).
+  return code >= 128 && code < 160 ? WINDOWS_1252[code - 128] : String.fromCodePoint(code);
+});
+/** 이스케이프를 풀어서 나온 글에서는 HTML에 있는 태그만 태그로 본다. a < b나 Vec<T>는 글이다. */
+const HTML_TAG = new RegExp(`</?(?:a|abbr|address|article|aside|audio|b|big|blockquote|body|br|button|caption|center|cite|code|col|colgroup|dd|del|details|dfn|div|dl|dt|em|embed|fieldset|figcaption|figure|font|footer|form|h[1-6]|header|hr|html|i|iframe|img|input|ins|kbd|label|li|link|main|mark|nav|noscript|object|ol|p|param|path|picture|pre|q|s|samp|script|section|small|source|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|tfoot|th|thead|time|tr|tt|u|ul|var|video|wbr|[a-z][a-z0-9]{0,30}-[a-z0-9-]{1,60})(?=[\\s/>])(?:${INSIDE})?>?`, "gi");
+const space = (m: string): string => (m.endsWith(">") ? " " : m);
+const stripTags = (s: string): string => s.replace(TAG, space);
 const stripComments = (s: string): string => s.split("<!--").map((part, i) => { if (!i) return part; const end = part.indexOf("-->"); return end < 0 ? `<!--${part}` : ` ${part.slice(end + 3)}`; }).join("");
 
-/** address: 저장한 글과 비교하는 주소라 읽는 방식을 바꾸지 않는다. html: 태그까지 이스케이프해 보낸 본문이면 풀어서 태그를 뺀다. */
-function unescape(s: string, kind: "text" | "html" | "address"): string {
-  const parts = s.split("]]>"), last = parts.pop();
-  const plain = parts.map((part) => { const i = part.indexOf(CDATA); return i < 0 ? `${part}]]>` : part.slice(0, i) + part.slice(i + CDATA.length); }).join("") + last;
-  const bare = stripTags(stripComments(plain));
-  const text = kind === "address" ? entities(bare) : characters(bare);
-  return (kind === "html" && bare === plain ? stripTags(stripComments(text)) : text).replace(/\s+/g, " ").trim();
+/** 본문을 CDATA 조각과 나머지로 나눈다. */
+function* pieces(s: string): Generator<{ text: string; cdata: boolean }> {
+  const parts = s.split("]]>"), last = parts.pop()!;
+  for (const part of parts) {
+    const i = part.indexOf(CDATA);
+    if (i < 0) yield { text: `${part}]]>`, cdata: false };
+    else { yield { text: part.slice(0, i), cdata: false }; yield { text: part.slice(i + CDATA.length), cdata: true }; }
+  }
+  yield { text: last, cdata: false };
 }
-function tag(block: string, name: string, kind: "text" | "html" | "address" = "text"): string | undefined {
-  const open = new RegExp(`<${name}(?:\\s[^<>]*)?>`, "i").exec(block);
+
+/** 이미 저장한 글과 비교하는 주소. 읽는 방식을 바꾸면 같은 글이 다시 수집된다. */
+const addressOf = (s: string): string => entities(stripTags([...pieces(s)].map((p) => p.text).join(""))).replace(/\s+/g, " ").trim();
+
+/**
+ * 사람이 읽을 글. CDATA 안은 HTML이라 태그를 빼고 한 번만 푼다. 그 밖의 글은 한 번 풀면 HTML이므로(html) 태그를 빼고 다시 푼다.
+ * 태그가 이스케이프되지 않은 채 섞여 있으면(XHTML) 풀어서 나온 태그는 글에 적은 것이다.
+ */
+function textOf(s: string, html: boolean): string {
+  return [...pieces(s)].map(({ text, cdata }) => {
+    const bare = stripTags(stripComments(text)), once = characters(bare);
+    return !html || cdata || bare !== text ? once : characters(stripComments(once).replace(HTML_TAG, space));
+  }).join("").replace(/\s+/g, " ").trim();
+}
+/** 제목은 이스케이프를 두 번 한 피드도 있다(&amp;#8217;). &nbsp; 같은 이름은 글에 적은 것일 수 있어 숫자와 괄호·따옴표만 더 푼다. */
+const titleOf = (s: string): string => textOf(s, false).replace(/&(?:#x?[0-9a-f]{1,7}|lt|gt|quot|apos);/gi, characters).trim();
+
+function rawTag(block: string, name: string): { attrs: string; body: string } | undefined {
+  const open = new RegExp(`<${name}(\\s[^<>]*)?>`, "i").exec(block);
   if (!open) return undefined;
   const rest = block.slice(open.index + open[0].length), end = rest.search(new RegExp(`</${name}>`, "i"));
-  return end < 0 ? undefined : unescape(rest.slice(0, end), kind);
+  return end < 0 ? undefined : { attrs: open[1] ?? "", body: rest.slice(0, end) };
+}
+function tag(block: string, name: string, read: (s: string) => string = titleOf): string | undefined {
+  const found = rawTag(block, name);
+  return found && read(found.body);
+}
+/** 글 요약. Atom은 type이 html·xhtml일 때만 HTML이고, 없으면 글자 그대로다. */
+function summaryOf(block: string, name: string, isAtom: boolean): string | undefined {
+  const found = rawTag(block, name);
+  return found && textOf(found.body, !isAtom || /\btype\s*=\s*["']?[^"'\s]*html/i.test(found.attrs));
 }
 /** <name>…</name> 묶음들. */
 function blocksOf(xml: string, name: string): string[] {
@@ -74,10 +108,10 @@ export function parseFeed(xml: string): FeedItem[] {
     if (isAtom) {
       const links = [...linkTags(b)].filter((link) => link.href);
       url = (links.find(isAlternate) ?? links[0])?.href ?? "";
-    } else url = tag(b, "link", "address") ?? tag(b, "guid", "address") ?? "";
+    } else url = tag(b, "link", addressOf) ?? tag(b, "guid", addressOf) ?? "";
     const dateRaw = tag(b, isAtom ? "published" : "pubDate") ?? tag(b, isAtom ? "updated" : "dc:date") ?? "";
     const publishedAt = Date.parse(dateRaw);
-    const summary = (tag(b, isAtom ? "summary" : "description", "html") ?? tag(b, "content", "html") ?? tag(b, "content:encoded", "html") ?? "").slice(0, 1200);
+    const summary = (summaryOf(b, isAtom ? "summary" : "description", isAtom) ?? summaryOf(b, "content", isAtom) ?? summaryOf(b, "content:encoded", false) ?? "").slice(0, 1200);
     if (title && url && !Number.isNaN(publishedAt)) out.push({ title, url, publishedAt, summary: summary || undefined });
   }
   return out;

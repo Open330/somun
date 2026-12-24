@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import pino from "pino";
 import * as homepage from "../infra/homepage.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sourceError } from "../shared/source-error.js";
+import { sourceError, sourceErrors } from "../shared/source-error.js";
 import { openDb, schema } from "../infra/db/index.js";
 import { GitHubClient, GitHubRateLimitError } from "../infra/github/client.js";
 import { reserveSharedExecution } from "./shared-quota.js";
@@ -107,6 +107,34 @@ describe("collection guards", () => {
     denied.clear();
     await collectGithubSource(ctx, src.id, { only: "me/a" });
     expect(warnings()).toEqual(["GitHub repository unavailable: me/gone"]);
+  });
+
+  it("clears a renamed repository's warning when it is collected alone, and keeps the others through a rate limit", async () => {
+    const src = upsertSource(ctx, "me", { kind: "github", targets: ["me/old", "me/b"], enabled: true });
+    const denied = new Set(["me/new", "me/b"]), pushed = new Date().toISOString();
+    let limited = false;
+    const repo = (name: string) => ({ full_name: name, html_url: `https://github.com/${name}`, description: null, private: false, fork: false, archived: false, pushed_at: pushed, created_at: "2020-01-01T00:00:00Z", stargazers_count: 0, forks_count: 0, language: null, license: null, homepage: null });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (limited) return new Response("{}", { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 600) } });
+      const m = /^\/repos\/(me\/(?:old|new|b))(\/.*)?$/.exec(new URL(url).pathname);
+      if (!m) return new Response("{}", { status: 404 });
+      if (!m[2]) return new Response(JSON.stringify(repo(m[1] === "me/old" ? "me/new" : m[1])));
+      if (m[2] === "/pulls") return denied.has(m[1]) ? new Response("{}", { status: 403 }) : new Response("[]");
+      return ["/releases", "/commits"].includes(m[2]) ? new Response("[]") : new Response("{}", { status: 404 });
+    }));
+    const error = () => ctx.db.select().from(schema.sources).get()!.lastError;
+    await collectGithubSource(ctx, src.id);
+    const both = error()!;
+    for (let i = 0; i < 2; i++) await collectGithubSource(ctx, src.id, { only: "me/old" });
+    expect(error()!.match(/me\/new/g)).toHaveLength(1);
+    limited = true;
+    await expect(collectGithubSource(ctx, src.id, { only: "me/old" })).rejects.toThrow("rate limit");
+    expect(sourceErrors(error()!).map((issue) => issue.kind)).toEqual(["permission", "rate"]);
+    limited = false;
+    denied.delete("me/new");
+    await collectGithubSource(ctx, src.id, { only: "https://github.com/me/old" });
+    expect(both).toContain("me/b (pull requests)");
+    expect(error()).toBe("GitHub permission missing: me/b (pull requests)");
   });
 
   it("re-runs at most once after a running collection, however often check-now is pressed", async () => {
