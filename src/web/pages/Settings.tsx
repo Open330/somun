@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { useBlocker, useSearchParams } from "react-router-dom";
+import { useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { channelCatalog, LANGS, type ChannelSpec } from "@core/channels";
 import { DEFAULT_MODEL } from "@core/models";
 import type { KeyStatus, SettingsView } from "@shared/types";
@@ -9,7 +9,7 @@ import { dateLocale, getLocale, t } from "../i18n";
 import { tr } from "../i18n/rich";
 import ChannelPresets from "./ChannelPresets";
 import VideoBridges from "./VideoBridges";
-import { setUnsaved } from "../lib/unsaved";
+import { useUnsavedGuard } from "../components/UnsavedGuard";
 
 type ModelForm = {
   provider: "gemini" | "anthropic" | "openai" | "local-agent";
@@ -93,21 +93,7 @@ export default function Settings() {
         (thresholdsEdit && (thresholdsEdit.draft !== settings.draftThreshold || thresholdsEdit.defer !== settings.deferThreshold)) ||
         webhook),
     );
-  // 같은 설정 페이지의 탭 이동은 입력을 보존한다. 다른 화면으로 나갈 때만 막는다.
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
-  // 이탈 보호를 화면의 미저장 상태와 같은 커밋에서 갱신한다. 저장 직후 남은 리스너가 이동을 막지 않게 한다.
-  useLayoutEffect(() => {
-    setUnsaved(dirty);
-    const beforeLeave = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    if (dirty) window.addEventListener("beforeunload", beforeLeave);
-    return () => {
-      setUnsaved(false);
-      window.removeEventListener("beforeunload", beforeLeave);
-    };
-  }, [dirty]);
+  const leaveNotice = useUnsavedGuard(dirty);
   const accountRef = useRef(false);
   const [accountBusy, setAccountBusy] = useState(false);
   const accountAction = async (action: () => Promise<void>) => {
@@ -152,13 +138,7 @@ export default function Settings() {
           {t("저장하지 않은 설정 변경이 있습니다.")}
         </p>
       )}
-      {blocker.state === "blocked" && (
-        <div className="inline-notice" role="alert">
-          <p>{t("저장하지 않은 수정 내용이 있습니다. 내용을 버리고 이동할까요?")}</p>
-          <button onClick={() => blocker.reset()}>{t("계속 수정")}</button>
-          <button onClick={() => blocker.proceed()}>{t("수정 내용 버리고 이동")}</button>
-        </div>
-      )}
+      {leaveNotice}
       {saveError && (
         <div className="inline-notice is-error" role="alert">
           {saveError}

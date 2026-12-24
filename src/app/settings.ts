@@ -8,7 +8,7 @@ import { schema } from "../infra/db/index.js";
 import { houseGeminiAvailable } from "./llm-gateway.js";
 import { PLAIN_BOX, SecretBox } from "../infra/secrets.js";
 import type { Settings, SettingsView } from "../shared/types.js";
-import { emit, InvalidInputError, type AppContext } from "./context.js";
+import { emit, GenerationConflictError, InvalidInputError, type AppContext } from "./context.js";
 import { say } from "../shared/locale.js";
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -116,9 +116,12 @@ export function getSettingsView(ctx: AppContext, ownerId: string): SettingsView 
   return { ...s, notify, llm: { ...llm, apiKeySet: Boolean(apiKey), credentialsConfigured: llm.provider === "local-agent" || Boolean(apiKey) || (llm.provider === "gemini" && houseGeminiAvailable(ctx)), apiKeyHint: apiKey ? apiKey.slice(-4) : undefined } };
 }
 
-export function updateSettings(ctx: AppContext, ownerId: string, patch: Partial<Settings>, keepApiKey = true): SettingsView {
+/** 문체는 바뀐 항목만 받을 수 있다. guideBase는 고치기 시작한 지침이다. 저장된 지침이 그것과 다르면 덮지 않고 거절한다. */
+export type SettingsPatch = Partial<Omit<Settings, "voice">> & { voice?: Partial<Settings["voice"]> };
+export function updateSettings(ctx: AppContext, ownerId: string, patch: SettingsPatch, keepApiKey = true, guideBase?: string): SettingsView {
   const current = getSettings(ctx, ownerId);
-  const next: Settings = { ...current, ...patch };
+  if (guideBase !== undefined && guideBase !== current.voice.guide) throw new GenerationConflictError(say(current.ui?.locale ?? "ko", "지침이 그사이 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 저장해 주세요.", "Your guide changed in the meantime. Check the change, then save again."));
+  const next: Settings = { ...current, ...patch, voice: { ...current.voice, ...patch.voice } };
   if (patch.customChannels || patch.channelLangs) {
     const presets = next.customChannels ?? [];
     if (new Set(presets.map((p) => p.id)).size !== presets.length || Object.keys(next.channelLangs).some((id) => !knownChannel(id, presets))) throw new InvalidInputError("Unknown or duplicate channel preset");
