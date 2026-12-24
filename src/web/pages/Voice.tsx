@@ -4,7 +4,7 @@ import { SAMPLE_WORK, VOICE_PRESETS } from "@core/voice";
 import type { Example, GuideSuggestion, LearningBucket, LearningStats, SettingsView } from "@shared/types";
 import { channelLabel, ErrorState, Skeleton, Toast, relTime, useToast, langLabel, REASONS } from "../components/ui";
 import { useUnsavedGuard } from "../components/UnsavedGuard";
-import { ApiError, del, patch, post, useResource } from "../lib/api";
+import { api, del, patch, post, useResource } from "../lib/api";
 import { getLocale, t } from "../i18n";
 
 /**
@@ -13,18 +13,28 @@ import { getLocale, t } from "../i18n";
  */
 const CAT_LABEL: Record<string, string> = { voice: "말투", structure: "구성", facts: "사실", format: "형식" };
 
-/** 고치는 중인 지침. base는 고치기 시작할 때(또는 마지막으로 맞췄을 때) 저장돼 있던 지침이다. */
-type GuideEdit = { base: string; text: string };
-/** 저장된 지침 뒤에 줄이 붙었으면(제안 승인) 그 줄을 고치던 글에도 붙인다. 다르게 바뀌었으면 null. */
-function withAddedLines(edit: GuideEdit, now: string): string | null {
+/**
+ * 고치는 중인 지침. base는 마지막으로 맞춘 저장된 지침이다.
+ * other는 고치는 사이 다른 곳에서 새로 쓴 지침이다. 저장할 때까지 보여줘 말없이 버리지 않는다.
+ */
+type GuideEdit = { base: string; text: string; other?: string };
+/** 저장된 지침이 now로 바뀌었을 때 고치던 글을 맞춘다. 뒤에 붙은 줄(제안 승인)은 고치던 글에도 붙인다. */
+function syncGuide(edit: GuideEdit, now: string): GuideEdit {
+  if (now === edit.base) return edit;
+  if (edit.text === edit.base || edit.text === now) return { base: now, text: now };
   const base = edit.base.trim();
-  if (base && now !== base && !now.startsWith(`${base}\n`)) return null;
+  if (base && now !== base && !now.startsWith(`${base}\n`)) return { base: now, text: edit.text, other: now };
   const mine = edit.text.split("\n").map((l) => l.trim());
   const added = now
     .slice(base.length)
     .split("\n")
     .filter((l) => l.trim() && !mine.includes(l.trim()));
-  return [edit.text.trimEnd(), ...added].filter(Boolean).join("\n");
+  // 앞서 다르게 바뀐 지침이 있었다면 줄이 더 붙어도 계속 보여준다.
+  return {
+    base: now,
+    text: [edit.text.trimEnd(), ...added].filter(Boolean).join("\n"),
+    other: edit.other === undefined ? undefined : now,
+  };
 }
 
 export default function Voice() {
@@ -32,10 +42,8 @@ export default function Voice() {
   const { data: settings, error, reload } = useResource<SettingsView>("/settings", ["settings"]);
   const { data: suggestions } = useResource<GuideSuggestion[]>("/suggestions", ["settings"]);
   const [edit, setEdit] = useState<GuideEdit | null>(null);
-  /** 고치는 사이 다른 곳에서 새로 쓴 지침. 어느 쪽도 말없이 버리지 않게 보여준다. */
-  const [otherGuide, setOtherGuide] = useState<string | null>(null);
   const [busy, setBusy] = useState<"guide" | "example" | null>(null);
-  const busyRef = useRef(false);
+  const busyRef = useRef<typeof busy>(null);
   const [sampleLang, setSampleLang] = useState<"ko" | "en">(getLocale());
   const [openSample, setOpenSample] = useState<string | null>(null);
   const [ch, setCh] = useState<Channel | "all">("all");
@@ -50,12 +58,8 @@ export default function Voice() {
   const [toast, showToast] = useToast();
   const savedGuide = settings?.voice.guide;
   useEffect(() => {
-    if (savedGuide === undefined || !edit || savedGuide === edit.base) return;
-    if (edit.text === edit.base || edit.text === savedGuide) return setEdit(null);
-    const merged = withAddedLines(edit, savedGuide);
-    setEdit({ base: savedGuide, text: merged ?? edit.text });
-    setOtherGuide(merged === null ? savedGuide : null);
-    // 저장된 지침이 바뀐 때만 맞춘다. 입력할 때마다 돌면 방금 저장한 글을 예전 지침과 견주게 된다.
+    // 지침을 저장하는 동안에는 응답 뒤에 최신 지침을 직접 받아 맞춘다.
+    if (savedGuide !== undefined && busyRef.current !== "guide") setEdit((e) => e && syncGuide(e, savedGuide));
   }, [savedGuide]);
   const guideDirty = Boolean(edit && edit.text !== edit.base);
   const leaveNotice = useUnsavedGuard(guideDirty || Boolean(draft.body.trim() || draft.title.trim()));
@@ -98,12 +102,12 @@ export default function Voice() {
   /** 입력을 저장하는 동안 같은 요청과 새 입력을 막는다. */
   const saving = async (what: "guide" | "example", run: () => Promise<void>) => {
     if (busyRef.current) return;
-    busyRef.current = true;
+    busyRef.current = what;
     setBusy(what);
     try {
       await run();
     } finally {
-      busyRef.current = false;
+      busyRef.current = null;
       setBusy(null);
     }
   };
@@ -111,17 +115,15 @@ export default function Voice() {
     saving("guide", async () => {
       if (!voice || !edit) return;
       const { base, text } = edit;
-      const done = await act(async () => {
-        try {
-          await patch("/settings", { voice: { guide: text, chosenAt: voice.chosenAt ?? Date.now() }, guideBase: base });
-        } catch (err) {
-          if (err instanceof ApiError && err.status === 409) reload();
-          throw err;
-        }
-      }, t("문체를 저장했습니다. 다음 초안부터 적용됩니다."));
-      if (!done) return;
-      setEdit({ base: text, text });
-      setOtherGuide(null);
+      const done = await act(
+        () => patch("/settings", { voice: { guide: text, chosenAt: voice.chosenAt ?? Date.now() }, guideBase: base }),
+        t("문체를 저장했습니다. 다음 초안부터 적용됩니다."),
+      );
+      // 거절됐거나, 응답이 늦는 사이 지침이 또 바뀌었을 수 있다. 응답 뒤의 지침을 받아 맞춘다.
+      const mine = done ? { base: text, text } : edit;
+      const now = await api<SettingsView>("/settings").catch(() => null);
+      setEdit(now ? syncGuide(mine, now.voice.guide) : mine);
+      reload();
     });
 
   return (
@@ -194,14 +196,14 @@ export default function Voice() {
             <textarea
               value={edit?.text ?? voice.guide}
               readOnly={busy === "guide"}
-              onChange={(ev) => setEdit({ base: edit?.base ?? voice.guide, text: ev.target.value })}
+              onChange={(ev) => setEdit({ ...(edit ?? { base: voice.guide }), text: ev.target.value })}
               placeholder={t("비워 두면 프리셋 지침만 씁니다.")}
               className="guide-input"
             />
-            {otherGuide !== null && (
+            {guideDirty && edit?.other !== undefined && (
               <div className="small mt-8" role="status">
                 <p className="m-0">{t("다른 곳에서 지침이 바뀌었습니다. 저장하면 위에 적은 내용으로 바뀝니다. 지금 저장된 지침:")}</p>
-                <pre className="evidence">{otherGuide || t("비어 있음")}</pre>
+                <pre className="evidence">{edit.other || t("비어 있음")}</pre>
               </div>
             )}
             <div className="row between wrap gap-8 mt-8">
