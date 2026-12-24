@@ -27,6 +27,8 @@ describe("parseFeed", () => {
     ["unclosed items", "<item>".repeat(100_000)],
     ["unclosed titles", `<item>${"<title>".repeat(40_000)}`],
     ["unclosed tags", `<item>${"<link ".repeat(20_000)}`],
+    ["repeated attributes", `<item><title ${"type=".repeat(40_000)}>t</title><link href="https://b.test/1"/><updated>2024-01-01T00:00:00Z</updated><summary ${"type=".repeat(40_000)}>x</summary>`],
+    ["unclosed drawings", `<item><title>t</title><link>https://b.test/1</link><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate><description>${"&lt;svg &lt;".repeat(20_000)}</description>`],
   ])("reads a broken feed in time: %s", (_, body) => {
     const started = performance.now();
     parseFeed(`<rss><channel>${body}</item></channel></rss>`);
@@ -56,6 +58,44 @@ describe("parseFeed", () => {
     it("removes tags from a description whose HTML is escaped, but keeps code written about in HTML", () => {
       expect(read("t", "&lt;p&gt;It&amp;#8217;s &lt;a href=\"/x\"&gt;here&lt;/a&gt;&lt;/p&gt;").summary).toBe("It\u2019s here");
       expect(read("t", "<![CDATA[<p>Use &lt;div&gt;</p>]]>").summary).toBe("Use <div>");
+    });
+
+    it.each([
+      ["<![CDATA[How to center a &lt;div&gt; with Vec&lt;String&gt; [&#8230;]]]>", "How to center a <div> with Vec<String> [\u2026]"],
+      ["<![CDATA[Runs when a &lt; b and it is cold, but c &gt; d wins]]>", "Runs when a < b and it is cold, but c > d wins"],
+      ["&lt;p&gt;Use &lt;code&gt;&amp;lt;div&amp;gt;&lt;/code&gt; and Vec&amp;lt;T&amp;gt; now&lt;/p&gt;", "Use <div> and Vec<T> now"],
+      ["&lt;p&gt;if x &amp;lt;= 3 then map k -&amp;gt; v&lt;/p&gt;", "if x <= 3 then map k -> v"],
+      ["when a &lt; b and c &gt; d, Vec&lt;T&gt; wins", "when a < b and c > d, Vec<T> wins"],
+      ["&lt;my-widget a=\"1\"&gt;&lt;/my-widget&gt;&lt;br/&gt;done", "done"],
+      ["<div>Use &lt;p&gt; here</div>", "Use <p> here"],
+      ["&lt;p&gt;Hi &lt;math xmlns=\"m\"&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;mo&gt;=&lt;/mo&gt;&lt;mn&gt;1&lt;/mn&gt;&lt;/math&gt; and Vec&lt;T&gt;&lt;/p&gt;", "Hi x = 1 and Vec<T>"],
+      ["&lt;p&gt;Hi&lt;/p&gt;&lt;svg&gt;&lt;g&gt;&lt;circle cx=\"1\"/&gt;&lt;/g&gt;&lt;/svg&gt;&lt;p&gt;end&lt;/p&gt;", "Hi end"],
+      ["&lt;!DOCTYPE html&gt;&lt;meta charset=\"utf-8\"&gt;&lt;o:p&gt;Pasted&lt;/o:p&gt;", "Pasted"],
+      ["<![CDATA[<p>Intro</p><!-- if (a[b[0]]]]><![CDATA[> 1) hidden --><p>End</p>]]>", "Intro End"],
+      ["<![CDATA[a &am]]><![CDATA[p; b]]>", "a & b"],
+    ])("keeps code and comparisons in the description %s", (raw, text) => expect(read("t", raw).summary).toBe(text));
+
+    it("takes an Atom summary as plain text unless it says it is HTML", () => {
+      const summary = (attrs: string, body: string) => parseFeed(`<feed><entry><title>t</title><link href="https://b.test/1"/><updated>2024-01-01T00:00:00Z</updated><summary${attrs}>${body}</summary></entry></feed>`)[0].summary;
+      expect(summary(` type="text"`, "The &lt;p&gt; tag")).toBe("The <p> tag");
+      expect(summary("", "The &lt;p&gt; tag")).toBe("The <p> tag");
+      expect(summary(` type="html"`, "&lt;p&gt;Hi&lt;/p&gt;")).toBe("Hi");
+      expect(summary(` type="text" xml:base="https://b.test/type=html"`, "The &lt;p&gt; tag")).toBe("The <p> tag");
+    });
+
+    it("reads an Atom title as HTML only when it says so", () => {
+      const title = (attrs: string, body: string) => parseFeed(`<feed><entry><title${attrs}>${body}</title><link href="https://b.test/1"/><updated>2024-01-01T00:00:00Z</updated></entry></feed>`)[0].title;
+      expect(title(` type="html"`, "&lt;b&gt;Q&amp;amp;A&lt;/b&gt; on &amp;lt;div&amp;gt;")).toBe("Q&A on <div>");
+      expect(title("", "The &lt;b&gt; tag")).toBe("The <b> tag");
+    });
+
+    it.each([
+      ["What does &amp;nbsp; do in HTML?", "What does &nbsp; do in HTML?"],
+      ["It&#146;s &#133;", "It\u2019s \u2026"],
+    ])("reads the title %s", (raw, title) => expect(read(raw).title).toBe(title));
+
+    it("reads an address with a comment in it as before", () => {
+      expect(read("t", "", "<!-- <b>permalink</b> --> https://b.test/1").url).toBe("<!-- permalink --> https://b.test/1");
     });
 
     it("removes comments whatever quotes they contain", () => {

@@ -307,13 +307,16 @@ export async function collectGithubSource(ctx: AppContext, sourceId: number, opt
   const ownerId = source.ownerId;
   const since = Date.now() - 14 * DAY;
   const summary: Record<string, number> = {};
-  const warn = (now: SourceWarnings) => markPolled(ctx, sourceId, opts.only ? replaceWarnings(found.lastError, opts.only, now) : warningText(now));
+  // 이름이 바뀐 저장소는 경고에 지금 이름이 남으므로 함께 지운다.
+  const checked = opts.only ? [normalizeGithubTarget(opts.only) ?? opts.only] : [];
+  const warn = (now: SourceWarnings) => markPolled(ctx, sourceId, opts.only ? replaceWarnings(found.lastError, checked, now) : warningText(now));
   const local = getSettings(ctx, ownerId).llm.provider === "local-agent";
   let profileBudget = local ? PROFILE_BUDGET_LOCAL : PROFILE_BUDGET;
   try {
     // App 설치에서 온 소스는 설치 토큰으로, 아니면 서버 토큰으로 읽는다.
     const { gh, publicOnly } = await githubAccess(ctx, ownerId, source.options?.installationId ? Number(source.options.installationId) : undefined);
     const { repos, quiet, skipped, unavailable } = await expandTargets(gh, source.targets, publicOnly, Boolean(source.options?.installationId));
+    checked.push(...repos.map((repo) => repo.full_name), ...skipped);
     const missing: string[] = [];
     for (const repo of repos) {
       const name = repo.full_name;
@@ -458,7 +461,8 @@ export async function collectGithubSource(ctx: AppContext, sourceId: number, opt
     for (const name of [...skipped, ...unavailable]) summary[name] = -1;
   } catch (e) {
     if (e instanceof UnavailableError) warn({ unavailable: e.names });
-    else markPolled(ctx, sourceId, (e as Error).message);
+    // 한도·연결 문제로 멈췄으면 끝까지 확인하지 못했으므로 이미 알던 저장소 경고는 그대로 둔다.
+    else markPolled(ctx, sourceId, [replaceWarnings(found.lastError, [], {}), (e as Error).message].filter(Boolean).join("\n"));
     throw e;
   }
   void processNewCandidates(ctx, ownerId).catch((err: Error) => ctx.log.error({ ownerId, err: err.message }, "processing new candidates after collect failed"));
