@@ -3,7 +3,7 @@ import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import type { CandidateListItem, SettingsView } from "@shared/types";
 import { api, endSession, legacyToken, startSession, UNAUTHORIZED_EVENT, useResource } from "./lib/api";
 import { useAuth } from "./lib/auth/context";
-import { Skeleton, stageOf } from "./components/ui";
+import { AppToastProvider, Skeleton, stageOf } from "./components/ui";
 import { ChunkBoundary } from "./components/ChunkBoundary";
 import { LocaleSwitch, useAccountLocaleSync } from "./components/LocaleSwitch";
 import AuthCallback from "./pages/AuthCallback";
@@ -185,25 +185,27 @@ function Shell({ onSignOut, who, account }: { account: AccountWorkspaces; onSign
               </button>
             </div>
           )}
-          <ChunkBoundary resetKey={location.pathname}>
-            <Suspense fallback={<Skeleton rows={4} />}>
-              <Routes>
-                <Route path="/" element={<Inbox />} />
-                <Route path="/c/:id" element={<Candidate />} />
-                <Route path="/products" element={<Products />} />
-                <Route path="/published" element={<Published />} />
-                <Route path="/connectors" element={<Connectors />} />
-                <Route path="/voice" element={<Voice />} />
-                <Route path="/settings" element={<Settings />} />
-                <Route path="/welcome" element={<Landing />} />
-                <Route path="/github/setup" element={<GithubSetup />} />
-                <Route path="/github/pick" element={<Pick />} />
-                <Route path="/setup/github-app" element={<SetupGithubApp />} />
-                <Route path="/auth/callback" element={<AuthCallback />} />
-                <Route path="*" element={<NotFound />} />
-              </Routes>
-            </Suspense>
-          </ChunkBoundary>
+          <AppToastProvider>
+            <ChunkBoundary resetKey={location.pathname}>
+              <Suspense fallback={<Skeleton rows={4} />}>
+                <Routes>
+                  <Route path="/" element={<Inbox />} />
+                  <Route path="/c/:id" element={<Candidate />} />
+                  <Route path="/products" element={<Products />} />
+                  <Route path="/published" element={<Published />} />
+                  <Route path="/connectors" element={<Connectors />} />
+                  <Route path="/voice" element={<Voice />} />
+                  <Route path="/settings" element={<Settings />} />
+                  <Route path="/welcome" element={<Landing />} />
+                  <Route path="/github/setup" element={<GithubSetup />} />
+                  <Route path="/github/pick" element={<Pick />} />
+                  <Route path="/setup/github-app" element={<SetupGithubApp />} />
+                  <Route path="/auth/callback" element={<AuthCallback />} />
+                  <Route path="*" element={<NotFound />} />
+                </Routes>
+              </Suspense>
+            </ChunkBoundary>
+          </AppToastProvider>
         </main>
       </div>
     </div>
