@@ -190,8 +190,8 @@ export const en: Record<string, string> = {
   이름: "Name",
   "GitHub 인증이 필요합니다. GitHub App을 연결하거나 운영자에게 서버 토큰 설정을 요청해 주세요.":
     "GitHub authentication is required. Connect the GitHub App or ask the administrator to configure a server token.",
-  "저장소를 찾을 수 없거나 접근 권한이 없습니다. 소유자/저장소와 GitHub App의 읽기 권한을 확인해 주세요.":
-    "The repository could not be found or accessed. Check the owner/repository and the GitHub App read permissions.",
+  "찾을 수 없거나 접근 권한이 없습니다: {detail}. 이름과 GitHub App의 읽기 권한을 확인해 주세요.":
+    "Could not find or access: {detail}. Check the name and the GitHub App read permissions.",
   "읽기 권한이 없어 일부를 읽지 못했습니다: {detail}. GitHub App 또는 토큰에 Pull requests·Contents 읽기 권한을 주세요.":
     "Some data couldn't be read without permission: {detail}. Grant the GitHub App or token read access to Pull requests and Contents.",
   "공개 저장소만 읽을 수 있어 비공개 저장소를 건너뛰었습니다: {detail}. 비공개 저장소는 GitHub App으로 연결해 주세요.":

@@ -33,4 +33,11 @@ describe("parseFeed", () => {
     parseFeed(`<feed>${body.replaceAll("item>", "entry>")}</entry></feed>`);
     expect(performance.now() - started).toBeLessThan(1000);
   });
+
+  it("removes a tag whose quoted attribute contains < or >, and keeps a bare <", () => {
+    const text = (d: string) => parseFeed(`<rss><item><title>t</title><link>https://b.test/1</link><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate><description><![CDATA[${d}]]></description></item></rss>`)[0]?.summary;
+    expect(text(`<img alt="a<b" src="x">hello`)).toBe("hello");
+    expect(text(`<img alt="a > b" src="x">hello`)).toBe("hello");
+    expect(text("if a < b then <b>stop</b>")).toBe("if a < b then stop");
+  });
 });

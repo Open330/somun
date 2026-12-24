@@ -18,7 +18,9 @@ function SourceFailure({ error, canInstall, onInstall }: { error: string; canIns
         {issue.kind === "auth"
           ? t("GitHub 인증이 필요합니다. GitHub App을 연결하거나 운영자에게 서버 토큰 설정을 요청해 주세요.")
           : issue.kind === "access"
-            ? t("저장소를 찾을 수 없거나 접근 권한이 없습니다. 소유자/저장소와 GitHub App의 읽기 권한을 확인해 주세요.")
+            ? t("찾을 수 없거나 접근 권한이 없습니다: {detail}. 이름과 GitHub App의 읽기 권한을 확인해 주세요.", {
+                detail: issue.detail ?? "GitHub",
+              })
             : issue.kind === "permission"
               ? t("읽기 권한이 없어 일부를 읽지 못했습니다: {detail}. GitHub App 또는 토큰에 Pull requests·Contents 읽기 권한을 주세요.", {
                   detail: issue.detail ?? "",
