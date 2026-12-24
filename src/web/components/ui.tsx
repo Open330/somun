@@ -501,6 +501,22 @@ export function AppToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** 화면을 떠난 뒤 온 결과면 화면 이름을 붙여 앱 전체 알림으로 보내고 true를 돌려준다. 머물러 있으면 false. */
+export function useLateNotice(page: string): (message: string) => boolean {
+  const here = useRef(true);
+  const show = useAppToast();
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  return (message) => {
+    if (!here.current) show(`${page} — ${message}`);
+    return !here.current;
+  };
+}
+
 export function ErrorState({
   title = t("화면을 불러오지 못했습니다"),
   message,

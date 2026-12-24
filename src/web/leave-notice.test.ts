@@ -100,3 +100,39 @@ it("keeps results on the topic itself while it is open", async () => {
   post.mockClear();
   expect(await (await startThenGo("모든 채널 다시 쓰기", null)).fail()).toEqual(["초안을 만들지 못했습니다. 시험 오류"]);
 });
+
+const mount = async () => {
+  const router = createMemoryRouter([{ path: "*", element: createElement(App) }], { initialEntries: ["/c/1"] });
+  const view = render(createElement(RouterProvider, { router }));
+  await screen.findByRole("heading", { name: "글감 1" });
+  const go = async (to: string, name: string) => {
+    await act(() => router.navigate(to));
+    await screen.findByRole("heading", { name });
+  };
+  const shown = () => [...view.container.querySelectorAll(".toast, .inline-notice > span")].map((x) => x.textContent);
+  return { view, go, shown };
+};
+
+it("does not carry one topic's draft failure over to the next topic", async () => {
+  const { view, go, shown } = await mount();
+  fireEvent.click(view.container.querySelector(".cand-head [aria-haspopup]")!);
+  await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "모든 채널 다시 쓰기" })));
+  await act(async () => answer.reject(new Error("시험 오류")));
+  expect(shown()).toEqual(["초안을 만들지 못했습니다. 시험 오류"]);
+  await go("/c/2", "글감 2");
+  expect(shown()).toEqual([]);
+});
+
+it.each([
+  ["/c/2", "글감 2"],
+  ["/settings", "설정 화면"],
+])("names the topic when no channel is on and it was left for %s", async (to, name) => {
+  const detail = resources.get("/candidates/1") as { judgments: unknown[] };
+  detail.judgments = [{ decision: "drop", scores: {}, reasoning: "", model: "synthetic" }];
+  resources.set("/settings", { ...(resources.get("/settings") as object), channelLangs: {} });
+  const { go, shown } = await mount();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "그래도 초안 쓰기" })));
+  await go(to, name);
+  await act(async () => answer.resolve({}));
+  expect(shown()).toEqual(["글감 1 — 초안을 만들 채널과 언어를 먼저 선택해 주세요."]);
+});

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { channelCatalog, channelSpec, LANGS, type Channel } from "@core/channels";
 import { SAMPLE_WORK, VOICE_PRESETS } from "@core/voice";
 import type { Example, GuideSuggestion, LearningBucket, LearningStats, SettingsView } from "@shared/types";
-import { channelLabel, ErrorState, Skeleton, Toast, relTime, useToast, langLabel, REASONS } from "../components/ui";
+import { channelLabel, ErrorState, Skeleton, Toast, relTime, useLateNotice, useToast, langLabel, REASONS } from "../components/ui";
 import { useUnsavedGuard } from "../components/UnsavedGuard";
 import { api, del, patch, post, useResource } from "../lib/api";
 import { getLocale, t } from "../i18n";
@@ -55,7 +55,9 @@ export default function Voice() {
     title: "",
     body: "",
   });
-  const [toast, showToast] = useToast();
+  const [toast, showPageToast] = useToast();
+  const late = useLateNotice(t("문체"));
+  const showToast = (message: string) => void (late(message) || showPageToast(message));
   const savedGuide = settings?.voice.guide;
   useEffect(() => {
     // 지침을 저장하는 동안에는 응답 뒤에 최신 지침을 직접 받아 맞춘다.
