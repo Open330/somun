@@ -357,7 +357,7 @@ describe("collection guards", () => {
   });
 
   it("stops at a GitHub rate limit instead of failing every remaining repository", async () => {
-    const id = Number(ctx.db.insert(schema.sources).values({ ownerId: "me", kind: "github", targets: ["me/a", "me/b"], enabled: true }).run().lastInsertRowid);
+    const id = Number(ctx.db.insert(schema.sources).values({ ownerId: "me", kind: "github", targets: ["me/a", "me/b"], enabled: true, lastError: "GitHub permission missing: me/b (pull requests)\nold failure" }).run().lastInsertRowid);
     const repo = (name: string) => ({ full_name: name, html_url: `https://github.com/${name}`, description: null, homepage: null, stargazers_count: 1, forks_count: 0, language: null, license: null, created_at: "2020-01-01T00:00:00Z", pushed_at: new Date().toISOString(), fork: false, archived: false, private: false });
     const fetchMock = vi.fn(async (url: string) => {
       const m = /\/repos\/(me\/[ab])$/.exec(url);
@@ -369,7 +369,9 @@ describe("collection guards", () => {
     // 첫 저장소에서 멈춘다. 두 번째 저장소의 세부 조회는 보내지 않는다.
     const touched = new Set(fetchMock.mock.calls.map(([u]) => /\/repos\/(me\/[ab])\//.exec(String(u))?.[1]).filter(Boolean));
     expect(touched.size).toBe(1);
-    expect(ctx.db.select().from(schema.sources).get()?.lastError).toContain("rate limit");
+    // 끝까지 확인하지 못했으므로 이미 알던 저장소 경고는 남긴다.
+    const lines = ctx.db.select().from(schema.sources).get()!.lastError!.split("\n");
+    expect(lines).toEqual(["GitHub permission missing: me/b (pull requests)", expect.stringContaining("rate limit")]);
   });
 });
 

@@ -36,33 +36,41 @@ const characters = (s: string): string => s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{
   return code >= 128 && code < 160 ? WINDOWS_1252[code - 128] : String.fromCodePoint(code);
 });
 /** 이스케이프를 풀어서 나온 글에서는 HTML에 있는 태그만 태그로 본다. a < b나 Vec<T>는 글이다. */
-const HTML_TAG = new RegExp(`</?(?:a|abbr|address|article|aside|audio|b|big|blockquote|body|br|button|caption|center|cite|code|col|colgroup|dd|del|details|dfn|div|dl|dt|em|embed|fieldset|figcaption|figure|font|footer|form|h[1-6]|header|hr|html|i|iframe|img|input|ins|kbd|label|li|link|main|mark|nav|noscript|object|ol|p|param|path|picture|pre|q|s|samp|script|section|small|source|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|tfoot|th|thead|time|tr|tt|u|ul|var|video|wbr|[a-z][a-z0-9]{0,30}-[a-z0-9-]{1,60})(?=[\\s/>])(?:${INSIDE})?>?`, "gi");
+const HTML_TAG = new RegExp(`<!doctype\\b[^<>]*>|<\\?xml[^<>]*>|</?(?:a|abbr|acronym|address|area|article|aside|audio|b|bdi|bdo|big|blockquote|body|br|button|canvas|caption|center|cite|code|col|colgroup|data|datalist|dd|del|details|dfn|dialog|div|dl|dt|em|embed|fieldset|figcaption|figure|font|footer|form|frame|frameset|h[1-6]|head|header|hgroup|hr|html|i|iframe|img|input|ins|kbd|label|legend|li|link|main|map|mark|marquee|math|menu|meta|meter|nav|nobr|noscript|object|ol|optgroup|option|output|p|param|path|picture|pre|progress|q|rp|rt|ruby|s|samp|script|search|section|select|slot|small|source|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|tt|u|ul|var|video|wbr|[a-z][a-z0-9]{0,30}[-:][a-z0-9-]{1,60})(?=[\\s/>])(?:${INSIDE})?>?`, "gi");
 const space = (m: string): string => (m.endsWith(">") ? " " : m);
 const stripTags = (s: string): string => s.replace(TAG, space);
+/** 풀어서 나온 글의 태그를 뺀다. 그림(svg)과 수식(math) 안에는 <g>, <mi>처럼 HTML에 없는 태그가 오므로 모두 뺀다. */
+const stripHtml = (s: string): string => s.split(/(?=<\/?(?:svg|math)[\s/>])/i).map((part) => part.replace(/^<(?:svg|math)/i.test(part) ? TAG : HTML_TAG, space)).join("");
 const stripComments = (s: string): string => s.split("<!--").map((part, i) => { if (!i) return part; const end = part.indexOf("-->"); return end < 0 ? `<!--${part}` : ` ${part.slice(end + 3)}`; }).join("");
 
-/** 본문을 CDATA 조각과 나머지로 나눈다. */
-function* pieces(s: string): Generator<{ text: string; cdata: boolean }> {
-  const parts = s.split("]]>"), last = parts.pop()!;
+/** 본문을 CDATA 조각과 나머지로 나눈다. ]]>를 적으려고 둘로 나눈 CDATA는 이어 붙인다. */
+function pieces(s: string): { text: string; cdata: boolean }[] {
+  const out: { text: string; cdata: boolean }[] = [], parts = s.split("]]>"), last = parts.pop()!;
+  const add = (text: string, cdata: boolean) => {
+    const before = out.at(-1);
+    if (before?.cdata === cdata) before.text += text;
+    else if (text) out.push({ text, cdata });
+  };
   for (const part of parts) {
     const i = part.indexOf(CDATA);
-    if (i < 0) yield { text: `${part}]]>`, cdata: false };
-    else { yield { text: part.slice(0, i), cdata: false }; yield { text: part.slice(i + CDATA.length), cdata: true }; }
+    if (i < 0) add(`${part}]]>`, false);
+    else { add(part.slice(0, i), false); add(part.slice(i + CDATA.length), true); }
   }
-  yield { text: last, cdata: false };
+  add(last, false);
+  return out;
 }
 
 /** 이미 저장한 글과 비교하는 주소. 읽는 방식을 바꾸면 같은 글이 다시 수집된다. */
-const addressOf = (s: string): string => entities(stripTags([...pieces(s)].map((p) => p.text).join(""))).replace(/\s+/g, " ").trim();
+const addressOf = (s: string): string => entities(stripTags(pieces(s).map((p) => p.text).join(""))).replace(/\s+/g, " ").trim();
 
 /**
  * 사람이 읽을 글. CDATA 안은 HTML이라 태그를 빼고 한 번만 푼다. 그 밖의 글은 한 번 풀면 HTML이므로(html) 태그를 빼고 다시 푼다.
  * 태그가 이스케이프되지 않은 채 섞여 있으면(XHTML) 풀어서 나온 태그는 글에 적은 것이다.
  */
 function textOf(s: string, html: boolean): string {
-  return [...pieces(s)].map(({ text, cdata }) => {
+  return pieces(s).map(({ text, cdata }) => {
     const bare = stripTags(stripComments(text)), once = characters(bare);
-    return !html || cdata || bare !== text ? once : characters(stripComments(once).replace(HTML_TAG, space));
+    return !html || cdata || bare !== text ? once : characters(stripHtml(stripComments(once)));
   }).join("").replace(/\s+/g, " ").trim();
 }
 /** 제목은 이스케이프를 두 번 한 피드도 있다(&amp;#8217;). &nbsp; 같은 이름은 글에 적은 것일 수 있어 숫자와 괄호·따옴표만 더 푼다. */
@@ -78,10 +86,20 @@ function tag(block: string, name: string, read: (s: string) => string = titleOf)
   const found = rawTag(block, name);
   return found && read(found.body);
 }
-/** 글 요약. Atom은 type이 html·xhtml일 때만 HTML이고, 없으면 글자 그대로다. */
+const attributesOf = (markup: string): Record<string, string | undefined> => {
+  const attrs = Object.create(null) as Record<string, string | undefined>;
+  for (const m of markup.matchAll(/\s([^\s=<>"'/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) attrs[m[1].toLowerCase()] ??= m[2] ?? m[3] ?? m[4];
+  return attrs;
+};
+/** Atom은 type이 html·xhtml일 때만 HTML이고, 없으면 글자 그대로다. */
+const saysHtml = (attrs: string): boolean => /html$/i.test(attributesOf(attrs).type?.trim() ?? "");
+function titleIn(block: string, isAtom: boolean): string {
+  const found = rawTag(block, "title");
+  return !found ? "" : isAtom && saysHtml(found.attrs) ? textOf(found.body, true) : titleOf(found.body);
+}
 function summaryOf(block: string, name: string, isAtom: boolean): string | undefined {
   const found = rawTag(block, name);
-  return found && textOf(found.body, !isAtom || /\btype\s*=\s*["']?[^"'\s]*html/i.test(found.attrs));
+  return found && textOf(found.body, !isAtom || saysHtml(found.attrs));
 }
 /** <name>…</name> 묶음들. */
 function blocksOf(xml: string, name: string): string[] {
@@ -90,11 +108,7 @@ function blocksOf(xml: string, name: string): string[] {
 }
 /** <link> 태그들의 속성. */
 function* linkTags(markup: string): Generator<Record<string, string | undefined>> {
-  for (const [link] of markup.matchAll(LINK)) {
-    const attrs: Record<string, string> = Object.create(null) as Record<string, string>;
-    for (const m of link.matchAll(/\s([^\s=<>"'/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) attrs[m[1].toLowerCase()] ??= m[2] ?? m[3] ?? m[4];
-    yield attrs;
-  }
+  for (const [link] of markup.matchAll(LINK)) yield attributesOf(link);
 }
 const isAlternate = (link: { rel?: string }): boolean => /\balternate\b/i.test(link.rel ?? "");
 
@@ -103,7 +117,7 @@ export function parseFeed(xml: string): FeedItem[] {
   const isAtom = /<feed[\s>]/i.test(xml) && !/<rss[\s>]/i.test(xml);
   const blocks = blocksOf(xml, isAtom ? "entry" : "item");
   for (const b of blocks) {
-    const title = tag(b, "title") ?? "";
+    const title = titleIn(b, isAtom);
     let url = "";
     if (isAtom) {
       const links = [...linkTags(b)].filter((link) => link.href);

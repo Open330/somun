@@ -461,8 +461,8 @@ export async function collectGithubSource(ctx: AppContext, sourceId: number, opt
     for (const name of [...skipped, ...unavailable]) summary[name] = -1;
   } catch (e) {
     if (e instanceof UnavailableError) warn({ unavailable: e.names });
-    // 하나만 확인하다 한도·연결 문제로 멈췄으면 다른 저장소의 경고는 그대로 둔다.
-    else markPolled(ctx, sourceId, [opts.only && replaceWarnings(found.lastError, [], {}), (e as Error).message].filter(Boolean).join("\n"));
+    // 한도·연결 문제로 멈췄으면 끝까지 확인하지 못했으므로 이미 알던 저장소 경고는 그대로 둔다.
+    else markPolled(ctx, sourceId, [replaceWarnings(found.lastError, [], {}), (e as Error).message].filter(Boolean).join("\n"));
     throw e;
   }
   void processNewCandidates(ctx, ownerId).catch((err: Error) => ctx.log.error({ ownerId, err: err.message }, "processing new candidates after collect failed"));
