@@ -543,11 +543,20 @@ export function numberTokens(input: string): string[] {
   return [...out];
 }
 
+/**
+ * 한국어 단위 뒤에 띄어쓰기 없이 올 수 있는 말: 조사(초로, 분까지, 시간보다), 서술격(초였습니다, 분입니다, 시간이라), 접미사(분간, 시간짜리).
+ * 다른 낱말의 앞 글자(분기, 분야, 초기, 천장)를 단위로 읽지 않도록 목록에 있는 것만 받는다.
+ * 원문의 "40초였습니다"를 단위 없는 40으로 읽어 초안의 "40초로"를 근거 없는 수치로 표시했다(2026-12-26 실제 모델 시험).
+ */
+const KO_TAIL = "(?:으?로|에서?|까지|부터|보다|마다|만에?|은|는|이|가|을|를|도|의|씩|와|과|나|간|쯤|정도|이상|이하|미만|이내|동안|이면|면|이고|이며|이나|이라|라|안에)(?:은|는|도|만|의|로|에)?(?![가-힣])|(?:짜리|이었|였|입니|이에요|예요|이던|이었던)";
+/** 크기 단어 뒤에는 세는 말이 바로 붙는다(3만명, 2천개). */
+const KO_UNIT = new RegExp(`^\\s?(?:(밀리초|초|분|시간|천|만|억)(?=$|[^가-힣]|${KO_TAIL})|(천|만|억)(?=(?:명|개|건|번|회|원|줄|자|곳|여)(?![가-힣]{3})))`);
+
 /** 수 바로 뒤의 단위. prose()가 "800ms"를 "800 ms"로 떼어 두므로 공백 하나를 허용한다. 한국어 단위는 조사가 붙어도 읽는다(2초로). */
 function unitAfter(rest: string): { suffix?: string; scale?: number } | undefined {
   const en = /^\s?(milliseconds?|ms|secs?|seconds?|s|mins?|minutes?|hrs?|hours?|h|ki?b|mi?b|gi?b|tb|k|thousand|million|billion)(?![a-z])/i.exec(rest);
-  const ko = /^\s?(밀리초|초|분|시간|천|만|억)(?=$|[^가-힣]|(?:로|에|만|은|는|이|가|을|를|도|의|씩)(?![가-힣]))/.exec(rest);
-  const word = (en?.[1] ?? ko?.[1])?.toLowerCase();
+  const ko = KO_UNIT.exec(rest);
+  const word = (en?.[1] ?? ko?.[1] ?? ko?.[2])?.toLowerCase();
   if (!word) return undefined;
   const scale: Record<string, number> = { k: 1e3, thousand: 1e3, 천: 1e3, 만: 1e4, million: 1e6, 억: 1e8, billion: 1e9 };
   if (scale[word]) return { scale: scale[word] };

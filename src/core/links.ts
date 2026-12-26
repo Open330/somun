@@ -128,3 +128,14 @@ export function fixPostLink(body: string, address: string): string {
     || b1.length < 6 || b1.length > 500 || distance(a1, b1, limit) > limit) return body;
   return body.split("\n").map((line) => (line.trim() === links[0] ? post : line)).join("\n");
 }
+
+/**
+ * 마지막 문장 뒤에 붙여 쓴 링크를 다음 단락으로 내린다. 모델은 글 주소를 문장 끝에 이어 쓰는 때가 많은데, 그러면 읽기 어렵고
+ * 위의 주소 바로잡기(줄에 링크만 있을 때)도 걸리지 않는다. 링크를 가리키는 이름표("원문: https://…")나 목록 줄은 그대로 둔다.
+ */
+export function linkOnOwnLine(body: string): string {
+  if ((body.match(/https?:\/\//gi) ?? []).length !== 1) return body;
+  const lines = body.trimEnd().split("\n"), m = /^(.*\S)[ \t]+(https?:\/\/\S+)$/i.exec(lines[lines.length - 1]);
+  if (!m || /^\s*(?:[-*•#>]|\d+[.)])/.test(m[1]) || /[^\p{L}\p{N}.!?。！？"”’')%]$/u.test(m[1]) || m[1].length < 20) return body;
+  return [...lines.slice(0, -1), m[1], "", m[2]].join("\n");
+}
