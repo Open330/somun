@@ -4,7 +4,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest";
 import { loadCatalog, setLocale } from "../i18n";
 import ChannelPresets from "./ChannelPresets";
+import { registerCheck, type LintFacts } from "../../core/lint";
 import { DEFAULT_SETTINGS } from "../../app/settings";
+import { channelSpec } from "../../core/channels";
 import type { SettingsView } from "../../shared/types";
 const settings = { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm, apiKeySet: false } } as SettingsView;
 afterEach(cleanup);
@@ -70,7 +72,29 @@ it("starts a personal channel in English on the English screen", async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save preset" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
     const saved = onSave.mock.calls[0][0];
-    expect(saved.channelLangs[saved.customChannels[0].id]).toEqual(["en"]);
+    const preset = saved.customChannels[0];
+    expect(saved.channelLangs[preset.id]).toEqual(["en"]);
+    // 말투 검사가 읽는 낱말만 한국어로 남고, 나머지 안내는 화면 언어로 들어간다.
+    expect(JSON.stringify([preset.identity, preset.mediaHint, preset.runbook]).match(/[가-힣]+/g)).toEqual(["해요체"]);
+    expect(registerCheck("새 기능을 추가했습니다.", preset, { language: "ko" } as LintFacts, "en")?.ok).toBe(false);
+  } finally {
+    setLocale("ko", { choice: false });
+  }
+});
+
+it("shows built-in identities in English but a personal preset exactly as written", async () => {
+  await loadCatalog("en");
+  setLocale("en", { choice: false });
+  try {
+    const mine = {
+      ...channelSpec("x"),
+      id: "custom_mine" as const,
+      label: "Mine",
+      identity: { ...channelSpec("x").identity!, audience: "빠르게 훑어보는 사용자와 개발자" },
+    };
+    render(createElement(ChannelPresets, { settings: { ...settings, customChannels: [mine] }, onSave: vi.fn(), onDirty: vi.fn() }));
+    expect(screen.getAllByText("Users and developers who skim")).toHaveLength(1);
+    expect(screen.getAllByText("빠르게 훑어보는 사용자와 개발자")).toHaveLength(1);
   } finally {
     setLocale("ko", { choice: false });
   }
