@@ -40,3 +40,20 @@ it("retains the unsaved preset when saving fails", async () => {
   fireEvent.click(screen.getByRole("button", { name: "프리셋 저장" }));
   await waitFor(() => expect((screen.getByLabelText("채널 이름") as HTMLInputElement).value).toBe("My notes"));
 });
+it("starts a personal channel on a plain http address, where randomUUID is missing", async () => {
+  const original = Object.getOwnPropertyDescriptor(crypto, "randomUUID");
+  Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined });
+  try {
+    const onSave = vi.fn().mockResolvedValue(true);
+    render(createElement(ChannelPresets, { settings, onSave, onDirty: vi.fn() }));
+    fireEvent.click(screen.getByRole("button", { name: "커스텀 채널 추가" }));
+    fireEvent.change(screen.getByLabelText("채널 이름"), { target: { value: "My notes" } });
+    fireEvent.click(screen.getByRole("button", { name: "프리셋 저장" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    // 서버가 받는 모양(api.ts)과 같아야 한다.
+    expect(onSave.mock.calls[0][0].customChannels[0].id).toMatch(/^custom_[a-z0-9-]{1,64}$/);
+  } finally {
+    if (original) Object.defineProperty(crypto, "randomUUID", original);
+    else delete (crypto as { randomUUID?: unknown }).randomUUID;
+  }
+});

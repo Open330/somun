@@ -515,6 +515,28 @@ describe("draft to publication", () => {
     expect(screen.queryByText("복사 완료 · 이제 게시해 보세요")).toBeNull();
     expect(screen.getByRole("link", { name: /X 작성 화면 열기/ }).getAttribute("href")).not.toContain("text=");
   });
+  it("copies on a plain http address, where the browser offers no clipboard, and explains a refusal", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    let copied = "";
+    const exec = vi.fn(() => {
+      copied = (document.activeElement as HTMLTextAreaElement).value;
+      return true;
+    });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: exec });
+    post.mockResolvedValue({ ...draft, status: "copied" });
+    try {
+      render(panel());
+      exec.mockReturnValueOnce(false);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "초안 복사" })));
+      expect(screen.getByRole("alert").textContent).toContain("이 주소에서 복사를 막았습니다");
+      expect(post).not.toHaveBeenCalledWith("/drafts/1/edit", expect.objectContaining({ markCopied: true }));
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: /복사/ })));
+      expect(copied).toBe("Original draft");
+      expect(post).toHaveBeenCalledWith("/drafts/1/edit", expect.objectContaining({ markCopied: true }));
+    } finally {
+      Object.defineProperty(document, "execCommand", { configurable: true, value: undefined });
+    }
+  });
   it("does not record or prefill a copy until the clipboard resolves, then marks only that revision", async () => {
     const saved = { ...draft, status: "proposed" as const, updatedAt: 14 };
     post.mockResolvedValueOnce(saved).mockResolvedValueOnce({ ...saved, status: "copied", updatedAt: 16 });
