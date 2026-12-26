@@ -714,6 +714,7 @@ export const en: Record<string, string> = {
   "글감으로 가기": "Go to candidates",
   "{n}개를 지켜봅니다. 첫 확인을 시작했습니다.": "Watching {n}. First check started.",
   "저장 실패:": "Save failed:",
+  "지켜보던 저장소를 모두 뺐습니다. 새 글감을 모으지 않습니다.": "Removed every watched repository. No new stories will be collected.",
   "무엇을 만들어볼까요?": "What are you building?",
   "지켜볼 저장소를 고르세요. 고른 것만 읽고, 아래 방식대로 글감을 만듭니다. 나중에 {link}에서 바꿀 수 있습니다.":
     "Pick the repositories to watch. Only these are read, and candidates are made the way you choose below. You can change this later in {link}.",

@@ -5,10 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { InstallationRepo } from "@shared/types";
 import Pick, { firstFilters } from "./Pick";
 
-const mocks = vi.hoisted(() => ({ api: vi.fn() }));
+const mocks = vi.hoisted(() => ({ api: vi.fn(), post: vi.fn() }));
 vi.mock("../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/api")>()),
   api: mocks.api,
+  post: mocks.post,
   useResource: () => ({ data: { watch: { mode: "manual", recentDays: 30 } }, reload() {} }),
 }));
 
@@ -77,4 +78,14 @@ it("points back to connections when the address has no installation", () => {
   mount();
   expect(screen.getByRole("link", { name: "연결 관리로 돌아가기" })).toBeTruthy();
   expect(mocks.api).not.toHaveBeenCalled();
+});
+
+it("can remove the last watched repository", async () => {
+  mocks.api.mockResolvedValue([repo("me/watched", 400, { watched: true }), repo("me/new", 1)]);
+  mocks.post.mockResolvedValue({ count: 0 });
+  mount();
+  fireEvent.click(await screen.findByRole("checkbox", { name: /me\/watched/ }));
+  fireEvent.click(screen.getByRole("button", { name: "0개 지켜보기" }));
+  expect(await screen.findByText(/모두 뺐습니다/)).toBeTruthy();
+  expect(mocks.post).toHaveBeenCalledWith("/github/installations/7/watch", { repos: [] });
 });

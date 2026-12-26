@@ -71,7 +71,8 @@ export async function installationRepos(cfg: GitHubAppConfig, installationId: nu
   const out: InstallationRepoMeta[] = [];
   for (let page = 1; page <= 10; page++) {
     const r = await fetch(`https://api.github.com/installation/repositories?per_page=100&page=${page}`, { signal: AbortSignal.timeout(20_000), headers: h });
-    if (!r.ok) break;
+    // 실패를 빈 목록으로 돌려주면 화면이 "허용한 저장소가 없다"고 잘못 알린다.
+    if (!r.ok) throw new Error(`GitHub installation repositories → ${r.status}`);
     const j = (await r.json()) as { repositories: { full_name: string; description: string | null; pushed_at: string | null; stargazers_count: number; language: string | null; fork: boolean; archived: boolean; private: boolean }[] };
     for (const x of j.repositories) out.push({ fullName: x.full_name, description: x.description ?? undefined, pushedAt: x.pushed_at ? Date.parse(x.pushed_at) : undefined, stars: x.stargazers_count, language: x.language ?? undefined, fork: x.fork, archived: x.archived, isPrivate: x.private });
     if (j.repositories.length < 100) break;

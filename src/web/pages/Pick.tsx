@@ -94,7 +94,11 @@ export default function Pick() {
       if (settings && auto !== null && (settings.watch.mode === "auto") !== auto)
         await patch("/settings", { watch: { mode: auto ? "auto" : "manual", recentDays: settings.watch.recentDays } });
       const r = await post<{ count: number }>(`/github/installations/${instId}/watch`, { repos: [...sel] });
-      showToast(t("{n}개를 지켜봅니다. 첫 확인을 시작했습니다.", { n: r.count }));
+      showToast(
+        r.count
+          ? t("{n}개를 지켜봅니다. 첫 확인을 시작했습니다.", { n: r.count })
+          : t("지켜보던 저장소를 모두 뺐습니다. 새 글감을 모으지 않습니다."),
+      );
       setTimeout(() => nav("/", { replace: true }), 900);
     } catch (e) {
       showToast(`${t("저장 실패:")} ${(e as Error).message}`);
@@ -143,7 +147,11 @@ export default function Pick() {
           </p>
         </div>
         <div className="toolbar">
-          <button className="primary" disabled={busy || sel.size === 0 || !repos} onClick={() => void save()}>
+          <button
+            className="primary"
+            disabled={busy || !repos || (sel.size === 0 && !repos.some((r) => r.watched))}
+            onClick={() => void save()}
+          >
             {busy ? t("저장 중…") : t("{n}개 지켜보기", { n: sel.size })}
           </button>
         </div>
