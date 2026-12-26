@@ -302,7 +302,7 @@ it.each([
   post.mockImplementation(() => pending);
   const showToast = vi.fn();
   const view = render(wrap(panel({ ...ko, status: "copied" }, { showToast })));
-  const input = view.container.querySelector<HTMLInputElement>(".publication-form input[type=url]")!;
+  const input = view.container.querySelector<HTMLInputElement>(".publication-form input[inputmode=url]")!;
   fireEvent.change(input, { target: { value: "https://x.com/example/status/1" } });
   fireEvent.submit(input.closest("form")!);
   await waitFor(() => expect(post).toHaveBeenCalledWith("/publications", expect.anything()));
