@@ -70,6 +70,31 @@ describe("browser sessions and SSE tickets", () => {
     expect(verifySession("rotated-token", session.split("=")[1])).toBe(false);
   });
 
+  it("signs in behind a proxy that rewrites Host once the public address is configured, and tells an address problem from a wrong token", async () => {
+    const at = (env: Record<string, string>) => {
+      const app = new Hono<{ Variables: AuthVars }>();
+      const cfg = loadConfig({ SOMUN_TOKEN: "operator-token-123", ...env });
+      app.route("/api/session", sessionRoutes(cfg));
+      app.use("/api/*", authMiddleware(cfg));
+      app.post("/api/change", (c) => c.json({ ok: true }));
+      return app;
+    };
+    // nginx의 proxy_pass 기본값: Host가 내부 주소로 바뀌고 X-Forwarded-Host는 없다.
+    const proxied = (origin: string, token: string) => ({ method: "POST", headers: { Origin: origin, Host: "127.0.0.1:8787" }, body: JSON.stringify({ token }) });
+    const bare = at({});
+    // 주소가 다르면 토큰이 맞든 틀리든 같은 답을 준다.
+    for (const token of ["operator-token-123", "wrong"]) expect((await bare.request("/api/session", proxied("https://somun.example.com", token))).status).toBe(403);
+
+    const app = at({ SOMUN_PUBLIC_URL: "https://somun.example.com/" });
+    expect((await app.request("/api/session", proxied("https://somun.example.com", "wrong"))).status).toBe(401);
+    const res = await app.request("/api/session", proxied("https://somun.example.com", "operator-token-123"));
+    expect(res.status).toBe(200);
+    const session = res.headers.get("set-cookie")!.split(";")[0];
+    const change = (origin: string) => app.request("/api/change", { method: "POST", headers: { Cookie: session, Origin: origin, Host: "127.0.0.1:8787" } });
+    expect((await change("https://somun.example.com")).status).toBe(200);
+    for (const origin of ["https://evil.example", "http://somun.example.com", "https://somun.example.com.evil.example", "null"]) expect((await change(origin)).status).toBe(401);
+  });
+
   it("lets SSE connect with a single-use ticket instead of a token in the URL", async () => {
     const app = build();
     const { ticket } = await (await app.request("/api/events/ticket", { method: "POST", headers: { Authorization: "Bearer operator-token-123" } })).json() as { ticket: string };
