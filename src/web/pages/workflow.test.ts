@@ -570,24 +570,38 @@ describe("draft to publication", () => {
     expect(screen.queryByText("복사 완료 · 이제 게시해 보세요")).toBeNull();
     expect(screen.getByRole("link", { name: /X 작성 화면 열기/ }).getAttribute("href")).not.toContain("text=");
   });
-  it("copies on a plain http address, where the browser offers no clipboard, and explains a refusal", async () => {
+  it("on a plain http address, copies at once on the second press when the first waited too long", async () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
     let copied = "";
+    let allowed = false;
     const exec = vi.fn(() => {
-      copied = (document.activeElement as HTMLTextAreaElement).value;
+      if (!allowed) return false;
+      const clipboardData = { setData: (_type: string, value: string) => (copied = value) };
+      document.dispatchEvent(Object.assign(new Event("copy", { cancelable: true }), { clipboardData }));
       return true;
     });
     Object.defineProperty(document, "execCommand", { configurable: true, value: exec });
     post.mockResolvedValue({ ...draft, status: "copied" });
+    const marks = () => post.mock.calls.filter(([, body]) => (body as { markCopied?: boolean }).markCopied);
+    const press = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "초안 복사" })));
     try {
       render(panel());
-      exec.mockReturnValueOnce(false);
-      await act(async () => fireEvent.click(screen.getByRole("button", { name: "초안 복사" })));
+      await press();
+      expect(screen.getByRole("alert").textContent).toContain("한 번 더 눌러 주세요");
+      expect(post).toHaveBeenCalledTimes(1);
+      // 바로 눌러도 막히면 이 주소에서는 복사할 수 없는 것이다.
+      await press();
       expect(screen.getByRole("alert").textContent).toContain("이 주소에서 복사를 막았습니다");
-      expect(post).not.toHaveBeenCalledWith("/drafts/1/edit", expect.objectContaining({ markCopied: true }));
-      await act(async () => fireEvent.click(screen.getByRole("button", { name: /복사/ })));
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(marks()).toHaveLength(0);
+      // 서버 확인 → 막힘 → 다시 누르면 기다림 없이 복사하고 그 뒤에 기록한다.
+      await press();
+      expect(post).toHaveBeenCalledTimes(2);
+      allowed = true;
+      fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
       expect(copied).toBe("Original draft");
-      expect(post).toHaveBeenCalledWith("/drafts/1/edit", expect.objectContaining({ markCopied: true }));
+      expect(post).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(marks()).toHaveLength(1));
     } finally {
       Object.defineProperty(document, "execCommand", { configurable: true, value: undefined });
     }

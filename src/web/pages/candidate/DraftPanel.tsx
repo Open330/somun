@@ -58,6 +58,8 @@ const LangSeg = ({ langs, lang, onLang }: { langs: string[]; lang: string; onLan
     <span className="badge outline">{lang.toUpperCase()}</span>
   );
 
+/** 서버 확인을 마친 글을 다시 확인하지 않고 복사할 수 있는 시간. */
+const CHECKED_MS = 60_000;
 export default function DraftPanel({
   cid,
   preset,
@@ -126,6 +128,8 @@ export default function DraftPanel({
   const [linkTo, setLinkTo] = useState<number | null>(null);
   // 저장하며 수치·주장 경고를 보여준 판(id와 본문).
   const warned = useRef<string | null>(null);
+  // 서버 확인까지 마쳤지만 기다리는 사이 브라우저가 복사를 막은 글. 다시 누르면 기다리지 않고 바로 복사한다.
+  const checked = useRef<{ id: number; updatedAt: number; text: string; at: number } | null>(null);
   const shown = (viewId !== null ? versions.find((d) => d.id === viewId) : null) ?? latest;
   const auth = useAuth();
   const author = auth.user?.displayName ?? auth.user?.username ?? "you";
@@ -281,7 +285,17 @@ export default function DraftPanel({
         const text = outgoing;
         const confirmed = !bodyChanged && (acknowledged || Boolean(check));
         // 저장·검사와 복사 기록을 분리한다. 실제 클립보드 쓰기가 끝나야 이 판을 복사한 것으로 센다.
-        const request = postEdit(latest.id, latest, false, overwrite, !confirmed);
+        const prior = checked.current;
+        checked.current = null;
+        const retry =
+          !bodyChanged &&
+          prior?.id === latest.id &&
+          prior.updatedAt === latest.updatedAt &&
+          prior.text === text &&
+          Date.now() - prior.at < CHECKED_MS;
+        const direct = retry ? copyText(text) : null;
+        direct?.catch(() => undefined);
+        const request = retry ? Promise.resolve(latest) : postEdit(latest.id, latest, false, overwrite, !confirmed);
         const ticket = ++lastCopy;
         // 저장 응답 때 한 번만 판단한다. 클립보드에 넘긴 뒤 다시 물어 "썼지만 기록하지 않음"이 되지 않게 한다.
         let decided: boolean | undefined;
@@ -326,12 +340,17 @@ export default function DraftPanel({
           return;
         }
         try {
-          await (clip ?? copyText(text));
+          await (direct ?? clip ?? copyText(text));
           copied = true;
           lastCopied = Math.max(lastCopied, ticket);
         } catch {
+          if (!clipboardAvailable() && !retry) {
+            checked.current = { id: saved.id, updatedAt: saved.updatedAt, text, at: Date.now() };
+            // 이미 확인한 경고를 다시 묻느라 또 늦어지지 않게 한다.
+            if (confirmed) warned.current = `${saved.id}\n${saved.body}`;
+          }
           report(
-            clipboardAvailable()
+            clipboardAvailable() || !retry
               ? t("저장했지만 복사하지 못했습니다. 복사를 한 번 더 눌러 주세요.")
               : t("저장했지만 브라우저가 이 주소에서 복사를 막았습니다. 글을 직접 선택해 복사하거나 https 주소로 접속해 주세요."),
           );
