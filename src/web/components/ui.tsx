@@ -285,6 +285,7 @@ export function LintBadges({ lint }: { lint: { rule: string; ok: boolean; detail
     register_mixed: t("문체 혼용"),
     first_person_need_review: t("경험 확인"),
     preferred_link: t("홈페이지 링크"),
+    post_link: t("글 주소 확인"),
   };
   return (
     <>

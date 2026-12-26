@@ -1,7 +1,7 @@
 import { introFactsHash } from "./intro-facts.js";
 import { approvedFits, approvedLang, postLength } from "./post-length.js";
 import { approvedPrefixEnd, normalizeForMatch } from "./text-match.js";
-import { introductionLink } from "./links.js";
+import { introductionLink, samePost } from "./links.js";
 import { channelSpec, draftChannelSpec, type Channel, type ChannelSpec } from "./channels.js";
 import { say as sayIn, type Locale } from "../shared/locale.js";
 import { humanVoiceChecks, narration } from "./human-voice.js";
@@ -167,21 +167,11 @@ function afterApproved(body: string, approved: string): string {
   return end === undefined ? body : body.slice(end);
 }
 
-/** 본문에 홈페이지 링크가 있는가(소개 글). 실험 루브릭도 같은 판정을 쓴다. */
-export function preferredLinkCheck(body: string, preferLink: string, locale: Locale = "ko"): LintResult {
-  const link = preferLink.replace(/\/+$/, "");
-  const canonical = (value: string): string | undefined => {
-    try {
-      const url = new URL(value);
-      url.pathname = url.pathname.replace(/\/+$/, "") || "/";
-      url.hash = "";
-      return url.href;
-    } catch { return undefined; }
-  };
-  const expected = canonical(preferLink);
-  const matches = expected !== undefined && (body.match(/https?:\/\/[^\s<>"`]+/gi) ?? []).some(token => {
+/** 본문의 링크 가운데 조건에 맞는 것이 있는가. 링크를 감싼 괄호와 뒤에 붙은 문장부호는 떼고도 본다. */
+function someLink(body: string, same: (token: string) => boolean): boolean {
+  return (body.match(/https?:\/\/[^\s<>"`]+/gi) ?? []).some(token => {
     // Compare the complete URL; an autolinker may stop at a known TLD inside another hostname.
-    if (canonical(token) === expected) return true;
+    if (same(token)) return true;
     let candidate = token.replace(/[.,;:!?，。；：！？]+$/u, "");
     const opens: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
     const balance: Record<string, number> = { "(": 0, "[": 0, "{": 0 };
@@ -195,8 +185,23 @@ export function preferredLinkCheck(body: string, preferLink: string, locale: Loc
       end--;
     }
     candidate = candidate.slice(0, end);
-    return canonical(candidate) === expected;
+    return same(candidate);
   });
+}
+
+/** 본문에 홈페이지 링크가 있는가(소개 글). 실험 루브릭도 같은 판정을 쓴다. */
+export function preferredLinkCheck(body: string, preferLink: string, locale: Locale = "ko"): LintResult {
+  const link = preferLink.replace(/\/+$/, "");
+  const canonical = (value: string): string | undefined => {
+    try {
+      const url = new URL(value);
+      url.pathname = url.pathname.replace(/\/+$/, "") || "/";
+      url.hash = "";
+      return url.href;
+    } catch { return undefined; }
+  };
+  const expected = canonical(preferLink);
+  const matches = expected !== undefined && someLink(body, (token) => canonical(token) === expected);
   return { rule: "preferred_link", ok: matches, detail: sayIn(locale, `소개 글은 홈페이지로 연결해 주세요: ${link}`, `Link an introduction to the homepage: ${link}`) };
 }
 
@@ -382,6 +387,12 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     results.push({ rule: "has_link", ok, detail: ok ? undefined : say(`마지막 줄에 링크만 따로 두세요: ${expected || "https://…"}`, `Put the link alone on the last line: ${expected || "https://…"}`) });
   } else if (channel === "x" || channel === "linkedin" || channel === "disquiet" || (channel.startsWith("custom_") && spec.linkPlacement === "body")) {
     results.push({ rule: "has_link", ok: hasUsableLink(body) });
+    // 블로그 글을 알리는 글은 바로 그 글로 이어져야 한다. 링크가 있기만 하면 다른 글이나 없는 주소여도 통과했다(2026-12-26 합성 피드).
+    const post = blogHost(facts.repo) !== undefined ? introductionLink({ repoUrl: facts.repoUrl, repo: facts.repo }) : "";
+    if (post && hasUsableLink(body)) {
+      const ok = someLink(body, (token) => samePost(token, post));
+      results.push({ rule: "post_link", ok, detail: ok ? undefined : say(`이 글의 주소로 연결해 주세요: ${post}`, `Link to this article: ${post}`) });
+    }
   }
   if (spec.linkPlacement === "reply" || spec.linkPlacement === "none") results.push({ rule: "no_body_link", ok: !LINK.test(body), detail: say("이 채널의 링크 위치 설정에 따라 본문에서 URL을 빼 주세요.", "Remove URLs from the body to match this channel’s link placement.") });
   // 홈페이지 값이 주소 하나가 아니면(스킴 없는 도메인 등) Show GN 소개는 위의 마지막 줄 규칙만 본다. 둘이 다른 값을 요구하지 않게 한다.

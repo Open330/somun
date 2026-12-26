@@ -77,3 +77,23 @@ export function introductionLink(source: { homepage?: string; repoUrl?: string; 
   if (original) return "";
   return source.repo?.includes("/") && !source.repo.includes(":") ? `https://github.com/${source.repo}` : "";
 }
+
+/** 같은 글의 주소인가. http/https, www, 끝의 /, 조각, 글 주소에 덧붙인 유입 표시는 목적지를 바꾸지 않는다. 글 주소에 있던 쿼리는 그대로 있어야 한다. */
+export function samePost(link: string, post: string): boolean {
+  try {
+    const a = new URL(link), b = new URL(post);
+    const path = (url: URL) => { const p = url.pathname.replace(/\/+$/, ""); try { return decodeURIComponent(p).normalize("NFC"); } catch { return p; } };
+    const site = (url: URL) => `${url.hostname.replace(/^www\./, "")}:${url.port}`;
+    return site(a) === site(b) && path(a) === path(b) && [...b.searchParams].every(([key, value]) => a.searchParams.getAll(key).includes(value));
+  } catch { return false; }
+}
+
+/**
+ * 모델이 옮겨 적다 틀린 글 주소를 바로잡는다. 긴 한글 주소는 한두 글자만 달라져도 열리지 않는다.
+ * 본문의 링크가 하나뿐이고, 그 줄에 링크만 있고, 같은 블로그의 주소일 때만 바꾼다. 나머지는 lint(post_link)가 알린다.
+ */
+export function fixPostLink(body: string, post: string): string {
+  const links = body.match(/https?:\/\/\S+/gi) ?? [];
+  if (links.length !== 1 || !/^https?:\/\//i.test(post) || samePost(links[0], post) || host(links[0]) !== host(post)) return body;
+  return body.split("\n").map((line) => (line.trim() === links[0] ? post : line)).join("\n");
+}

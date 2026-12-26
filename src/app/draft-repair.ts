@@ -12,7 +12,7 @@ import type { AppContext } from "./context.js";
 import { NotFoundError } from "./context.js";
 import { JOB_LEASE_MS } from "./jobs.js";
 import { getSettings } from "./settings.js";
-import { lintDraftFor } from "./pipeline.js";
+import { lintDraftFor, withPostLink } from "./pipeline.js";
 
 /**
  * 초안 자동 보정. 생성한 초안이 모델이 고칠 수 있는 린트에 걸리면, 걸린 내용을 알려 주고 한 번 더 쓰게 한다.
@@ -20,7 +20,7 @@ import { lintDraftFor } from "./pipeline.js";
  */
 
 /** 모델이 다시 쓰면 고칠 수 있는 린트. 사람이 판단할 일(사실 확인 등)이 아니라 형식·표현·근거 위반이다. */
-export const REPAIRABLE = new Set(["introduction_name_missing", "approved_oneliner_changed", "introduction_repeated_sentence", "introduction_habit_question", "register_mismatch", "no_body_link", "question_specificity", "endorsement_need_review", "sentence_count", "length", "title_length", "outline_structure", "sections", "open_question", "avoid_terms", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_transliterated_names", "mixed_korean_terms", "mixed_language", "wrong_language", "banned_phrases", "paragraphs", "has_link", "preferred_link", "no_exclamation", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "author_role_need_review", "no_invented_limit", "repo_name", "no_vote_request", "title_format", "foreign_script"]);
+export const REPAIRABLE = new Set(["introduction_name_missing", "approved_oneliner_changed", "introduction_repeated_sentence", "introduction_habit_question", "register_mismatch", "no_body_link", "question_specificity", "endorsement_need_review", "sentence_count", "length", "title_length", "outline_structure", "sections", "open_question", "avoid_terms", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_transliterated_names", "mixed_korean_terms", "mixed_language", "wrong_language", "banned_phrases", "paragraphs", "has_link", "preferred_link", "post_link", "no_exclamation", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "author_role_need_review", "no_invented_limit", "repo_name", "no_vote_request", "title_format", "foreign_script"]);
 
 type DraftJob = { id: number; candidateId: number; channel?: Channel | null; lang?: string; editorInstruction?: string; /** 요청이 그대로 쓰라고 한 승인 문장(job meta). */ approvedLine?: string; user: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string };
 
@@ -45,6 +45,8 @@ export function draftIssues(ctx: AppContext, ownerId: string, job: DraftJob, jso
   const d = readJobDraft(job, json, settings.customChannels, settings.bannedPhrases);
   const purpose = draftPurposeOf(null, job.user);
   if (!d.body) return null;
+  // 저장할 때 바로잡을 글 주소는 다시 쓰게 하지 않는다.
+  d.body = withPostLink(ctx, ownerId, job.candidateId, d.body);
   // 원문을 그대로 옮기는 발췌(adapted가 아님)는 문장을 바꿀 수 없으므로 말투 규칙을 보정 대상으로 삼지 않는다. 경고는 초안 린트에 남는다.
   const verbatim = Boolean(job.sourceExcerpt && !job.sourceExcerpt.adapted);
   const issues = lintDraftFor(ctx, ownerId, job.candidateId, channel, d.title, d.body, purpose, { language: job.lang, editorInstruction: instructionOf(job.user, job), approvedLine: job.approvedLine }).filter((l) => !l.ok && REPAIRABLE.has(l.rule) && !(verbatim && HUMAN_VOICE_RULES.has(l.rule)));

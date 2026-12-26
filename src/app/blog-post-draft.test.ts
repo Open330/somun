@@ -123,3 +123,38 @@ it("reads blog names and addresses the way people write them", () => {
   expect([sourceLabel("blog:blog.test"), sourceLabel("blog-retitle:blog.test"), sourceLabel("a/b")]).toEqual(["blog.test", "blog.test", "a/b"]);
   expect([" blog.test ", "http://blog.test/rss", "//blog.test", "HTTPS://blog.test"].map(blogAddress)).toEqual(["https://blog.test", "http://blog.test/rss", "https://blog.test", "HTTPS://blog.test"]);
 });
+
+it("links a shared article to that article, not just to any address", () => {
+  const facts = draftLintFacts({ title: TITLE, type: "blog", evidence: evidence() });
+  const check = (channel: Channel, last: string, f = facts) => lintDraft(channel, undefined, `복구를 시험합니다.\n\n${last}`, [], f).find((r) => r.rule === "post_link");
+  expect(check("x", "https://blog.test/posts/sqlite")?.ok).toBe(true);
+  // 목적지가 같은 표기 차이는 그대로 둔다.
+  for (const same of ["http://blog.test/posts/sqlite/", "https://www.blog.test/posts/sqlite?utm_source=x", "(https://blog.test/posts/sqlite)", "https://blog.test/posts/sqlite."]) expect(check("linkedin", same)?.ok, same).toBe(true);
+  for (const other of ["https://blog.test/posts/queue", "https://blog.test", "https://blog.test.evil.example/posts/sqlite", "https://other.test/posts/sqlite"]) {
+    expect(check("x", other)?.ok, other).toBe(false);
+    expect(check("x", other)?.detail).toContain("https://blog.test/posts/sqlite");
+  }
+  const korean = { ...facts, repoUrl: "https://blog.test/entry/%EB%B0%B1%EC%97%85?no=3" };
+  expect(check("x", "https://blog.test/entry/백업?no=3", korean)?.ok).toBe(true);
+  expect(check("x", "https://blog.test/entry/백업?no=4", korean)?.ok).toBe(false);
+  // 링크가 없으면 has_link만 알린다. 링크를 본문에 두지 않는 채널과 저장소 글감은 보지 않는다.
+  expect(check("x", "링크 없음")).toBeUndefined();
+  expect(check("threads", "https://blog.test/posts/queue")).toBeUndefined();
+  expect(check("x", "https://github.com/me/other", { ...facts, repo: "me/tool", repoUrl: "https://github.com/me/tool" })).toBeUndefined();
+});
+
+it("corrects a miscopied article address when saving the draft, and leaves other links for review", () => {
+  const save = (body: string) => {
+    const { draftId } = applyResult(ctx, "me", { kind: "draft", candidateId: id, channel: "x", lang: "ko", model: "m", result: { body } });
+    return ctx.db.select().from(schema.drafts).where(eq(schema.drafts.id, draftId!)).get()!;
+  };
+  const failed = (d: { lint: unknown }) => (d.lint as { rule: string; ok: boolean }[]).some((r) => r.rule === "post_link" && !r.ok);
+  const fixed = save("복구를 시험합니다.\n\nhttps://blog.test/posts/sqlit");
+  expect(fixed.body).toBe("복구를 시험합니다.\n\nhttps://blog.test/posts/sqlite");
+  expect(failed(fixed)).toBe(false);
+  for (const body of ["복구를 시험합니다.\n\nhttps://other.test/posts/sqlite", "예전 글 https://blog.test/posts/queue 에 이어 씁니다."]) {
+    const kept = save(body);
+    expect(kept.body).toBe(body);
+    expect(failed(kept)).toBe(true);
+  }
+});
