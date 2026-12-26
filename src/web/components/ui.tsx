@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -477,9 +478,40 @@ export function Menu({
   );
 }
 
+type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
+const TOAST_GAP = 24;
+/**
+ * 알림을 놓을 세로 위치. 평소 자리(아래)에 누르거나 읽어야 할 것이 있으면 위, 위도 차 있으면 아래에서 가장 가까운 빈 곳.
+ * 빈 곳이 없으면 null(평소 자리). 복사하자마자 다음에 누를 버튼을 알림이 덮지 않게 한다.
+ */
+export function clearToastTop(toast: Box, taken: Box[], viewHeight: number, ceiling: number): number | null {
+  const height = toast.bottom - toast.top;
+  const free = (top: number) => !taken.some((b) => b.left < toast.right && b.right > toast.left && b.top < top + height && b.bottom > top);
+  const lowest = viewHeight - TOAST_GAP - height;
+  const highest = ceiling + TOAST_GAP;
+  if (height <= 0 || free(lowest)) return null;
+  if (highest < lowest && free(highest)) return highest;
+  for (let top = lowest - 8; top > highest; top -= 8) if (free(top)) return top;
+  return null;
+}
+
 export function Toast({ msg }: { msg: string | null }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.top = el.style.bottom = "";
+    const taken = [...document.querySelectorAll("button, a[href], input, select, textarea, summary, label, [role=alert]")]
+      .map((x) => x.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0);
+    const bar = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+    const top = clearToastTop(el.getBoundingClientRect(), taken, window.innerHeight, Math.max(0, bar));
+    if (top === null) return;
+    el.style.top = `${top}px`;
+    el.style.bottom = "auto";
+  }, [msg]);
   return msg ? (
-    <div className="toast" role="status">
+    <div className="toast" role="status" ref={box}>
       {msg}
     </div>
   ) : null;
