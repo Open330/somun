@@ -48,3 +48,15 @@ it("moves thresholds saved under the old raw weighted scale onto the 10-point sc
   ctx.db.insert(schema.settings).values({ ownerId: "plain", data: { draftThreshold: 7, deferThreshold: 5 }, updatedAt: 1 }).run();
   expect(getSettings(ctx, "plain").draftThreshold).toBe(7);
 });
+
+it("never carries a saved key over to another provider", () => {
+  const ctx = { db: openDb(":memory:"), log: pino({ level: "silent" }), env: {}, bus: new EventEmitter(), usage: { record() {} } } as unknown as AppContext;
+  try {
+    updateSettings(ctx, "a", { llm: { provider: "anthropic", apiKey: "first-key" } });
+    // 같은 공급자의 다른 값을 고칠 때는 남긴다.
+    updateSettings(ctx, "a", { llm: { provider: "anthropic", model: "m" } });
+    expect(getSettings(ctx, "a").llm.apiKey).toBe("first-key");
+    updateSettings(ctx, "a", { llm: { provider: "openai", baseUrl: "https://llm.example.com/v1" } });
+    expect(getSettings(ctx, "a").llm.apiKey).toBeUndefined();
+  } finally { ctx.db.$client.close(); }
+});

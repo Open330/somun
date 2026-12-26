@@ -131,7 +131,8 @@ export function updateSettings(ctx: AppContext, ownerId: string, patch: Settings
   if (patch.notify) next.notify = { ...current.notify, weekly: patch.notify.weekly, discordWebhookUrl: patch.notify.discordWebhookUrl === "" ? undefined : patch.notify.discordWebhookUrl ?? current.notify?.discordWebhookUrl, lastSentAt: current.notify?.lastSentAt };
   // 화면 상태는 항목별로 합친다(언어를 바꿔도 온보딩 닫은 시각이 지워지지 않게).
   if (patch.ui) next.ui = { ...current.ui, ...patch.ui };
-  if (patch.llm) next.llm = { ...patch.llm, apiKey: patch.llm.apiKey || (keepApiKey ? current.llm.apiKey : undefined) };
+  // 저장된 키는 그 공급자의 것이다. 공급자를 바꾸면 지운다. 남기면 예전 키가 다른 회사(또는 직접 넣은 주소)로 나간다.
+  if (patch.llm) next.llm = { ...patch.llm, apiKey: patch.llm.apiKey || (keepApiKey && patch.llm.provider === current.llm.provider ? current.llm.apiKey : undefined) };
   if ((patch.deferThreshold !== undefined || patch.draftThreshold !== undefined) && next.deferThreshold > next.draftThreshold) throw new InvalidInputError(say(current.ui?.locale ?? "ko", "보류 기준은 초안 기준보다 클 수 없습니다.", "The defer threshold can't be higher than the draft threshold."));
   if (next.llm.provider === "gemini") next.llm = { ...next.llm, model: DEFAULT_MODEL.gemini, draftModel: DEFAULT_MODEL.gemini };
   saveSettings(ctx, ownerId, next);

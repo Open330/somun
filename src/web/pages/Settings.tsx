@@ -28,6 +28,14 @@ const modelForm = (settings: SettingsView): ModelForm => ({
   agentCli: settings.llm.agentCli ?? "claude",
 });
 
+/** 모델 이름과 키는 공급자마다 다르다. 공급자를 바꾸면 비워서 그 공급자의 기본 모델을 쓰고, 저장된 공급자로 돌아오면 저장된 값을 보인다. */
+const switchProvider = (settings: SettingsView, form: ModelForm, provider: ModelForm["provider"]): ModelForm =>
+  provider === form.provider
+    ? form
+    : provider === settings.llm.provider
+      ? modelForm(settings)
+      : { ...form, provider, model: "", draftModel: "", apiKey: "", baseUrl: "" };
+
 type Tab = "judge" | "channels" | "model" | "notify" | "account";
 
 export default function Settings() {
@@ -87,6 +95,9 @@ export default function Settings() {
   const showToast = (message: string) => void (late(message) || showPageToast(message));
   const [bannedEdit, setBanned] = useState<string | null>(null);
   const [thresholdsEdit, setThresholds] = useState<{ draft: number; defer: number } | null>(null);
+  // 일 수와 가중치는 글자마다 저장하지 않는다. 저장하는 동안 칸이 잠겨 "14"가 1로, "1.5"가 1로 저장됐다.
+  const [daysEdit, setDays] = useState<string | null>(null);
+  const [weightsEdit, setWeights] = useState<Partial<Record<keyof SettingsView["rubricWeights"], string>>>({});
   const [llmEdit, setLlm] = useState<ModelForm | null>(null);
   const [channelDirty, setChannelDirty] = useState(false);
   const dirty =
@@ -96,6 +107,8 @@ export default function Settings() {
       ((llmEdit && JSON.stringify(llmEdit) !== JSON.stringify(modelForm(settings))) ||
         (bannedEdit !== null && bannedEdit !== settings.bannedPhrases.join("\n")) ||
         (thresholdsEdit && (thresholdsEdit.draft !== settings.draftThreshold || thresholdsEdit.defer !== settings.deferThreshold)) ||
+        (daysEdit !== null && daysEdit !== String(settings.watch.recentDays)) ||
+        CRITERIA.some(([k]) => weightsEdit[k] !== undefined && weightsEdit[k] !== String(settings.rubricWeights[k])) ||
         webhook),
     );
   const leaveNotice = useUnsavedGuard(dirty);
@@ -121,6 +134,9 @@ export default function Settings() {
   const banned = bannedEdit ?? settings.bannedPhrases.join("\n");
   const thresholds = thresholdsEdit ?? { draft: settings.draftThreshold, defer: settings.deferThreshold };
   const llm = llmEdit ?? modelForm(settings);
+
+  const keySaved = settings.llm.apiKeySet && llm.provider === settings.llm.provider;
+  const keyMissing = (llm.provider === "anthropic" || llm.provider === "openai") && !keySaved && !llm.apiKey.trim();
 
   const setLangs = (ch: ChannelSpec["id"], langs: string[]) => void update({ channelLangs: { ...settings.channelLangs, [ch]: langs } });
 
@@ -208,12 +224,8 @@ export default function Settings() {
                         min={1}
                         max={365}
                         className="num-input"
-                        value={settings.watch.recentDays}
-                        onChange={(ev) =>
-                          void update({
-                            watch: { ...settings.watch, recentDays: Math.max(1, Math.min(365, Number(ev.target.value) || 30)) },
-                          })
-                        }
+                        value={daysEdit ?? settings.watch.recentDays}
+                        onChange={(ev) => setDays(ev.target.value)}
                       />
                     ),
                   })}
@@ -261,8 +273,8 @@ export default function Settings() {
                       min="0"
                       max="5"
                       className="weight-input"
-                      value={settings.rubricWeights[k]}
-                      onChange={(ev) => void update({ rubricWeights: { ...settings.rubricWeights, [k]: Number(ev.target.value) } })}
+                      value={weightsEdit[k] ?? settings.rubricWeights[k]}
+                      onChange={(ev) => setWeights({ ...weightsEdit, [k]: ev.target.value })}
                     />
                   </label>
                 ))}
@@ -277,8 +289,19 @@ export default function Settings() {
               <button
                 className="primary"
                 onClick={async () => {
+                  // 비워 둔 칸은 저장된 값을 그대로 둔다.
+                  const recentDays = Math.max(1, Math.min(365, Math.round(Number(daysEdit)) || settings.watch.recentDays));
+                  const rubricWeights = { ...settings.rubricWeights };
+                  for (const [k] of CRITERIA)
+                    if (weightsEdit[k]?.trim()) rubricWeights[k] = Math.max(0, Math.min(5, Number(weightsEdit[k])));
+                  if (CRITERIA.every(([k]) => rubricWeights[k] === 0)) {
+                    setSaveError(t("가중치를 모두 0으로 둘 수는 없습니다. 하나 이상은 0보다 커야 합니다."));
+                    return;
+                  }
                   if (
                     !(await update({
+                      ...(daysEdit !== null ? { watch: { ...settings.watch, recentDays } } : {}),
+                      ...(Object.keys(weightsEdit).length ? { rubricWeights } : {}),
                       draftThreshold: thresholds.draft,
                       deferThreshold: thresholds.defer,
                       bannedPhrases: banned
@@ -290,6 +313,8 @@ export default function Settings() {
                     return;
                   setBanned(null);
                   setThresholds(null);
+                  setDays(null);
+                  setWeights({});
                   showToast(t("저장했습니다"));
                 }}
               >
@@ -466,7 +491,7 @@ export default function Settings() {
                     ["local-agent", t("로컬 에이전트")],
                   ] as const
                 ).map(([k, l]) => (
-                  <button key={k} className={llm.provider === k ? "active" : ""} onClick={() => setLlm({ ...llm, provider: k })}>
+                  <button key={k} className={llm.provider === k ? "active" : ""} onClick={() => setLlm(switchProvider(settings, llm, k))}>
                     {l}
                   </button>
                 ))}
@@ -518,7 +543,7 @@ export default function Settings() {
                     </span>
                     <input
                       type="password"
-                      placeholder={settings.llm.apiKeySet ? t("저장됨 — 바꾸려면 입력") : ""}
+                      placeholder={keySaved ? t("저장됨 — 바꾸려면 입력") : ""}
                       value={llm.apiKey}
                       onChange={(ev) => setLlm({ ...llm, apiKey: ev.target.value })}
                     />
@@ -535,9 +560,16 @@ export default function Settings() {
                   )}
                 </div>
               )}
+              {settings.llm.apiKeySet && !keySaved && (
+                <p className="small">
+                  {t("저장하면 지금 저장된 키(…{hint})는 지워집니다. 키는 공급자마다 따로 필요합니다.", { hint: settings.llm.apiKeyHint })}
+                </p>
+              )}
+              {keyMissing && <p className="small muted">{t("이 공급자의 API 키를 넣으면 저장할 수 있습니다.")}</p>}
               <div className="toolbar">
                 <button
                   className="primary"
+                  disabled={keyMissing}
                   onClick={async () => {
                     if (
                       !(await update({
@@ -545,11 +577,11 @@ export default function Settings() {
                           provider: llm.provider,
                           model: llm.model || undefined,
                           draftModel: llm.draftModel || undefined,
-                          apiKey: llm.apiKey || undefined,
+                          apiKey: llm.apiKey.trim() || undefined,
                           baseUrl: llm.baseUrl || undefined,
                           agentCli: llm.agentCli,
                         },
-                        keepApiKey: !llm.apiKey,
+                        keepApiKey: !llm.apiKey.trim(),
                       }))
                     )
                       return;
@@ -559,7 +591,7 @@ export default function Settings() {
                 >
                   {t("저장")}
                 </button>
-                {settings.llm.apiKeySet && (
+                {keySaved && (
                   <button
                     className="danger"
                     onClick={async () => {

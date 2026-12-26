@@ -91,6 +91,7 @@ it("clears the leave guard after a successful save", async () => {
   const { router } = setup();
   fireEvent.click(screen.getByRole("button", { name: "OpenAI 호환" }));
   fireEvent.change(screen.getByLabelText("분석 모델 (다이제스트·판단)"), { target: { value: "saved-model" } });
+  fireEvent.change(screen.getByLabelText(/API 키/), { target: { value: "test-key" } });
   fireEvent.click(screen.getByRole("button", { name: "저장" }));
   await screen.findByText("저장했습니다");
   await waitFor(() => expect(screen.queryByText("저장하지 않은 설정 변경이 있습니다.")).toBeNull());
@@ -158,6 +159,7 @@ it("retains model input on save failure and allows retry", async () => {
   setup();
   fireEvent.click(screen.getByRole("button", { name: "OpenAI 호환" }));
   fireEvent.change(screen.getByLabelText("분석 모델 (다이제스트·판단)"), { target: { value: "retry-model" } });
+  fireEvent.change(screen.getByLabelText(/API 키/), { target: { value: "test-key" } });
   fireEvent.click(screen.getByRole("button", { name: "저장" }));
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("offline"));
   expect(value("분석 모델 (다이제스트·판단)")).toBe("retry-model");
@@ -183,4 +185,62 @@ it.each(["export", "delete"])("shows recoverable account %s errors", async (acti
   fireEvent.click(screen.getByRole("button", { name: action === "export" ? "JSON 내려받기" : "모두 삭제" }));
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("작업을 완료하지 못했습니다"));
   if (action === "delete") expect(value("현재 작업 공간 데이터 삭제 확인")).toBe("삭제");
+});
+
+it("saves multi-digit days and decimal weights once, with the save button", async () => {
+  setup("judge");
+  const days = screen.getByLabelText("일 수");
+  fireEvent.change(days, { target: { value: "1" } });
+  fireEvent.change(days, { target: { value: "14" } });
+  const weight = screen.getByLabelText(/새로움/);
+  fireEvent.change(weight, { target: { value: "1.5" } });
+  expect(patch).not.toHaveBeenCalled();
+  expect(screen.getByText("저장하지 않은 설정 변경이 있습니다.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+  const sent = patch.mock.calls[0][1];
+  expect(sent.watch).toEqual({ ...initial().watch, recentDays: 14 });
+  expect(sent.rubricWeights).toEqual({ ...initial().rubricWeights, novelty: 1.5 });
+  await waitFor(() => expect(screen.queryByText("저장하지 않은 설정 변경이 있습니다.")).toBeNull());
+});
+
+it("keeps the saved number when a field is left empty and explains all-zero weights", async () => {
+  setup("judge");
+  fireEvent.change(screen.getByLabelText("일 수"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+  expect(patch.mock.calls[0][1].watch.recentDays).toBe(initial().watch.recentDays);
+  for (const input of document.querySelectorAll(".weight-input")) fireEvent.change(input, { target: { value: "0" } });
+  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+  expect(await screen.findByText(/가중치를 모두 0으로/)).toBeTruthy();
+  expect(patch).toHaveBeenCalledTimes(1);
+});
+
+it("starts a new provider with its own model and key instead of the previous provider's", async () => {
+  resource.data = {
+    ...initial(),
+    llm: { ...initial().llm, model: DEFAULT_MODEL.gemini, draftModel: DEFAULT_MODEL.gemini, apiKeySet: true, apiKeyHint: "9999" },
+  };
+  setup();
+  fireEvent.click(screen.getByRole("button", { name: "Anthropic" }));
+  expect(value("분석 모델 (다이제스트·판단)")).toBe("");
+  expect(value("초안 모델 (글 생성만)")).toBe("");
+  expect(screen.getByText(/지금 저장된 키\(…9999\)는 지워집니다/)).toBeTruthy();
+  const save = screen.getByRole("button", { name: "저장" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: "저장된 키 삭제" })).toBeNull();
+  fireEvent.change(screen.getByLabelText(/API 키/), { target: { value: " new-key " } });
+  expect(save.disabled).toBe(false);
+  fireEvent.click(save);
+  await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+  expect(patch.mock.calls[0][1]).toEqual({ llm: { provider: "anthropic", agentCli: "claude", apiKey: "new-key" }, keepApiKey: false });
+});
+
+it("restores the saved model when switching back", () => {
+  resource.data = { ...initial(), llm: { ...initial().llm, provider: "openai", model: "saved-model", apiKeySet: true } };
+  setup();
+  fireEvent.click(screen.getByRole("button", { name: "Anthropic" }));
+  fireEvent.click(screen.getByRole("button", { name: "OpenAI 호환" }));
+  expect(value("분석 모델 (다이제스트·판단)")).toBe("saved-model");
+  expect((screen.getByRole("button", { name: "저장" }) as HTMLButtonElement).disabled).toBe(false);
 });
