@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import type { CandidateListItem, SettingsView } from "@shared/types";
 import { api, ApiError, endSession, legacyToken, startSession, UNAUTHORIZED_EVENT, useResource } from "./lib/api";
@@ -14,7 +14,7 @@ import { Lockup, Mark } from "./components/Mark";
 import { useWorkspaceStatus, WorkStatusButton, WorkStatusPanel } from "./components/WorkspaceStatus";
 import type { AccountWorkspaces } from "@shared/workspaces";
 import { AccountWorkspace, WorkspacePicker } from "./components/AccountWorkspace";
-import { t } from "./i18n";
+import { t, useLocale } from "./i18n";
 
 // 로그인 뒤 화면은 필요할 때 받는다. 첫 화면(랜딩·로그인)이 가벼워진다.
 const Candidate = lazy(() => import("./pages/Candidate"));
@@ -134,6 +134,14 @@ function Shell({ onSignOut, who, account }: { account: AccountWorkspaces; onSign
   const { data: suggestions } = useResource<{ id: number }[]>("/suggestions", ["settings"]);
   const { data: settings } = useResource<SettingsView>("/settings", ["settings"]);
   useAccountLocaleSync(settings);
+  // 좁은 화면의 메뉴는 가로로 민다. 지금 화면의 이름이 밖에 숨지 않게 가운데로 옮긴다.
+  const menuBar = useRef<HTMLDivElement>(null);
+  const locale = useLocale();
+  useLayoutEffect(() => {
+    const bar = menuBar.current;
+    const current = bar?.querySelector<HTMLElement>("a.active");
+    if (bar && current) bar.scrollLeft = current.offsetLeft + current.offsetWidth / 2 - bar.clientWidth / 2;
+  }, [location.pathname, locale]);
   const review = (rows ?? []).filter((c) => stageOf(c).key === "review").length;
   const pending = suggestions?.length ?? 0;
   const links = NAV.map(([to, label]) => (
@@ -177,7 +185,7 @@ function Shell({ onSignOut, who, account }: { account: AccountWorkspaces; onSign
         </div>
       </aside>
       <div>
-        <div className="topbar">
+        <div className="topbar" ref={menuBar}>
           <div className="brand">
             <Mark size={26} />
           </div>

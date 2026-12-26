@@ -531,7 +531,11 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; flex: n
   /* 좁은 폭에서는 메뉴를 한 줄로 두고 가로로 밀어 본다. 두 줄로 접히면 모든 화면 머리가 두꺼워진다. */
   .topbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .topbar::-webkit-scrollbar { display: none; }
-  .topbar .mobile-signout { flex: none; position: sticky; right: -12px; margin-right: -12px; padding: 0 12px; border-radius: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
+  .topbar .mobile-signout { flex: none; align-self: stretch; z-index: 1; position: sticky; right: -12px; margin-right: -12px; padding: 0 12px; border-radius: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
+  /* 옆으로 더 있다는 표시. 끝까지 밀면 언어 선택 뒤의 빈자리에 놓여 아무것도 가리지 않는다. */
+  .topbar .mobile-signout::before { content: ""; position: absolute; right: calc(100% + 1px); top: 0; bottom: 0; width: 24px; background: linear-gradient(to right, transparent, var(--surface)); pointer-events: none; }
+  .topbar .mobile-locale { flex: none; margin-right: 24px; }
+  .topbar { scroll-padding-inline: 64px 104px; }
 }
 .connection-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
 .connection-card { padding: 26px; }
