@@ -9,6 +9,7 @@ import { schema } from "../infra/db/index.js";
 import { SIDE_JOB_KINDS, type Channel, type ChangeEvent, type GenerationKind, type Job, type JobKind, type JobProgress } from "../shared/types.js";
 import { emit, GenerationConflictError, NotFoundError, type AppContext } from "./context.js";
 import { getCandidateRow } from "./candidates.js";
+import { blogHost } from "../shared/blog.js";
 import { announcedSince, applyResult, buildPrompt, digestCurrent, enqueueJob, processNewCandidates } from "./pipeline.js";
 import { applyLesson } from "./learning.js";
 import { applyProfile, pendingProfileJob } from "./profiles.js";
@@ -123,7 +124,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
       }
       // 초안을 이어 쓰려던 다이제스트가 쓸 요약을 남기지 못했으면(원자료에 없는 숫자로 모두 빠진 경우 포함) 실패로 남겨 이유를 보여준다.
       const raw = j.kind === "digest" ? (parsed as { highlights: string[] }).highlights.filter((text) => text.trim()).length : 0;
-      const empty = j.kind === "digest" && j.continuation && applied?.highlights === 0;
+      const empty = j.kind === "digest" && j.continuation && applied?.highlights === 0 && blogHost(candidate?.repo) === undefined;
       const stale = Boolean(applied?.staleDigest);
       const lc = empty || stale ? localeOf(ctx, ownerId) : "ko";
       const error = stale ? say(lc, "요약 작성 기준이나 원자료가 바뀌어 후속 생성을 중단했습니다. 다시 시도하면 원자료를 새로 분석합니다.", "Summary requirements or sources changed, so follow-up generation stopped. Retry to analyze the original sources again.") : !empty ? null : raw > 0

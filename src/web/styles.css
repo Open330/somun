@@ -847,5 +847,7 @@ button.chip { min-height: 28px; }
   border-radius: 8px;
   background: var(--surface-2);
 }
+.condition-review, .draft-card > .inline-notice { scroll-margin-top: 72px; }
+.condition-review:focus { outline: none; }
 .condition-review pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .draft-evidence-review > summary .badge { margin-left: 8px; }

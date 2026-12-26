@@ -22,6 +22,7 @@ import { localeOf, say } from "./i18n.js";
 import { voiceGuideFor } from "../core/voice.js";
 import { readmeOnlyIntroduction } from "../core/condition-review.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
+import { blogHost } from "../shared/blog.js";
 
 /**
  * LLM 파이프라인: 후보 new → digest(원자료→highlights) → judge(highlights만) → draft(채널별).
@@ -56,6 +57,8 @@ export function introductionTotal(scores: Rubric, weights: Rubric): number {
  * 같은 저장소의 다른 글감에 버리지 않은 소개 초안이 이미 있으면 그 초안이 소개를 맡는다: 릴리스마다 소개 초안을 쌓지 않는다.
  */
 export function introductionJudgment(ctx: AppContext, ownerId: string, repo: string, candidateId: number): boolean {
+  // 블로그 글은 제품이 아니다. 처음 알리는 글이어도 제품 소개로 판단하지 않는다.
+  if (blogHost(repo) !== undefined) return false;
   if (hasAnnounced(ctx, ownerId, repo)) return false;
   const pending = ctx.db.select({ id: schema.drafts.id }).from(schema.drafts).innerJoin(schema.candidates, eq(schema.candidates.id, schema.drafts.candidateId))
     .where(and(eq(schema.drafts.ownerId, ownerId), eq(schema.candidates.repo, repo), ne(schema.drafts.candidateId, candidateId), eq(schema.drafts.purpose, "introduction"), ne(schema.drafts.status, "dropped"), ne(schema.candidates.status, "dropped"))).get();
@@ -187,11 +190,18 @@ export function primaryTarget(ctx: AppContext, ownerId: string, settings: Pick<R
   return { channel, lang: langs.includes(locale) ? locale : langs[0] };
 }
 
+/** 초안을 쓸 재료가 없는가. 블로그 글은 요약이 비어도 글 원문(제목과 피드 본문)이 재료다. */
+export function lacksMaterial(repo: string, evidence: Evidence): boolean {
+  return blogHost(repo) === undefined && !evidence.highlights?.some((text) => text.trim());
+}
+
 /**
  * 명시한 선택이 없으면 같은 채널·언어의 최신 유효 초안 목적을 이어받는다.
  * 단, 같은 채널에 실제 게시했다고 확인했다면 다시 쓰는 목적은 업데이트다.
  */
 export function requestedIntroduction(ctx: AppContext, ownerId: string, candidateId: number, channel?: Channel, lang?: string, explicit?: boolean): boolean | undefined {
+  // 예전에 "서비스 소개"로 만든 블로그 초안을 다시 써도 글을 알리는 초안이 된다.
+  if (blogHost(getCandidateRow(ctx, ownerId, candidateId).repo) !== undefined) return false;
   if (explicit !== undefined) return explicit;
   if (!channel || !lang) return undefined;
   const previous = ctx.db.select().from(schema.drafts).where(and(eq(schema.drafts.ownerId, ownerId), eq(schema.drafts.candidateId, candidateId), eq(schema.drafts.channel, channel), eq(schema.drafts.lang, lang), ne(schema.drafts.status, "dropped"))).orderBy(desc(schema.drafts.version)).get();
@@ -237,7 +247,10 @@ export function buildPrompt(ctx: AppContext, ownerId: string, kind: JobKind, can
   const prev = ctx.db.select().from(schema.drafts).where(and(eq(schema.drafts.ownerId, ownerId), eq(schema.drafts.candidateId, candidateId), eq(schema.drafts.channel, channel), eq(schema.drafts.lang, lang), ne(schema.drafts.status, "dropped"))).orderBy(desc(schema.drafts.version)).get();
   // 저장소를 알리기 전에 내린 판단의 각도는 첫 소개용이다("…를 소개합니다"). 그 뒤의 업데이트 초안에는 쓰지 않는다.
   // 채널이 섞이면 판단의 각도는 새 독자용 소개다. 이미 알린 채널의 업데이트에 재사용하지 않는다.
-  const staleAngle = !introduction && judgment !== null && judgment !== undefined && (anyUnannounced || prev?.purpose === "introduction" || announcedSince(ctx, ownerId, candidateId, judgment.createdAt, channel));
+  const staleAngle = !introduction && judgment !== null && judgment !== undefined && (blogHost(row.repo) !== undefined
+    // 글마다 각도가 따로 있다. 제품 소개 기준으로 내린 예전 판단의 각도만 버린다.
+    ? judgment.purpose === "introduction"
+    : anyUnannounced || prev?.purpose === "introduction" || announcedSince(ctx, ownerId, candidateId, judgment.createdAt, channel));
   // 첫 소개는 README·프로필을 근거로 쓴다. 판단의 각도는 그 창의 변경(버그 수정 PR 등)에 끌려가 소개를 변경 알림으로 바꿨다(2026-11-12 oh-my-prompt).
   const angle = requested || staleAngle || introduction ? undefined : judgment?.angle ?? undefined;
   // 문체는 설정의 프리셋·지침이 정한다. 예시는 켜져 있을 때만 참고로 붙인다. 다시 쓸 때는 직전 판을 보여줘 같은 문장을 반복하지 않게 한다.
@@ -289,8 +302,8 @@ export function digestCurrent(c: { updatedAt: number; evidence: unknown }, judge
   return c.updatedAt <= ev.highlightsAt || (judgedAt !== undefined && judgedAt >= ev.highlightsAt && c.updatedAt <= judgedAt);
 }
 
-export function digestUsable(c: { updatedAt: number; evidence: unknown }, judgedAt?: number): boolean {
-  return digestCurrent(c, judgedAt) && Boolean((c.evidence as Evidence).highlights?.some((h) => h.trim()));
+export function digestUsable(c: { repo: string; updatedAt: number; evidence: unknown }, judgedAt?: number): boolean {
+  return digestCurrent(c, judgedAt) && !lacksMaterial(c.repo, c.evidence as Evidence);
 }
 
 export async function processNewCandidates(ctx: AppContext, ownerId?: string): Promise<number> {
@@ -340,7 +353,7 @@ export function queueStep(ctx: AppContext, ownerId: string, kind: JobKind, candi
     const evidence = c.evidence as Evidence;
     // 제목 다시 짓기 글감은 blog 제목 후보만 만든다(다른 채널 글·재분석은 이미 게시한 글에서 새 홍보 글을 만든다).
     if (evidence.retitle && !(kind === "draft" && channel === "blog")) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "제목 다시 짓기 글감은 블로그 제목 후보만 만들 수 있습니다.", "A retitle request only generates blog title candidates."));
-    if (kind === "draft" && !requestedIntroduction(ctx, ownerId, candidateId, channel, lang, opts.introduction) && evidence.highlightsAt && !evidence.highlights?.some((text) => text.trim())) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "알릴 만한 변경 근거가 없습니다. 소스를 추가한 뒤 다시 분석해 주세요.", "There is no change worth announcing yet. Add a source and analyze again."));
+    if (kind === "draft" && !requestedIntroduction(ctx, ownerId, candidateId, channel, lang, opts.introduction) && evidence.highlightsAt && lacksMaterial(c.repo, evidence)) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "알릴 만한 변경 근거가 없습니다. 소스를 추가한 뒤 다시 분석해 주세요.", "There is no change worth announcing yet. Add a source and analyze again."));
     return enqueueJob(ctx, ownerId, kind, candidateId, channel, lang, buildPrompt(ctx, ownerId, kind, candidateId, channel, lang, opts), opts.continuation, opts.automatic, opts.background);
   }).immediate();
 }
@@ -406,7 +419,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     if (!digestCurrent(getCandidateRow(ctx, ownerId, c.id))) return { kind: "digest", highlights: highlights.length, staleDigest: true };
     recordHighlights(ctx, ownerId, c.repo, c.id, highlights, c.key, now);
     if (continuation) {
-      if (highlights.length) for (const t of continuation.targets) queueStep(ctx, ownerId, "draft", c.id, t.channel, t.lang, { instruction: continuation.instruction, introduction: continuation.introduction, automatic: true, background: continuation.background });
+      if (!lacksMaterial(c.repo, { ...ev, highlights })) for (const t of continuation.targets) queueStep(ctx, ownerId, "draft", c.id, t.channel, t.lang, { instruction: continuation.instruction, introduction: continuation.introduction, automatic: true, background: continuation.background });
     } else next("judge");
     return { kind: "digest", highlights: highlights.length };
   }
@@ -423,11 +436,13 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     // 소개 기준으로 판단했지만 그사이 다른 글감이 소개를 맡았다. 점수는 그대로 두고 소개 초안을 하나 더 만들지 않는다.
     const reserved = introducing && !eligible;
     const total = introducing ? introductionTotal(scores, settings.rubricWeights) : rubricTotal(scores, settings.rubricWeights);
-    const noChanges = !introducing && Boolean(ev.highlightsAt) && !ev.highlights?.some((text) => text.trim());
+    // 피드가 제목만 준 블로그 글은 사람이 시킬 때만 쓴다(자동으로 쓰면 제목에서 내용을 지어내기 쉽다).
+    const titleOnly = blogHost(c.repo) !== undefined && !ev.readmeExcerpt?.trim() && !ev.highlights?.some((text) => text.trim());
+    const noChanges = !introducing && Boolean(ev.highlightsAt) && (titleOnly || lacksMaterial(c.repo, ev));
     const decision: Decision = noChanges ? "ask" : total >= settings.draftThreshold ? "draft" : total >= settings.deferThreshold ? "defer" : "ask";
     const targets = enabledTargets(settings.channelLangs, settings.customChannels);
     const suggested = (Array.isArray(r.suggestedChannels) ? r.suggestedChannels : []).filter((ch): ch is Channel => targets.some((t) => t.channel === ch));
-    const reasoningText = noChanges ? say(localeOf(ctx, ownerId), "요약에서 알릴 만한 변경 근거를 찾지 못했습니다. 변경 내용이 있는 소스를 추가한 뒤 다시 분석해 주세요.", "The digest found no change worth announcing. Add a source with real changes and analyze again.") : withoutFalseFirstClaims(String(r.reasoning ?? ""), ev.releaseCount);
+    const reasoningText = titleOnly && noChanges ? say(localeOf(ctx, ownerId), "블로그 피드에 제목만 있고 글 내용이 없어 초안을 자동으로 쓰지 않았습니다. 제목만으로도 쓰려면 ‘그래도 초안 쓰기’를 누르고, 내용은 원문과 비교해 주세요.", "The blog feed has only the title, not the text, so no draft was written automatically. To write from the title anyway, choose “Write draft anyway” and compare it with the post.") : noChanges ? say(localeOf(ctx, ownerId), "요약에서 알릴 만한 변경 근거를 찾지 못했습니다. 변경 내용이 있는 소스를 추가한 뒤 다시 분석해 주세요.", "The digest found no change worth announcing. Add a source with real changes and analyze again.") : withoutFalseFirstClaims(String(r.reasoning ?? ""), ev.releaseCount);
     const reasoning = reserved ? `${reasoningText}\n\n${say(localeOf(ctx, ownerId), "같은 저장소의 다른 글감이 소개 초안을 맡고 있어 이 글감의 초안은 자동으로 만들지 않았습니다.", "Another candidate of this repository already holds the introduction draft, so no draft was created automatically for this one.")}` : reasoningText;
     const angle = noChanges ? null : String(r.angle ?? "").trim() || null;
     const jid = Number(ctx.db.insert(schema.judgments).values({ ownerId, candidateId: c.id, scores, total, reasoning, angle, decision, suggestedChannels: suggested, model: args.model, purpose: introducing ? "introduction" : null, createdAt: now }).run().lastInsertRowid);

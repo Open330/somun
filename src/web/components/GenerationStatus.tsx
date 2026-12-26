@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { JobProgress } from "@shared/types";
+import { sourceLabel } from "@shared/blog";
 import { post, useResource } from "../lib/api";
 import { channelLabel } from "./ui";
 import { t } from "../i18n";
@@ -85,7 +86,7 @@ export function GenerationStatus({
             <div className="row wrap">
               <span>
                 {t(JOB_LABELS[job.kind])}
-                {job.repo ? ` · ${job.repo}` : ""}
+                {job.repo ? ` · ${sourceLabel(job.repo)}` : ""}
                 {job.channel ? ` · ${channelLabel(job.channel)} ${job.lang?.toUpperCase()}` : ""}
               </span>
               <span className={`badge ${job.status === "failed" ? "bad" : "outline"}`}>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { CandidateListItem, JobProgress, ModelAvailability } from "@shared/types";
+import { sourceLabel } from "@shared/blog";
 import { post, useResource } from "../lib/api";
 import { dateLocale, t } from "../i18n";
 import { channelLabel, fmtDate } from "./ui";
@@ -176,7 +177,7 @@ export function WorkStatusPanel({ state, candidates }: { state: WorkspaceState; 
     return (
       <li key={`${first.candidateId}:${first.repo ?? first.id}`} className="work-group">
         <div className="row between wrap">
-          <b>{titles.get(first.candidateId) ?? first.repo ?? t("글감")}</b>
+          <b>{titles.get(first.candidateId) ?? (first.repo && sourceLabel(first.repo)) ?? t("글감")}</b>
           {first.candidateId > 0 && (
             <Link to={`/c/${first.candidateId}`} onClick={() => state.setOpen(false)}>
               {t("결과 보기")}

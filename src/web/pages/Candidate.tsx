@@ -28,6 +28,7 @@ import ProfileBlock from "./candidate/ProfileBlock";
 import VideoBlock from "./candidate/VideoBlock";
 import LaunchCheckBlock from "./candidate/LaunchCheckBlock";
 import NotFound from "./NotFound";
+import { blogHost, sourceLabel } from "@shared/blog";
 import { t } from "../i18n";
 
 /**
@@ -123,7 +124,10 @@ export default function Candidate() {
   const { candidate: c, judgments, publications, profile, told, consistency } = data;
   const j = judgments[0];
   const e = c.evidence;
-  const stage = stageOf({ ...c, judgment: j, unpublishedDraftCount: data.unpublishedDraftCount });
+  const preparing = jobs.some((job) => job.candidateId === cid && (job.status === "pending" || job.status === "claimed"));
+  const stage = stageOf({ ...c, judgment: j, unpublishedDraftCount: data.unpublishedDraftCount }, preparing);
+  // 블로그 글에는 README·데모·제품 프로필이 없다. 저장소용 안내를 보이지 않는다.
+  const isBlog = blogHost(c.repo) !== undefined;
   const reasoning = j?.reasoning,
     angle = j?.angle;
   const decision = j?.overriddenDecision ?? j?.decision;
@@ -225,7 +229,7 @@ export default function Candidate() {
           <span>{typeLabel(c.type)}</span>
           <span>·</span>
           <a href={e.repoUrl} target="_blank" rel="noreferrer">
-            {e.repo}
+            {sourceLabel(e.repo)}
           </a>
           {e.version && <span>· {e.version}</span>}
         </div>
@@ -493,12 +497,14 @@ export default function Candidate() {
         </section>
 
         <aside className="cand-side">
-          <details className="context-details">
-            <summary>{t("프로젝트 배경과 문체 참고")}</summary>
-            <ProfileBlock repo={c.repo} view={profile} showToast={tell} />
-          </details>
+          {!isBlog && (
+            <details className="context-details">
+              <summary>{t("프로젝트 배경과 문체 참고")}</summary>
+              <ProfileBlock repo={c.repo} view={profile} showToast={tell} />
+            </details>
+          )}
           <section className="side-block">
-            <h2>{t("무엇이 달라졌나")}</h2>
+            <h2>{isBlog ? t("글의 요점") : t("무엇이 달라졌나")}</h2>
             {e.highlights?.length ? (
               <ul className="hl check">
                 {e.highlights.map((h, i) => (
@@ -507,7 +513,11 @@ export default function Candidate() {
               </ul>
             ) : (
               <p className="small muted m-0">
-                {stage.busy ? t("다이제스트를 만드는 중입니다.") : t("초안 만들기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.")}
+                {stage.busy
+                  ? t("다이제스트를 만드는 중입니다.")
+                  : isBlog
+                    ? t("초안 쓰기를 누르면 글의 요점을 먼저 정리합니다.")
+                    : t("초안 만들기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.")}
               </p>
             )}
             {e.unverifiedHighlights?.length ? (
@@ -553,84 +563,90 @@ export default function Candidate() {
             )}
           </section>
 
-          <section className="side-block">
-            <h2>{t("사실")}</h2>
-            <dl className="kv">
-              {e.stars !== undefined && (
+          {(!isBlog || Boolean(e.limitations?.length)) && (
+            <section className="side-block">
+              {!isBlog && (
                 <>
-                  <dt>{t("스타")}</dt>
-                  <dd>{e.stars}</dd>
+                  <h2>{t("사실")}</h2>
+                  <dl className="kv">
+                    {e.stars !== undefined && (
+                      <>
+                        <dt>{t("스타")}</dt>
+                        <dd>{e.stars}</dd>
+                      </>
+                    )}
+                    {e.forks !== undefined && (
+                      <>
+                        <dt>{t("포크")}</dt>
+                        <dd>{e.forks}</dd>
+                      </>
+                    )}
+                    {e.commitCount !== undefined && (
+                      <>
+                        <dt>{t("커밋")}</dt>
+                        <dd>{e.commitCount}</dd>
+                      </>
+                    )}
+                    {e.releaseCount !== undefined && (
+                      <>
+                        <dt>{t("릴리스")}</dt>
+                        <dd>
+                          {e.releaseCount}
+                          {e.version ? ` · ${t("최신")} ${e.version}` : ""}
+                        </dd>
+                      </>
+                    )}
+                    {e.firstReleaseAt && (
+                      <>
+                        <dt>{t("첫 릴리스")}</dt>
+                        <dd>{e.firstReleaseAt}</dd>
+                      </>
+                    )}
+                    {e.npmPackage && (
+                      <>
+                        <dt>npm</dt>
+                        <dd>
+                          {e.npmPackage} · {e.npmMonthlyDownloads}/{t("월")}
+                        </dd>
+                      </>
+                    )}
+                    {(e.language || e.license) && (
+                      <>
+                        <dt>{t("언어 · 라이선스")}</dt>
+                        <dd>{[e.language, e.license].filter(Boolean).join(" · ")}</dd>
+                      </>
+                    )}
+                    {e.milestones?.length ? (
+                      <>
+                        <dt>{t("이번 창 임계")}</dt>
+                        <dd>{e.milestones.map((m) => `${m.metric === "stars" ? t("스타") : t("다운로드")} ${m.threshold}`).join(" · ")}</dd>
+                      </>
+                    ) : null}
+                    <dt>{t("데모")}</dt>
+                    <dd className={e.demoAsset ? "" : "muted"}>
+                      {e.demoAsset ? e.demoAsset.split("/").pop() : t("없음 (올리기 전 GIF나 스크린샷을 준비하세요)")}
+                    </dd>
+                  </dl>
                 </>
               )}
-              {e.forks !== undefined && (
-                <>
-                  <dt>{t("포크")}</dt>
-                  <dd>{e.forks}</dd>
-                </>
-              )}
-              {e.commitCount !== undefined && (
-                <>
-                  <dt>{t("커밋")}</dt>
-                  <dd>{e.commitCount}</dd>
-                </>
-              )}
-              {e.releaseCount !== undefined && (
-                <>
-                  <dt>{t("릴리스")}</dt>
-                  <dd>
-                    {e.releaseCount}
-                    {e.version ? ` · ${t("최신")} ${e.version}` : ""}
-                  </dd>
-                </>
-              )}
-              {e.firstReleaseAt && (
-                <>
-                  <dt>{t("첫 릴리스")}</dt>
-                  <dd>{e.firstReleaseAt}</dd>
-                </>
-              )}
-              {e.npmPackage && (
-                <>
-                  <dt>npm</dt>
-                  <dd>
-                    {e.npmPackage} · {e.npmMonthlyDownloads}/{t("월")}
-                  </dd>
-                </>
-              )}
-              {(e.language || e.license) && (
-                <>
-                  <dt>{t("언어 · 라이선스")}</dt>
-                  <dd>{[e.language, e.license].filter(Boolean).join(" · ")}</dd>
-                </>
-              )}
-              {e.milestones?.length ? (
-                <>
-                  <dt>{t("이번 창 임계")}</dt>
-                  <dd>{e.milestones.map((m) => `${m.metric === "stars" ? t("스타") : t("다운로드")} ${m.threshold}`).join(" · ")}</dd>
-                </>
-              ) : null}
-              <dt>{t("데모")}</dt>
-              <dd className={e.demoAsset ? "" : "muted"}>
-                {e.demoAsset ? e.demoAsset.split("/").pop() : t("없음 (올리기 전 GIF나 스크린샷을 준비하세요)")}
-              </dd>
-            </dl>
-            <h2 className="limits-head">{t("한계")}</h2>
-            {e.limitations?.length ? (
-              e.limitations.map((l, i) => (
-                <div key={i} className="callout">
-                  {l}
+              <h2 className="limits-head">{t("한계")}</h2>
+              {e.limitations?.length ? (
+                e.limitations.map((l, i) => (
+                  <div key={i} className="callout">
+                    {l}
+                  </div>
+                ))
+              ) : (
+                <div className="callout muted-box">
+                  {t(
+                    "README에 명시된 한계가 없습니다. 릴리스 노트의 요구 사항(OS·런타임 버전 등)과 알려진 제약을 게시 전에 직접 확인하세요.",
+                  )}
                 </div>
-              ))
-            ) : (
-              <div className="callout muted-box">
-                {t(
-                  "README에 명시된 한계가 없습니다. 릴리스 노트의 요구 사항(OS·런타임 버전 등)과 알려진 제약을 게시 전에 직접 확인하세요.",
-                )}
-              </div>
-            )}
-          </section>
+              )}
+            </section>
+          )}
 
-          <LaunchCheckBlock cid={cid} homepage={e.homepage} />
+          {!isBlog && <LaunchCheckBlock cid={cid} homepage={e.homepage} />}
 
           {j && (
             <section className="side-block">
@@ -652,11 +668,11 @@ export default function Candidate() {
 
           <section className="side-block">
             <details className="raw">
-              <summary>{t("원자료 · 릴리스 노트, 머지된 PR, 커밋 제목")}</summary>
+              <summary>{isBlog ? t("원자료 · 피드에서 가져온 글") : t("원자료 · 릴리스 노트, 머지된 PR, 커밋 제목")}</summary>
               <div className="source-evidence">
                 {e.releaseNotes && (
                   <section>
-                    <h3>{t("릴리스 노트")}</h3>
+                    <h3>{isBlog ? t("블로그 글") : t("릴리스 노트")}</h3>
                     <div className="source-notes">{e.releaseNotes}</div>
                   </section>
                 )}

@@ -1,3 +1,5 @@
+import { and, eq } from "drizzle-orm";
+import { schema } from "../infra/db/index.js";
 import type { Evidence } from "../shared/types.js";
 import { InvalidInputError, type AppContext } from "./context.js";
 import { localeOf, say } from "./i18n.js";
@@ -230,6 +232,9 @@ export async function resolveFeed(ctx: AppContext, ownerId: string, address: str
   throw new InvalidInputError(say(locale, "이 주소에서 블로그 글 목록(RSS)을 찾지 못했습니다. 블로그 첫 화면 주소나 RSS 주소를 넣어 주세요. 블로그 설정에서 RSS가 꺼져 있을 수도 있습니다.", "Couldn't find a post feed (RSS) at that address. Enter your blog's home page or its RSS address. RSS may also be turned off in your blog settings."));
 }
 
+const collectedBefore = (ctx: AppContext, ownerId: string, repo: string): boolean =>
+  ctx.db.select({ id: schema.signals.id }).from(schema.signals).where(and(eq(schema.signals.ownerId, ownerId), eq(schema.signals.repo, repo), eq(schema.signals.kind, "blog_post"))).limit(1).get() !== undefined;
+
 export async function collectBlogSource(ctx: AppContext, sourceId: number): Promise<Record<string, number>> {
   const source = listEnabledSources(ctx, { kind: "blog" }).find((s) => s.id === sourceId);
   if (!source) return {};
@@ -241,8 +246,11 @@ export async function collectBlogSource(ctx: AppContext, sourceId: number): Prom
       const r = await read(ctx, ownerId, feedUrl, AbortSignal.timeout(15_000));
       // 피드가 아닌 주소를 "새 글 없음"으로 넘기지 않는다.
       if ("status" in r || !isFeed(r.text)) { summary[feedUrl] = -1; continue; }
-      const items = parseFeed(r.text).filter((i) => i.publishedAt >= since).sort((a, b) => b.publishedAt - a.publishedAt).slice(0, MAX_POSTS);
       const host = new URL(feedUrl).host;
+      const posts = parseFeed(r.text).sort((a, b) => b.publishedAt - a.publishedAt);
+      const recent = posts.filter((i) => i.publishedAt >= since).slice(0, MAX_POSTS);
+      // 한 달 넘게 쉰 블로그도 첫 글을 만들어 볼 수 있어야 한다. 가져온 글이 하나도 없을 때만 가장 최근 글 하나를 가져온다.
+      const items = recent.length || collectedBefore(ctx, ownerId, `blog:${host}`) ? recent : posts.slice(0, 1);
       const signals: IncomingSignal[] = items.map((i) => ({ kind: "blog_post", repo: `blog:${host}`, ref: `blog:${i.url}`, title: i.title, payload: { title: i.title, url: i.url, summary: i.summary }, occurredAt: i.publishedAt }));
       let inserted = 0;
       for (const s of signals) {

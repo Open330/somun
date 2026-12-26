@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConditionReviewState, Evidence } from "@shared/types";
 import { reviewConditionParagraphs } from "@core/condition-review";
+import { blogHost } from "@shared/blog";
 import { t } from "../../i18n";
 
 type Source = { label: string; text: string; url?: string; truncated?: boolean; conditions?: string[] };
@@ -11,6 +12,12 @@ function sourceMaterial(e: Evidence): Source[] {
   const add = (label: string, text?: string, url?: string) => {
     if (text?.trim()) sources.push({ label, text, url, conditions: reviewConditionParagraphs(text) });
   };
+  // 블로그 글은 제목과 본문만 있다. 저장소 이름표(릴리스 노트·수치)를 붙이지 않는다.
+  if (blogHost(e.repo) !== undefined) {
+    add(t("글 제목"), e.description);
+    add(t("블로그 글"), e.releaseNotes);
+    return sources;
+  }
   add(t("프로젝트 설명"), e.description);
   const homepage = e.homepageSource;
   if (homepage?.status === "ok" && homepage.url === e.homepage && homepage.text?.trim())
@@ -100,6 +107,7 @@ export default function DraftEvidenceReview({
   review,
   dirty = false,
   busy = false,
+  held,
   onConfirm,
 }: {
   title?: string;
@@ -110,6 +118,8 @@ export default function DraftEvidenceReview({
   review?: ConditionReviewState;
   dirty?: boolean;
   busy?: boolean;
+  /** 확인 전에 누른 복사를 멈춘 이유. 누를 때마다 새 객체라 같은 문구여도 다시 이 칸으로 데려온다. */
+  held?: { message: string } | null;
   onConfirm?: () => Promise<void>;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
@@ -117,6 +127,16 @@ export default function DraftEvidenceReview({
   const parts = [...(title?.trim() ? [title.trim()] : []), ...sentences(body, lang)];
   // A changed sentence must not keep the selection from the previous wording.
   const active = selected && parts.includes(selected) ? selected : null;
+  const conditions = useRef<HTMLElement>(null);
+  // 복사 버튼은 이 칸보다 한참 아래에 있다. 휴대폰에서는 멈춘 이유가 화면 밖이라 버튼이 고장 난 것처럼 보였다.
+  useEffect(() => {
+    const section = conditions.current;
+    if (!held || !section) return;
+    section.closest("details")?.setAttribute("open", "");
+    section.focus({ preventScroll: true });
+    section.scrollIntoView?.({ block: "start" });
+  }, [held]);
+  const isBlog = blogHost(evidence.repo) !== undefined;
   const sources = sourceMaterial(evidence);
   const search = query.trim().toLocaleLowerCase();
   const visible = sources.filter((source) => !search || source.text.toLocaleLowerCase().includes(search));
@@ -126,7 +146,7 @@ export default function DraftEvidenceReview({
   const labels = {
     homepage: t("공식 홈페이지"),
     readme: t("수집된 README 발췌"),
-    release: t("릴리스 노트"),
+    release: isBlog ? t("블로그 글") : t("릴리스 노트"),
     pr: t("머지된 PR"),
     profile: t("프로필 제한사항"),
   };
@@ -154,7 +174,12 @@ export default function DraftEvidenceReview({
         <div>
           <h3>{t("글감에 저장된 자료")}</h3>
           {review?.required && (
-            <section className="condition-review" aria-label={t("원문 조건 확인")}>
+            <section className="condition-review" aria-label={t("원문 조건 확인")} ref={conditions} tabIndex={-1}>
+              {held && !confirmed && (
+                <p className="inline-notice is-error" role="alert">
+                  {held.message}
+                </p>
+              )}
               <p className="small">{t("이 글의 주장에 해당하는 전제와 제외 조건을 원자료와 직접 대조한 뒤 복사하세요.")}</p>
               <p className="small muted">
                 {t("조건 후보는 일부 표현을 찾은 보조자료이며 빠진 내용이 있을 수 있습니다. 사용자 확인은 자동 정확성 검증이 아닙니다.")}
@@ -262,16 +287,20 @@ export default function DraftEvidenceReview({
               <p role="status" className="small">
                 {sources.length
                   ? t("일치하는 원문 표현이 없습니다. 다른 단어로 검색하거나 전체 자료를 확인하세요. 번역·의역은 직접 대조해야 합니다.")
-                  : t("대조할 원문이 저장돼 있지 않습니다. 프로젝트 원문을 확인한 뒤 게시해 주세요.")}
+                  : isBlog
+                    ? t("대조할 원문이 저장돼 있지 않습니다. 블로그 글을 확인한 뒤 게시해 주세요.")
+                    : t("대조할 원문이 저장돼 있지 않습니다. 프로젝트 원문을 확인한 뒤 게시해 주세요.")}
               </p>
             )}
           </div>
           <p className="tiny muted">
-            {t("수집된 자료이며 생성 당시 자료와 다를 수 있습니다. PR·커밋 제목만으로 세부 동작을 확정하지 마세요.")}
+            {isBlog
+              ? t("수집된 자료이며 생성 당시 자료와 다를 수 있습니다.")
+              : t("수집된 자료이며 생성 당시 자료와 다를 수 있습니다. PR·커밋 제목만으로 세부 동작을 확정하지 마세요.")}
           </p>
           {sourceUrl && (
             <a href={sourceUrl} target="_blank" rel="noopener noreferrer">
-              {t("프로젝트 원문 열기")} ↗
+              {isBlog ? t("블로그 글 열기") : t("프로젝트 원문 열기")} ↗
             </a>
           )}
         </div>

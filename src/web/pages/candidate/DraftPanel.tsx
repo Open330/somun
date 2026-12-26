@@ -1,8 +1,9 @@
 import { postLength } from "@core/post-length";
 import { useEffect, useRef, useState } from "react";
 import { Link, useBlocker } from "react-router-dom";
-import { channelSpec, composeLink, draftChannelSpec, submittedTitle, type Channel, type ChannelSpec } from "@core/channels";
+import { channelSpec, composeLink, draftChannelSpec, submittedTitle, type Channel, type ChannelSpec, fitsBlogPost } from "@core/channels";
 import { trackLinksWithin } from "@core/links";
+import { blogHost } from "@shared/blog";
 import type { ConditionReviewState, Draft, Evidence, Publication } from "@shared/types";
 import { LintBadges, Menu, REASONS, lintDetail } from "../../components/ui";
 import { ChannelPreview, WordDiff } from "../../components/preview";
@@ -162,6 +163,26 @@ export default function DraftPanel({
   const [action, setAction] = useState<string | null>(null);
   const here = useHere();
   const [actionError, setActionError] = useState<string | null>(null);
+  const errorNotice = useRef<HTMLDivElement>(null);
+  // 버튼은 긴 카드 아래에, 안내는 맨 위에 있다. 화면 밖이면 보이는 곳까지 올린다(이미 보이면 움직이지 않는다).
+  useEffect(() => {
+    if (actionError) errorNotice.current?.scrollIntoView?.({ block: "nearest" });
+  }, [actionError]);
+  // 원문 조건을 확인하지 않아 멈춘 복사. 확인하면 복사 버튼으로 돌려보낸다.
+  const [conditionHold, setConditionHold] = useState<{ id: number; message: string } | null>(null);
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const [returnToCopy, setReturnToCopy] = useState(false);
+  // 확인 칸이 접히고 버튼이 다시 켜진 뒤에 옮긴다.
+  useEffect(() => {
+    if (!returnToCopy || action) return;
+    setReturnToCopy(false);
+    copyButton.current?.focus({ preventScroll: true });
+    copyButton.current?.scrollIntoView?.({ block: "center" });
+  }, [returnToCopy, action]);
+  const holdForConditions = (id: number, message: string) => {
+    if (evidence && here.current) setConditionHold({ id, message });
+    else report(message);
+  };
   // 다른 탭이 먼저 저장했을 때 다시 시도할 동작. 입력은 그대로 두고 덮어쓸지 사용자가 고른다.
   const [conflict, setConflict] = useState<{ copyAfter: boolean } | null>(null);
   const flushReview = useDraftReview(
@@ -232,7 +253,8 @@ export default function DraftPanel({
     if (!latest || action || !body.trim()) return;
     const bodyChanged = latest.body !== body || (latest.title ?? "") !== (title || "");
     if (copyAfter && !bodyChanged && latest.conditionReview?.required && latest.conditionReview.confirmedAt === undefined) {
-      setActionError(t("원문 조건을 확인한 뒤 복사해 주세요."));
+      setActionError(null);
+      holdForConditions(latest.id, t("원문 조건을 확인한 뒤 복사해 주세요."));
       return;
     }
     const check = !bodyChanged ? unsupported(latest) : undefined;
@@ -287,13 +309,12 @@ export default function DraftPanel({
         if (held(saved)) {
           const warning = unsupported(saved);
           warned.current = `${saved.id}\n${saved.body}`;
-          report(
-            saved.conditionReview?.required && saved.conditionReview.confirmedAt === undefined
-              ? t("저장했습니다. 원문 조건을 확인한 뒤 복사해 주세요.")
-              : [t("저장했습니다."), warning ? warningText(warning) : "", t("확인했다면 다시 복사를 눌러 주세요.")]
-                  .filter(Boolean)
-                  .join(" "),
-          );
+          if (saved.conditionReview?.required && saved.conditionReview.confirmedAt === undefined)
+            holdForConditions(saved.id, t("저장했습니다. 원문 조건을 확인한 뒤 복사해 주세요."));
+          else
+            report(
+              [t("저장했습니다."), warning ? warningText(warning) : "", t("확인했다면 다시 복사를 눌러 주세요.")].filter(Boolean).join(" "),
+            );
           if (here.current) showToast(t("수정한 내용을 저장했습니다."));
           return;
         }
@@ -391,6 +412,9 @@ export default function DraftPanel({
         />
       </>
     );
+  // 블로그 글은 서비스 소개·변경 소식으로 나눠 쓰지 않는다. 초안은 늘 글을 알린다.
+  const isBlog = blogHost(evidence?.repo) !== undefined;
+  const fits = (item: string) => !isBlog || fitsBlogPost(channel, item);
   const updateHint = t("수집한 변경 내용을 알리는 새 초안을 씁니다.");
   const introductionSpec = draftChannelSpec(baseSpec, "introduction");
   const introductionHint =
@@ -419,10 +443,14 @@ export default function DraftPanel({
         <button className="primary" disabled={busy} onClick={() => void onRedraft()}>
           {busy ? t("쓰는 중…") : t("초안 쓰기")}
         </button>
-        {introductionButton}
-        <button disabled={busy} title={updateHint} onClick={() => void onRedraft(undefined, false)}>
-          {t("변경 소식으로 쓰기")}
-        </button>
+        {!isBlog && (
+          <>
+            {introductionButton}
+            <button disabled={busy} title={updateHint} onClick={() => void onRedraft(undefined, false)}>
+              {t("변경 소식으로 쓰기")}
+            </button>
+          </>
+        )}
       </div>
     );
   }
@@ -464,6 +492,10 @@ export default function DraftPanel({
         revision: displayed.conditionReview.revision,
       });
       setSavedDraft({ ...displayed, conditionReview: review });
+      if (conditionHold?.id === displayed.id) {
+        setConditionHold(null);
+        setReturnToCopy(true);
+      }
     } catch (error) {
       report(`${t("조건 확인을 저장하지 못했습니다.")} ${(error as Error).message}`);
     } finally {
@@ -481,7 +513,7 @@ export default function DraftPanel({
         </div>
       )}
       {actionError && (
-        <div className="inline-notice is-error" role="alert">
+        <div className="inline-notice is-error" role="alert" ref={errorNotice}>
           <span>{actionError}</span>
           {conflict && (
             <button className="sm" disabled={action !== null} onClick={() => void save(conflict.copyAfter, true)}>
@@ -532,8 +564,17 @@ export default function DraftPanel({
             </div>
             <Menu
               items={[
-                { label: t("서비스 처음 소개하기"), title: introductionHint, disabled: busy, onClick: () => onRedraft(undefined, true) },
-                { label: t("변경 소식으로 쓰기"), title: updateHint, disabled: busy, onClick: () => onRedraft(undefined, false) },
+                ...(isBlog
+                  ? []
+                  : [
+                      {
+                        label: t("서비스 처음 소개하기"),
+                        title: introductionHint,
+                        disabled: busy,
+                        onClick: () => onRedraft(undefined, true),
+                      },
+                      { label: t("변경 소식으로 쓰기"), title: updateHint, disabled: busy, onClick: () => onRedraft(undefined, false) },
+                    ]),
                 { label: t("버리기 (사유 선택)"), danger: true, onClick: () => setDropOpen(true) },
               ]}
             />
@@ -551,6 +592,7 @@ export default function DraftPanel({
           review={displayed.conditionReview}
           dirty={unsaved}
           busy={action !== null}
+          held={conditionHold?.id === displayed.id ? conditionHold : null}
           onConfirm={confirmConditions}
         />
       )}
@@ -656,7 +698,7 @@ export default function DraftPanel({
             </>
           )}
           <div className="draft-meta tiny muted">
-            {shown?.purpose && <span>{purposeLabel(shown.purpose)}</span>}
+            {shown?.purpose && <span>{purposeLabel(shown.purpose, isBlog)}</span>}
             {shown?.sourceExcerpt && (
               <a
                 href={shown.sourceExcerpt.url}
@@ -702,6 +744,7 @@ export default function DraftPanel({
             <div className="draft-actions">
               <div className="toolbar">
                 <button
+                  ref={copyButton}
                   className="primary"
                   title={t("단축키 c")}
                   aria-keyshortcuts="c"
@@ -852,7 +895,7 @@ export default function DraftPanel({
                     type="button"
                   >
                     {o.id === latest.id ? t("최신 v{version}", { version: o.version }) : t("복사한 v{version}", { version: o.version })}
-                    {mixedPurposes && ` · ${purposeLabel(o.purpose)}`}
+                    {mixedPurposes && !isBlog && ` · ${purposeLabel(o.purpose, isBlog)}`}
                   </button>
                 ))}
               </div>
@@ -872,10 +915,10 @@ export default function DraftPanel({
               </div>
             )}
             <ol>
-              {spec.runbook.map((r, i) => (
+              {spec.runbook.filter(fits).map((r, i) => (
                 <li key={i}>{t(r)}</li>
               ))}
-              {spec.mediaHint && (
+              {spec.mediaHint && fits(spec.mediaHint) && (
                 <li>
                   {t("이미지:")} {t(spec.mediaHint)}
                 </li>
@@ -1080,4 +1123,5 @@ function PublishedCard({
   );
 }
 
-const purposeLabel = (purpose?: Draft["purpose"]) => (purpose === "introduction" ? t("서비스 소개") : t("변경사항 소개"));
+const purposeLabel = (purpose: Draft["purpose"] | undefined, blog: boolean) =>
+  blog && purpose !== "retitle" ? t("블로그 글 소개") : purpose === "introduction" ? t("서비스 소개") : t("변경사항 소개");

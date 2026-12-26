@@ -22,6 +22,11 @@ export const en: Record<string, string> = {
   "초안 생성에 사용한 공식 설명입니다. 이후 편집한 내용과 다를 수 있습니다.":
     "Official copy used to create this draft. Later edits may differ from the source.",
   "수집된 README 발췌": "Collected README excerpt",
+  "글 제목": "Post title",
+  "블로그 글 열기": "Open the blog post",
+  "수집된 자료이며 생성 당시 자료와 다를 수 있습니다.": "This is collected material and may differ from what was used at generation time.",
+  "대조할 원문이 저장돼 있지 않습니다. 블로그 글을 확인한 뒤 게시해 주세요.":
+    "No source text is stored to compare against. Check the blog post before publishing.",
   "프로필 제한사항": "Profile constraints",
   "사용자 확인 완료": "Confirmed by user",
   "원문 조건 확인 필요": "Source-condition review required",
@@ -552,8 +557,11 @@ export const en: Record<string, string> = {
   "예: Open330/somun": "e.g. Open330/somun",
   "연결 중…": "Connecting…",
   "저장소 연결": "Connect repositories",
-  "이미 쓴 긴 글을 짧은 소셜 게시글로 이어가세요. 피드에서 최근 30일의 글을 가져옵니다.":
-    "Turn long posts you've already written into short social posts. Pulls posts from the last 30 days of your feed.",
+  "이미 쓴 긴 글을 짧은 소셜 게시글로 이어가세요. 피드에서 최근 30일의 글을 가져옵니다. 없으면 가장 최근 글 하나를 가져옵니다.":
+    "Turn long posts you've already written into short social posts. Pulls posts from the last 30 days of your feed, or your latest post if there are none.",
+  "아직 가져올 블로그 글이 없어요": "No blog posts to collect yet",
+  "연결한 블로그의 피드에 글이 없습니다. 글을 올린 뒤 다시 확인해 주세요. 이미 올린 글이 있다면 블로그 설정에서 RSS 공개 여부를 확인해 주세요.":
+    "The connected blog's feed has no posts. Publish one, then check again. If you already have posts, check whether RSS is turned on in your blog settings.",
   "블로그를 연결했습니다. 글감 화면에서 첫 글을 가져와 보세요.": "Blog connected. Collect your first post from the Candidates page.",
   "블로그 주소 또는 RSS 주소": "Blog or RSS address",
   "블로그 연결": "Connect blog",
@@ -1533,4 +1541,10 @@ export const en: Record<string, string> = {
   "게시 전 체크리스트 (한 줄에 하나)": "Posting checklist (one item per line)",
   "이 채널의 링크 위치 설정에 따라 본문에서 URL을 빼 주세요.": "Remove URLs from the body to match this channel’s link placement.",
   "링크 위치 확인": "Check link placement",
+  "초안 준비 중": "Preparing a draft",
+  "글의 요점": "Key points of the post",
+  "초안 쓰기를 누르면 글의 요점을 먼저 정리합니다.": "Choose Write draft to outline the post's key points first.",
+  "블로그 글": "Blog post",
+  "원자료 · 피드에서 가져온 글": "Source material · text from the feed",
+  "블로그 글 소개": "Blog post",
 };

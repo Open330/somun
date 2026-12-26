@@ -8,6 +8,7 @@ import { collectError, collectOutcome, collectStarted, type CollectResponse } fr
 import { channelCatalog, channelSpec, type Channel } from "@core/channels";
 import { GenerationStatus } from "../components/GenerationStatus";
 import { Onboarding } from "../components/Onboarding";
+import { sourceLabel } from "@shared/blog";
 import { t } from "../i18n";
 
 type Filter = "all" | "review" | "fresh" | "attention" | "deferred" | "archived";
@@ -67,6 +68,7 @@ export default function Inbox() {
   // 같은 저장소의 이전 주 '진행 중' 글감을 펼친 저장소.
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const collectable = (sources ?? []).filter((s) => s.enabled && s.targets.length && ["github", "blog"].includes(s.kind));
+  const onlyBlogs = collectable.length > 0 && collectable.every((s) => s.kind === "blog");
   const unread = collectable.some((s) => s.lastError);
   const latestPoll = Math.max(0, ...collectable.map((s) => s.lastPolledAt ?? 0));
   const counts = useMemo(() => {
@@ -225,7 +227,7 @@ export default function Inbox() {
     <article className="story-row" key={c.id}>
       <div className="story-content">
         <div className="story-meta">
-          <span>{c.repo}</span>
+          <span>{sourceLabel(c.repo)}</span>
           <span>·</span>
           <span>{typeLabel(c.type)}</span>
           <span>· {relTime(c.updatedAt)}</span>
@@ -257,14 +259,14 @@ export default function Inbox() {
         </p>
       </div>
       <div className="story-actions">
-        <StageChip stage={stageOf(c)} />
+        <StageChip stage={stageOf(c, running.has(c.id))} />
         {c.judgment && (
           <span className="story-score" title={t("설정한 판단 기준의 가중 합계")}>
             {t("추천점수 {n}", { n: c.judgment.total })}
           </span>
         )}
         <div className="toolbar">
-          {stageOf(c).key === "fresh" && (
+          {stageOf(c, running.has(c.id)).key === "fresh" && (
             <button
               className="sm"
               disabled={requested.includes(c.id) || quotaFull}
@@ -517,13 +519,23 @@ export default function Inbox() {
                   </>
                 ) : (
                   <>
-                    <h2>{unread ? t("연결한 소스를 읽지 못했어요") : t("아직 글감이 될 변경이 없어요")}</h2>
+                    <h2>
+                      {unread
+                        ? t("연결한 소스를 읽지 못했어요")
+                        : onlyBlogs
+                          ? t("아직 가져올 블로그 글이 없어요")
+                          : t("아직 글감이 될 변경이 없어요")}
+                    </h2>
                     <p>
                       {unread
                         ? t("연결 관리에서 이유를 확인한 뒤 다시 시도해 주세요.")
-                        : t(
-                            "최근 14일의 릴리스, 최근 7일에 병합된 PR 3개 이상, PR 없이 올린 커밋 5개 이상, 최근 30일의 블로그 글이 글감이 됩니다. 오래 쉰 저장소라면 README를 새로 쓰거나 고쳐 올려 보세요. 소개 글감이 생깁니다.",
-                          )}
+                        : onlyBlogs
+                          ? t(
+                              "연결한 블로그의 피드에 글이 없습니다. 글을 올린 뒤 다시 확인해 주세요. 이미 올린 글이 있다면 블로그 설정에서 RSS 공개 여부를 확인해 주세요.",
+                            )
+                          : t(
+                              "최근 14일의 릴리스, 최근 7일에 병합된 PR 3개 이상, PR 없이 올린 커밋 5개 이상, 최근 30일의 블로그 글이 글감이 됩니다. 오래 쉰 저장소라면 README를 새로 쓰거나 고쳐 올려 보세요. 소개 글감이 생깁니다.",
+                            )}
                     </p>
                     {prHint}
                     <Link to="/connectors">{unread ? t("연결 확인") : t("다른 저장소나 블로그 연결")}</Link>

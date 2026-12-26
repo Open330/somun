@@ -143,12 +143,15 @@ export type Stage = {
 };
 export function stageOf(
   c: Pick<Candidate, "status" | "evidence" | "latestJudgmentId"> & { judgment?: Judgment | null; unpublishedDraftCount?: number },
+  preparing = false,
 ): Stage {
   if (c.status === "dropped") return { key: "dropped", label: t("버림"), tone: "bad" };
   if (c.unpublishedDraftCount && c.status !== "deferred") return { key: "review", label: t("검수 대기"), tone: "ok" };
   if (c.status === "published") return { key: "published", label: t("발행됨"), tone: "ok" };
   if (c.status === "drafted") return { key: "review", label: t("검수 대기"), tone: "ok" };
   if (c.status === "deferred") return { key: "deferred", label: t("보류"), tone: "warn" };
+  // 요약·판단·초안 작업이 도는 동안은 "결과 없음"이 아니라 기다리는 상태다.
+  if (preparing) return { key: "working", label: t("초안 준비 중"), tone: "", busy: true };
   // 수동 모드에서는 새 후보가 판단 없이 쌓인다. 판단이 시작되면 highlights가 생기며 "처리 중"으로 넘어간다.
   if (!c.evidence.highlightsAt) return { key: "fresh", label: t("새 글감"), tone: "" };
   if (!c.latestJudgmentId) return { key: "working", label: t("판단 결과 없음"), tone: "warn" };

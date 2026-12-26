@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { ConnectorsView, Source } from "@shared/types";
+import { blogAddress } from "@shared/blog";
 import { ErrorState, mustHide, Skeleton, StaleNotice, relTime, useLateNotice } from "../components/ui";
 import { del, post, useResource } from "../lib/api";
 import { collectError, collectOutcome, collectStarted, type CollectResponse } from "../lib/collect";
@@ -209,14 +210,18 @@ export default function Connectors() {
             <span className="badge outline">RSS · Atom</span>
           </div>
           <h2>{t("블로그")}</h2>
-          <p>{t("이미 쓴 긴 글을 짧은 소셜 게시글로 이어가세요. 피드에서 최근 30일의 글을 가져옵니다.")}</p>
+          <p>
+            {t(
+              "이미 쓴 긴 글을 짧은 소셜 게시글로 이어가세요. 피드에서 최근 30일의 글을 가져옵니다. 없으면 가장 최근 글 하나를 가져옵니다.",
+            )}
+          </p>
           <form
             onSubmit={(event) => {
               event.preventDefault();
               void run(
                 "blog",
                 async () => {
-                  await post("/sources", { kind: "blog", targets: [feed.trim()], enabled: true });
+                  await post("/sources", { kind: "blog", targets: [blogAddress(feed)], enabled: true });
                   setFeed("");
                 },
                 t("블로그를 연결했습니다. 글감 화면에서 첫 글을 가져와 보세요."),
@@ -226,14 +231,18 @@ export default function Connectors() {
             <label className="field">
               <span>{t("블로그 주소 또는 RSS 주소")}</span>
               <input
-                type="url"
+                type="text"
+                inputMode="url"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 required
                 placeholder="https://blog.example.com"
                 value={feed}
                 onChange={(event) => setFeed(event.target.value)}
               />
             </label>
-            <button type="submit" disabled={busy !== null || !/^https?:\/\//.test(feed.trim())}>
+            <button type="submit" disabled={busy !== null || !feed.trim()}>
               {busy === "blog" ? t("연결 중…") : t("블로그 연결")}
             </button>
           </form>
