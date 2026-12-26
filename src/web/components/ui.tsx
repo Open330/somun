@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Candidate, Judgment } from "@shared/types";
-import { LANGS, type CustomChannel } from "@core/channels";
+import { LANGS, type ChannelSpec, type CustomChannel } from "@core/channels";
 import { dateLocale, getLocale, t } from "../i18n";
 
 /** 라벨 표는 한국어 원문(번역 키)이다. 화면에 쓸 때는 channelLabel·typeLabel처럼 t()를 거친다. */
@@ -26,6 +26,10 @@ export const channelLabel = (channel: string, customChannels: readonly CustomCha
   channel.startsWith("custom_")
     ? (customChannels.find((c) => c.id === channel)?.label ?? t("커스텀 채널"))
     : t(CHANNEL_LABEL[channel] ?? channel);
+
+/** 채널을 처음 켤 때의 언어. 채널의 기본값은 한국어 사용자를 위한 것이라, 다른 언어로 쓰는 사람은 그 화면 언어로 시작한다. */
+export const startingLangs = (spec: Pick<ChannelSpec, "fixedLang" | "defaultLangs">): string[] =>
+  spec.fixedLang || getLocale() === "ko" ? spec.defaultLangs : [getLocale()];
 
 /** 채널 아이콘. 단색 SVG. HN·GN은 사이트 색 사각형 안에 글자. */
 export function ChannelIcon({ channel, size = 16 }: { channel: string; size?: number }) {

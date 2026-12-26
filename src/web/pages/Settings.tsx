@@ -3,7 +3,18 @@ import { useSearchParams } from "react-router-dom";
 import { channelCatalog, LANGS, type ChannelSpec } from "@core/channels";
 import { DEFAULT_MODEL, sameKeyTarget } from "@core/models";
 import type { KeyStatus, SettingsView } from "@shared/types";
-import { channelLabel, CRITERIA, ErrorState, Skeleton, Toast, fmtDate, useLateNotice, useToast, langLabel } from "../components/ui";
+import {
+  channelLabel,
+  CRITERIA,
+  ErrorState,
+  Skeleton,
+  Toast,
+  fmtDate,
+  useLateNotice,
+  useToast,
+  langLabel,
+  startingLangs,
+} from "../components/ui";
 import { api, patch, post, useResource } from "../lib/api";
 import { dateLocale, getLocale, t } from "../i18n";
 import { tr } from "../i18n/rich";
@@ -662,7 +673,7 @@ function ChannelLangRow({ spec, langs, onChange }: { spec: ChannelSpec; langs: s
     <div className="row between wrap channel-lang-row">
       <div className="channel-lang-name">
         <label className="row gap-8">
-          <input type="checkbox" checked={on} onChange={() => onChange(on ? [] : spec.defaultLangs)} />
+          <input type="checkbox" checked={on} onChange={() => onChange(on ? [] : startingLangs(spec))} />
           <b>{spec.id.startsWith("custom_") ? spec.label : channelLabel(spec.id)}</b>
         </label>
         <div className="tiny muted channel-lang-hint">
@@ -692,7 +703,7 @@ function ChannelLangRow({ spec, langs, onChange }: { spec: ChannelSpec; langs: s
               </button>
             ))}
           <input
-            aria-label={t("{channel} 언어 코드 추가", { channel: spec.label })}
+            aria-label={t("{channel} 언어 코드 추가", { channel: spec.id.startsWith("custom_") ? spec.label : channelLabel(spec.id) })}
             className="sm lang-code-input"
             placeholder={t("코드 추가")}
             value={custom}
