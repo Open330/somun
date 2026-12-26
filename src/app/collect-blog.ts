@@ -133,6 +133,16 @@ export function parseFeed(xml: string): FeedItem[] {
   return out;
 }
 
+/** 글에 넣을 주소. 피드가 유입을 세려고 붙인 값(네이버 fromRss, Medium source=rss, utm_*)을 뺀다. 수집한 글을 가리는 주소(ref)에는 쓰지 않는다. */
+export function shareableUrl(raw: string): string {
+  const plain = entities(raw);
+  if (!URL.canParse(plain)) return raw;
+  // 나머지 글자는 그대로 둔다. URL로 다시 쓰면 값 없는 항목(?p)이나 한글 주소가 바뀐다.
+  const [, path, query, hash] = /^([^?#]*)(?:\?([^#]*))?(#.*)?$/s.exec(plain)!;
+  const kept = (query ?? "").split("&").filter((part) => !/^(?:utm_\w+|fromRss)(?:=|$)|^(?:source|trackingCode)=rss(?:-|$)/.test(part)).join("&");
+  return path + (kept ? `?${kept}` : "") + (hash ?? "");
+}
+
 const MAX_FEED_BYTES = 5_000_000;
 /** 피드 하나에서 한 번에 가져올 최신 글 수. 글마다 DB에 쓰므로, 수만 개짜리 피드 하나가 서버를 멈추지 않게 묶는다. */
 const MAX_POSTS = 50;
@@ -204,6 +214,24 @@ function usualFeed(address: string): string {
 }
 
 /**
+ * 주소만 보고 그 블로그의 피드를 아는 서비스. 휴대폰에서 공유한 네이버·티스토리 주소는 페이지가 피드를 알려 주지 않고,
+ * Medium은 페이지를 읽지 못하게 막지만 피드는 열어 둔다. 넣은 주소에 적힌 블로그의 것만 돌려준다.
+ */
+function serviceFeed(address: string): string | undefined {
+  if (!URL.canParse(address)) return undefined;
+  const { hostname, pathname, searchParams } = new URL(address), name = pathname.split("/")[1];
+  if (/^(m\.)?blog\.naver\.com$/.test(hostname)) {
+    const id = searchParams.get("blogId") ?? name;
+    return /^[\w-]+$/.test(id) ? `https://rss.blog.naver.com/${id}.xml` : undefined;
+  }
+  if (hostname.endsWith(".tistory.com") && hostname !== "www.tistory.com") return `https://${hostname}/rss`;
+  if (/^(www\.)?medium\.com$/.test(hostname)) return name?.startsWith("@") ? usualFeed(address) : undefined; // 그 밖의 이름은 간행물인지 서비스 화면인지 알 수 없다.
+  return hostname.endsWith(".medium.com") ? usualFeed(address) : undefined;
+}
+/** 네이버는 없는 블로그에도 제목이 빈 피드를 준다. */
+const hasTitle = (feed: string): boolean => Boolean(tag(feed, "title"));
+
+/**
  * 블로그를 연결할 때 넣은 주소에서 수집할 피드 주소를 찾는다. 피드면 그대로, 웹 페이지면 페이지가 알려 주는 피드를 쓴다.
  * 사이트 첫 화면을 넣었을 때만 흔한 주소(티스토리 등)도 열어 본다. 하위 주소에서 짐작하거나, 없는 블로그라 첫 화면으로
  * 넘어간 곳의 피드를 쓰면 남의 글을 가져올 수 있다.
@@ -211,23 +239,30 @@ function usualFeed(address: string): string {
 export async function resolveFeed(ctx: AppContext, ownerId: string, address: string, signal: AbortSignal): Promise<string> {
   const locale = localeOf(ctx, ownerId);
   const page = await read(ctx, ownerId, address, signal);
+  if ("text" in page && isFeed(page.text)) return address;
+  const known = serviceFeed(address), feed = known && await read(ctx, ownerId, known, signal);
+  if (feed && "text" in feed && isFeed(feed.text) && hasTitle(feed.text)) return known;
   if ("status" in page && [401, 403, 429, 999].includes(page.status)) {
-    const feed = usualFeed(address);
+    const usual = usualFeed(address);
     throw new InvalidInputError(say(locale,
-      `이 블로그는 자동으로 주소를 읽지 못하게 막고 있습니다(HTTP ${page.status}). RSS 주소를 직접 넣어 주세요. 보통 이 주소입니다: ${feed} 열리지 않으면 블로그의 RSS·구독 링크를 확인해 주세요.`,
-      `This blog blocks automatic reading (HTTP ${page.status}). Enter its RSS address instead. It is usually: ${feed} If that doesn't open, look for an RSS or subscribe link on the blog.`));
+      `이 블로그는 자동으로 주소를 읽지 못하게 막고 있습니다(HTTP ${page.status}). RSS 주소를 직접 넣어 주세요. 보통 이 주소입니다: ${usual} 열리지 않으면 블로그의 RSS·구독 링크를 확인해 주세요.`,
+      `This blog blocks automatic reading (HTTP ${page.status}). Enter its RSS address instead. It is usually: ${usual} If that doesn't open, look for an RSS or subscribe link on the blog.`));
   }
   if ("status" in page) {
     const why = page.status ? ` (HTTP ${page.status})` : "";
     throw new InvalidInputError(say(locale, `블로그 주소를 열지 못했습니다${why}. 주소를 확인해 주세요.`, `Couldn't open that blog address${why}. Check it and try again.`));
   }
-  if (isFeed(page.text)) return address;
   const front = new URL(address).pathname === "/", sentToFront = !front && new URL(page.url).pathname === "/";
   const candidates = sentToFront ? [] : advertisedFeeds(page.text, page.url);
-  if (front) candidates.push(...["/rss", "/feed"].map((path) => new URL(path, page.url).href));
   for (const url of candidates) {
     const found = await read(ctx, ownerId, url, signal);
     if ("text" in found && isFeed(found.text)) return url;
+  }
+  if (front) {
+    // 느린 블로그에서도 시간 안에 끝나게 함께 읽고, 앞의 주소를 먼저 쓴다.
+    const usual = ["/rss", "/feed", "/rss.xml", "/feed.xml"].map((path) => new URL(path, page.url).href);
+    const found = (await Promise.all(usual.map((url) => read(ctx, ownerId, url, signal)))).findIndex((r) => "text" in r && isFeed(r.text));
+    if (found >= 0) return usual[found];
   }
   throw new InvalidInputError(say(locale, "이 주소에서 블로그 글 목록(RSS)을 찾지 못했습니다. 블로그 첫 화면 주소나 RSS 주소를 넣어 주세요. 블로그 설정에서 RSS가 꺼져 있을 수도 있습니다.", "Couldn't find a post feed (RSS) at that address. Enter your blog's home page or its RSS address. RSS may also be turned off in your blog settings."));
 }
@@ -256,7 +291,7 @@ export async function collectBlogSource(ctx: AppContext, sourceId: number): Prom
       let inserted = 0;
       for (const s of signals) {
         // 글마다 근거가 다르므로 하나씩 넣는다 (ingestSignals의 evidence는 신호 묶음 공통).
-        const ev: Evidence = { repo: `blog:${host}`, repoUrl: String(s.payload.url), description: String(s.payload.title), readmeExcerpt: s.payload.summary ? String(s.payload.summary) : undefined, releaseNotes: s.payload.summary ? `Blog post: ${s.payload.title}\n\n${s.payload.summary}` : undefined };
+        const ev: Evidence = { repo: `blog:${host}`, repoUrl: shareableUrl(String(s.payload.url)), description: String(s.payload.title), readmeExcerpt: s.payload.summary ? String(s.payload.summary) : undefined, releaseNotes: s.payload.summary ? `Blog post: ${s.payload.title}\n\n${s.payload.summary}` : undefined };
         inserted += ingestSignals(ctx, ownerId, sourceId, [s], {}, ev).inserted;
       }
       summary[feedUrl] = inserted;

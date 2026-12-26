@@ -142,9 +142,10 @@ One process, one SQLite file. No external services.
 ```bash
 nvm install && nvm use          # .nvmrc: Node 22 (same major as CI/Docker)
 npm ci
-cp .env.example .env            # set GITHUB_TOKEN and GEMINI_API_KEYS; SOMUN_ALLOW_ANONYMOUS=true for local
+cp .env.example .env            # set GITHUB_TOKEN, and GEMINI_API_KEYS='{"free-1":"your key"}' (or add a key later in Settings › Model)
 npm run dev                     # API on :8790, web on :5180
 
+# in another terminal, while the server runs
 npm run seed                    # best-practice voice examples (once)
 npm run push -- --sources omp --days 14   # optional: attach session stats (+ first 120 chars of each first prompt)
 ```
@@ -153,7 +154,7 @@ For a test server, set `SOMUN_BLOCK_OUTBOUND=true`: the server then refuses ever
 
 Start with one Korean X draft. Choose the first channel and language in Inbox, then add other channels in Settings after finishing a first draft. Existing saved channel settings are preserved.
 
-Add a GitHub source in Settings (`Open330`, `you/repo`), press **Check now** in the Inbox, and read what it found.
+Connect a repository or a blog in **Connections** (`Open330`, `you/repo`), press **Collect new changes** in the Inbox, and read what it found.
 
 ```bash
 npm run lint && npm run typecheck && npm test && npm run build
