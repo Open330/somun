@@ -186,6 +186,7 @@ export const en: Record<string, string> = {
   "소개 질문 확인": "Introduction question review",
   "이름 표기": "Name spelling",
   "홈페이지 링크": "Homepage link",
+  "글 주소 확인": "Check the article link",
   "초안을 만들 채널과 언어를 먼저 선택해 주세요.": "Choose a channel and language before preparing drafts.",
   "초안을 만들 채널과 언어 선택 →": "Choose a channel and language →",
   "초안 생성 모델 연결 →": "Connect a model for draft generation →",

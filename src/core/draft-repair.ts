@@ -21,7 +21,7 @@ export function isBetterRepair(before: { rule: string; detail?: string }[], afte
   const shorter = after.length === before.length && after.every((issue) => before.some((b) => b.rule === issue.rule)) && (overflow(after) ?? Infinity) < (overflow(before) ?? -Infinity);
   if (!shorter && after.length >= before.length) return false;
   const previous = new Set(before.map((issue) => issue.rule));
-  const grounding = new Set(["numbers_need_review", "claims_need_review", "endorsement_need_review", "author_role_need_review", "no_invented_limit", "repo_name", "avoid_terms", "preferred_link"]);
+  const grounding = new Set(["numbers_need_review", "claims_need_review", "endorsement_need_review", "author_role_need_review", "no_invented_limit", "repo_name", "avoid_terms", "preferred_link", "post_link"]);
   const fewer = after.every(
     (issue) =>
       previous.has(issue.rule) &&
