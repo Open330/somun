@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
 import Products from "./pages/Products";
@@ -78,7 +78,7 @@ it("scrolls the narrow menu to the page that is open", async () => {
     await screen.findByText("Signed-in workspace", {}, { timeout: 10_000 });
     const bar = container.querySelector(".topbar")!;
     fireEvent.click(bar.querySelector('a[href="/settings"]')!);
-    expect(bar.scrollLeft).toBe(290);
+    await waitFor(() => expect(bar.scrollLeft).toBe(290));
   } finally {
     for (const spy of [...spies, width]) spy.mockRestore();
   }
