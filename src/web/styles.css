@@ -787,7 +787,7 @@ button.chip { min-height: 28px; }
 .post-help { font-size: 12px; }
 .step-post .publication-form { margin-top: 12px; }
 /* 링크 칸은 주소가 보이도록 한 줄을 다 쓴다. 계정·시각은 다음 줄에 두고, 시각이 잘릴 만큼 좁으면 버튼을 한 줄 더 내린다. */
-@media (min-width: 641px) { .publication-form { flex-wrap: wrap; } .publication-form label { flex-basis: 210px; } .publication-form label:first-child { flex-basis: 100%; } }
+@media (min-width: 641px) { .publication-form { flex-wrap: wrap; } .publication-form label { flex-basis: 240px; } .publication-form label:first-child { flex-basis: 100%; } }
 .source-evidence { max-height: 440px; overflow: auto; overflow-wrap: anywhere; font-size: 13px; line-height: 1.65; }
 .source-evidence section + section { margin-top: 18px; }
 .source-evidence h3 { display: flex; align-items: center; gap: 8px; margin: 10px 0 6px; font-size: 12px; color: var(--muted); }
