@@ -129,3 +129,30 @@ test("접혀서 보이지 않는 버튼은 자리를 막지 않는다", () => {
     else delete proto.checkVisibility;
   }
 });
+
+test("휴대폰 키보드가 올라와 있으면 그 위에 뜨고, 나중에 올라와도 비킨다", () => {
+  vi.useFakeTimers();
+  const view = { scale: 1, offsetTop: 0, height: 400 };
+  vi.stubGlobal("visualViewport", view);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const b = box(0, this.style.top ? parseFloat(this.style.top) : window.innerHeight - 70, 343, 46);
+    return { ...b, width: 343, height: 46 } as DOMRect;
+  });
+  try {
+    const { rerender } = render(<Toast msg="저장했습니다." />);
+    const toast = screen.getByRole("status");
+    expect(toast.style.top).toBe("330px");
+    view.height = 300;
+    act(() => vi.advanceTimersByTime(200));
+    expect(toast.style.top).toBe("230px");
+    // 키보드가 없거나 손으로 확대한 화면이면 평소 자리.
+    view.height = window.innerHeight;
+    rerender(<Toast msg="다시 저장했습니다." />);
+    expect(toast.style.top).toBe("");
+    Object.assign(view, { scale: 2, height: window.innerHeight / 2 });
+    rerender(<Toast msg="또 저장했습니다." />);
+    expect(toast.style.top).toBe("");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
