@@ -54,6 +54,13 @@ export default function Candidate() {
   const [busy, setBusy] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState(false);
   const [generationNotice, showGenerationNotice] = useState<{ text: string; error?: boolean; channels?: boolean } | null>(null);
+  const preparing = jobs.some((job) => job.candidateId === cid && (job.status === "pending" || job.status === "claimed"));
+  // 요청한 준비가 끝나면 "요청했습니다" 안내를 지운다. 바로 아래에 뜨는 실패나 완성된 초안과 어긋난다.
+  const wasPreparing = useRef(false);
+  useEffect(() => {
+    if (wasPreparing.current && !preparing) showGenerationNotice((notice) => (notice?.error ? notice : null));
+    wasPreparing.current = preparing;
+  }, [preparing]);
   const switchDraft = (change: () => void) => {
     if (!unsaved || window.confirm(t("저장하지 않은 수정 내용이 있습니다. 내용을 버리고 이동할까요?"))) change();
   };
@@ -124,7 +131,6 @@ export default function Candidate() {
   const { candidate: c, judgments, publications, profile, told, consistency } = data;
   const j = judgments[0];
   const e = c.evidence;
-  const preparing = jobs.some((job) => job.candidateId === cid && (job.status === "pending" || job.status === "claimed"));
   const stage = stageOf({ ...c, judgment: j, unpublishedDraftCount: data.unpublishedDraftCount }, preparing);
   // 블로그 글에는 README·데모·제품 프로필이 없다. 저장소용 안내를 보이지 않는다.
   const isBlog = blogHost(c.repo) !== undefined;

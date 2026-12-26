@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Draft } from "../../shared/types";
 import { DEFAULT_SETTINGS } from "../../app/settings";
@@ -91,4 +91,31 @@ it("tells someone with only a blog what to do about an empty feed, without repos
   const { container } = show(createElement(Inbox));
   expect(screen.getByText("아직 가져올 블로그 글이 없어요")).toBeTruthy();
   expect(container.querySelector(".next-action")!.textContent).not.toMatch(/README|PR|릴리스/);
+});
+
+it.each([
+  ["the inbox", "/", "/", Inbox, "/jobs/status", ".story-row button"],
+  ["the story", "/c/:id", "/c/1", Candidate, "/jobs/status?candidateId=1", ".cand-main button.primary"],
+] as const)("removes the request notice in %s once the requested preparation has ended", async (_, path, at, page, status, button) => {
+  post.mockResolvedValue({ started: "x:ko" });
+  resources.set("/candidates/1", { candidate, judgments: [], drafts: [], publications: [], told: [], consistency: [] });
+  let refresh!: () => void;
+  const Page = () => {
+    const [, tick] = useState(0);
+    refresh = () => tick((n) => n + 1);
+    return createElement(page);
+  };
+  show(createElement(Page), at, path);
+  const jobs = async (list: object[]) => {
+    resources.set(status, list);
+    await act(async () => refresh());
+  };
+  await jobs([]);
+  fireEvent.click(document.querySelector<HTMLButtonElement>(button)!);
+  const notice = () => screen.queryByText(/^초안 준비를 요청했습니다/);
+  await waitFor(() => expect(notice()).toBeTruthy());
+  await jobs([job]);
+  expect(notice()).toBeTruthy();
+  await jobs([{ ...job, status: "failed", error: "offline" }]);
+  expect(notice()).toBeNull();
 });

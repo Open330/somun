@@ -1,5 +1,5 @@
 import { enabledTargets } from "@core/channels";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { CandidateListItem, JobProgress, ModelAvailability, PrProgress, SettingsView, Source, WeeklyPickView } from "@shared/types";
 import { ErrorState, mustHide, Section, Skeleton, StageChip, StaleNotice, relTime, stageOf, typeLabel } from "../components/ui";
@@ -52,9 +52,22 @@ export default function Inbox() {
     [jobs],
   );
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error?: boolean; model?: boolean; channels?: boolean; collected?: number } | null>(
-    null,
-  );
+  const [message, setMessage] = useState<{
+    text: string;
+    error?: boolean;
+    model?: boolean;
+    channels?: boolean;
+    collected?: number;
+    awaits?: number;
+  } | null>(null);
+  // 요청한 준비가 끝나면 "요청했습니다" 안내를 지운다. 목록에 뜨는 실패나 완성된 초안과 어긋난다.
+  const awaits = message?.awaits;
+  const started = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (awaits === undefined) return;
+    if (running.has(awaits)) started.current = awaits;
+    else if (started.current === awaits) setMessage(null);
+  }, [awaits, running]);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [requested, setRequested] = useState<number[]>([]);
@@ -154,10 +167,12 @@ export default function Inbox() {
     }
     setRequested((ids) => [...ids, id]);
     setMessage(null);
+    started.current = undefined;
     try {
       await post("/candidates/judge", { ids: [id] });
       setMessage({
         text: t("초안 준비를 요청했습니다. 결과가 도착하면 목록이 갱신됩니다. 오래 기다리면 글감을 열어 상태를 확인해 주세요."),
+        awaits: id,
       });
       reload();
     } catch (err) {
