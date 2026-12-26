@@ -150,8 +150,14 @@ function* linkTags(markup: string): Generator<Record<string, string | undefined>
 }
 const isAlternate = (link: { rel?: string }): boolean => /\balternate\b/i.test(link.rel ?? "");
 
-export function parseFeed(xml: string): FeedItem[] {
-  const out: FeedItem[] = [];
+/** 태그마다 접두사를 붙인 Atom(<a:feed><a:entry>). 맨 바깥 태그의 접두사만 떼어 보통 Atom으로 읽는다. */
+function withoutPrefix(xml: string): string {
+  const root = /<[a-z][^\s<>]*/i.exec(stripComments(xml.slice(0, 10_000)))?.[0], prefix = /^<([\w.-]+):feed$/i.exec(root ?? "")?.[1];
+  return prefix ? xml.replaceAll(`<${prefix}:`, "<").replaceAll(`</${prefix}:`, "</") : xml;
+}
+
+export function parseFeed(source: string): FeedItem[] {
+  const out: FeedItem[] = [], xml = withoutPrefix(source);
   const isAtom = /<feed[\s>]/i.test(xml) && !/<rss[\s>]/i.test(xml);
   const blocks = blocksOf(xml, isAtom ? "entry" : "item");
   for (const b of blocks) {
@@ -199,9 +205,9 @@ export async function readCapped(r: Response, max: number): Promise<string | nul
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** 주석, 스크립트, 스타일, 제목을 뺀 본문. 그 안의 글자는 태그가 아니다. 다른 태그의 속성값에 적힌 <script>도 태그가 아니다. */
+/** 주석, 스크립트, 스타일, 제목을 뺀 본문. 그 안의 글자는 태그가 아니다. 스스로 닫은 <title />에는 안이 없다. 다른 태그의 속성값에 적힌 <script>도 태그가 아니다. */
 function markupOf(text: string): string {
-  const open = new RegExp(`<!--(-?>)?|<(script|style|title)(?=[\\s>])|<[a-z]${INSIDE}`, "gi");
+  const open = new RegExp(`<!--(-?>)?|<title\\s+/>|<(script|style|title)(?=[\\s>])|<[a-z]${INSIDE}`, "gi");
   let out = "", at = 0;
   for (let m = open.exec(text); m; m = open.exec(text)) {
     const comment = m[0].startsWith("<!--");
@@ -320,7 +326,9 @@ export async function collectBlogSource(ctx: AppContext, sourceId: number): Prom
       if ("status" in r || !isFeed(r.text)) { summary[feedUrl] = -1; continue; }
       const host = new URL(feedUrl).host;
       const posts = parseFeed(r.text).sort((a, b) => b.publishedAt - a.publishedAt);
-      const recent = posts.filter((i) => i.publishedAt >= since).slice(0, MAX_POSTS);
+      // 분류마다 같은 글을 다시 싣는 피드가 있다. 먼저 한 번씩만 남겨야 다른 글이 개수 제한에 밀리지 않는다.
+      const seen = new Set<string>();
+      const recent = posts.filter((i) => i.publishedAt >= since && !seen.has(i.url) && seen.add(i.url)).slice(0, MAX_POSTS);
       // 한 달 넘게 쉰 블로그도 첫 글을 만들어 볼 수 있어야 한다. 가져온 글이 하나도 없을 때만 가장 최근 글 하나를 가져온다.
       const items = recent.length || collectedBefore(ctx, ownerId, posts) ? recent : posts.slice(0, 1);
       const signals: IncomingSignal[] = items.map((i) => ({ kind: "blog_post", repo: `blog:${host}`, ref: `blog:${i.url}`, title: i.title, payload: { title: i.title, url: i.url, summary: i.summary }, occurredAt: i.publishedAt }));

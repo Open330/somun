@@ -16,6 +16,14 @@ describe("parseFeed", () => {
     expect(i.url).toBe("https://x.dev/a");
     expect(i.summary).toBe("s");
   });
+  it("reads Atom whose tags carry a namespace prefix", () => {
+    const xml = `<?xml version="1.0"?><!-- <b:feed> --><a:feed xmlns:a="http://www.w3.org/2005/Atom"><a:title>Blog</a:title><a:entry><a:title type="html">A &lt;b&gt;1&lt;/b&gt;</a:title><a:link rel="alternate" href="https://x.dev/a"/><a:published>2026-09-16T00:00:00Z</a:published><a:summary>s</a:summary></a:entry></a:feed>`;
+    expect(parseFeed(xml)).toEqual([{ title: "A 1", url: "https://x.dev/a", publishedAt: Date.parse("2026-09-16T00:00:00Z"), summary: "s" }]);
+  });
+  it("leaves an RSS feed alone when only an inner tag is called feed", () => {
+    const xml = `<rss><channel><m:feed>x</m:feed><item><m:title>wrong</m:title><title>right</title><link>https://x.dev/a</link><pubDate>Mon, 15 Sep 2026 10:00:00 GMT</pubDate></item></channel></rss>`;
+    expect(parseFeed(xml)[0].title).toBe("right");
+  });
   it("picks an Atom entry's own page over its other links, whatever the attribute order", () => {
     const xml = `<feed><entry><title>A</title><link rel="self" href="https://x.dev/a.xml"/><link href='https://x.dev/a?x=1&amp;y=2' rel='alternate'/><published>2026-09-16T00:00:00Z</published></entry></feed>`;
     expect(parseFeed(xml)[0].url).toBe("https://x.dev/a?x=1&amp;y=2");
