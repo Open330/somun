@@ -628,3 +628,14 @@ describe("approved one-liner on X: weighted length, link and language", () => {
     expect(rule(x(`Tool 소개.\n${LINK}`, facts("ko-KR", { ko: "Tool 소개." })), "approved_line")?.detail).toBe("Tool 소개.");
   });
 });
+
+it("reads a Korean unit whatever particle or ending follows it", () => {
+  const source = "이미지를 만드는 데 평균 11분이 걸렸고, 바꾼 뒤 평균은 4분 40초였습니다. 시험은 3시간짜리였습니다. 3만명이 씁니다.";
+  expect(unsupportedNumbers("배포 시간을 11분에서 4분 40초로 줄였습니다.", source)).toEqual([]);
+  expect(unsupportedNumbers("11분까지 걸리던 일이 4분 40초면 끝납니다. 3시간 동안 시험했고 3만 명이 씁니다.", source)).toEqual([]);
+  // 단위가 다르면 여전히 다른 주장이다.
+  expect(unsupportedNumbers("평균 40분입니다.", source)).toEqual(["40min"]);
+  expect(unsupportedNumbers("4시간이었습니다.", source)).toEqual(["4h"]);
+  // 단위로 시작하는 다른 낱말은 단위가 아니다.
+  expect(numberTokens("3 분기 실적, 5 분야, 2 초기 설정")).toEqual(["3", "5", "2"]);
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { trackLinks, trackLinksWithin } from "./links.js";
+import { linkOnOwnLine, trackLinks, trackLinksWithin } from "./links.js";
 import { postLength } from "./post-length.js";
 
 describe("trackLinks", () => {
@@ -89,4 +89,20 @@ describe("tracking link destinations", () => {
     tracked.searchParams.delete("ct");
     expect(tracked.href).toBe(original);
   });
+});
+
+describe("linkOnOwnLine", () => {
+  const url = "https://blog.example/posts/image-cache";
+  it("moves a link written after the last sentence to its own paragraph", () => {
+    expect(linkOnOwnLine(`원격 캐시를 끄고 배포를 줄였습니다. 빌드 기기가 한 대일 때만 통합니다. ${url}`)).toBe(`원격 캐시를 끄고 배포를 줄였습니다. 빌드 기기가 한 대일 때만 통합니다.\n\n${url}`);
+    expect(linkOnOwnLine(`Failed webhooks are retried twice instead of ten times ${url}\n`)).toBe(`Failed webhooks are retried twice instead of ten times\n\n${url}`);
+  });
+  it.each([
+    `원격 캐시를 끄고 배포를 줄였습니다.\n\n${url}`,
+    `원격 캐시를 끄고 배포를 줄인 과정을 적었습니다. 원문: ${url}`,
+    `배포를 줄인 과정\n- 자세한 측정값과 설정은 여기에 있습니다 ${url}`,
+    `원격 캐시를 끈 이유(${url})를 적었습니다.`,
+    `원격 캐시를 끄고 배포를 줄인 과정입니다 https://a.example 그리고 ${url}`,
+    "링크가 없는 글입니다.",
+  ])("leaves %s", (body) => expect(linkOnOwnLine(body)).toBe(body));
 });

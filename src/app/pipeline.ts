@@ -23,7 +23,7 @@ import { voiceGuideFor } from "../core/voice.js";
 import { readmeOnlyIntroduction } from "../core/condition-review.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { blogHost } from "../shared/blog.js";
-import { fixPostLink } from "../core/links.js";
+import { fixPostLink, linkOnOwnLine } from "../core/links.js";
 
 /**
  * LLM 파이프라인: 후보 new → digest(원자료→highlights) → judge(highlights만) → draft(채널별).
@@ -385,11 +385,11 @@ export function enqueueJob(ctx: AppContext, ownerId: string, kind: JobKind, cand
 }
 
 /** 초안 하나의 린트. 저장할 때와 생성 직후 보정할 때 같은 기준을 쓴다. */
-/** 블로그 글을 알리는 초안에서 모델이 틀리게 옮긴 글 주소를 바로잡는다. 블로그 글이 아니거나 사용자가 편집을 지시했으면 그대로 둔다. */
+/** 블로그 글을 알리는 초안에서 모델이 틀리게 옮긴 글 주소를 바로잡고 문장 끝의 링크를 따로 둔다. 블로그 글이 아니거나 사용자가 편집을 지시했으면 그대로 둔다. */
 export function withPostLink(ctx: AppContext, ownerId: string, candidateId: number, body: string, editorInstruction?: string): string {
   if (editorInstruction?.trim()) return body;
   const c = getCandidateRow(ctx, ownerId, candidateId);
-  return blogHost(c.repo) === undefined ? body : fixPostLink(body, (c.evidence as Evidence).repoUrl ?? "");
+  return blogHost(c.repo) === undefined ? body : fixPostLink(linkOnOwnLine(body), (c.evidence as Evidence).repoUrl ?? "");
 }
 
 export function lintDraftFor(ctx: AppContext, ownerId: string, candidateId: number, channel: Channel, title: string | undefined, body: string, purpose?: DraftPurpose | null, writing: { language?: string; editorInstruction?: string; readmeOnly?: boolean; /** 작업을 만들 때 요구한 승인 문장. 그 사이 프로필이 바뀌어도 모델에게 요구한 문장으로 검사한다. */ approvedLine?: string } = {}) {
