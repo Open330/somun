@@ -51,3 +51,17 @@ test("새 알림마다 자리를 다시 정한다", () => {
   expect(screen.getByRole("status").style.top).toBe("");
   expect(screen.getByRole("status").style.bottom).toBe("");
 });
+
+test("입력칸 이름도 덮지 않는다", () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const b = this.className === "toast" ? box(400, window.innerHeight - 70, 400, 46) : box(400, window.innerHeight - 80, 200, 60);
+    return { ...b, width: b.right - b.left, height: b.bottom - b.top } as DOMRect;
+  });
+  render(
+    <>
+      <label>게시한 계정</label>
+      <Toast msg="복사했습니다." />
+    </>,
+  );
+  expect(screen.getByRole("status").style.top).toBe("24px");
+});

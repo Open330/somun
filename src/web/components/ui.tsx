@@ -501,7 +501,7 @@ export function Toast({ msg }: { msg: string | null }) {
     const el = box.current;
     if (!el) return;
     el.style.top = el.style.bottom = "";
-    const taken = [...document.querySelectorAll("button, a[href], input, select, textarea, summary, [role=alert]")]
+    const taken = [...document.querySelectorAll("button, a[href], input, select, textarea, summary, label, [role=alert]")]
       .map((x) => x.getBoundingClientRect())
       .filter((r) => r.width > 0 && r.height > 0);
     const bar = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
