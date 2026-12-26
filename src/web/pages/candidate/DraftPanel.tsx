@@ -8,6 +8,7 @@ import type { ConditionReviewState, Draft, Evidence, Publication } from "@shared
 import { LintBadges, Menu, REASONS, lintDetail } from "../../components/ui";
 import { ChannelPreview, WordDiff } from "../../components/preview";
 import { del, patch, post, useResource } from "../../lib/api";
+import { clipboardAvailable, copyText } from "../../lib/clipboard";
 import { postLink } from "../../lib/post-link";
 import { useAuth } from "../../lib/auth/context";
 import { linkTargets } from "../../lib/link-target";
@@ -325,11 +326,15 @@ export default function DraftPanel({
           return;
         }
         try {
-          await (clip ?? navigator.clipboard.writeText(text));
+          await (clip ?? copyText(text));
           copied = true;
           lastCopied = Math.max(lastCopied, ticket);
         } catch {
-          report(t("저장했지만 복사하지 못했습니다. 복사를 한 번 더 눌러 주세요."));
+          report(
+            clipboardAvailable()
+              ? t("저장했지만 복사하지 못했습니다. 복사를 한 번 더 눌러 주세요.")
+              : t("저장했지만 브라우저가 이 주소에서 복사를 막았습니다. 글을 직접 선택해 복사하거나 https 주소로 접속해 주세요."),
+          );
           return;
         }
         // 복사 사이 다른 탭에서 고친 판을 덮어쓰거나 그 판에 복사를 기록하지 않는다.
@@ -870,9 +875,7 @@ export default function DraftPanel({
                 className="ghost sm"
                 onClick={async () => {
                   try {
-                    await navigator.clipboard.writeText(
-                      (postDraft.purpose === "introduction" ? homepage || sourceLink : sourceLink || homepage)!,
-                    );
+                    await copyText((postDraft.purpose === "introduction" ? homepage || sourceLink : sourceLink || homepage)!);
                     showToast(t("링크를 복사했습니다."));
                   } catch {
                     setActionError(t("링크를 복사하지 못했습니다."));

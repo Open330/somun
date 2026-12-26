@@ -107,6 +107,9 @@ export const en: Record<string, string> = {
   "수정량은 실제 복사한 초안만 집계합니다. 링크만 등록한 글과 외부에서의 수정은 포함하지 않습니다.":
     "Editing statistics include only drafts actually copied. Link-only registrations and edits outside Somun are excluded.",
   "채널 선택": "Select a channel",
+  "저장했지만 브라우저가 이 주소에서 복사를 막았습니다. 글을 직접 선택해 복사하거나 https 주소로 접속해 주세요.":
+    "Saved, but the browser blocked copying at this address. Select the text and copy it yourself, or open somun over https.",
+  "복사하지 못했습니다. 명령을 직접 선택해 복사해 주세요.": "Couldn't copy. Select the command and copy it yourself.",
   "채널별 · 7일 스타 관측": "By channel · 7-day star observations",
   "문체별 · 7일 스타 관측": "By style · 7-day star observations",
   "누적 반응 평균 {n}": "Average cumulative reactions {n}",
