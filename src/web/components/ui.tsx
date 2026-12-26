@@ -564,6 +564,15 @@ export function useToast(): [string | null, (m: string) => void] {
   return [msg, show];
 }
 
+/** 버튼은 아래에, 결과 안내는 화면 맨 위에 있을 때 쓴다. 안내가 화면 밖이면 보이는 곳까지 올린다(이미 보이면 움직이지 않는다). */
+export function useShowNotice(notice: object | string | null) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (notice) box.current?.scrollIntoView?.({ block: "nearest" });
+  }, [notice]);
+  return box;
+}
+
 /** 화면을 떠난 뒤 온 결과를 알리는 앱 전체 알림. 화면 안의 결과는 그 화면의 useToast로 보인다. */
 const AppToast = createContext<(m: string) => void>(() => undefined);
 export const useAppToast = () => useContext(AppToast);

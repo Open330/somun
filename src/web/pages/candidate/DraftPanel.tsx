@@ -5,7 +5,7 @@ import { channelSpec, composeLink, draftChannelSpec, submittedTitle, type Channe
 import { trackLinksWithin } from "@core/links";
 import { blogHost } from "@shared/blog";
 import type { ConditionReviewState, Draft, Evidence, Publication } from "@shared/types";
-import { LintBadges, Menu, REASONS, lintDetail } from "../../components/ui";
+import { LintBadges, Menu, REASONS, lintDetail, useShowNotice } from "../../components/ui";
 import { ChannelPreview, WordDiff } from "../../components/preview";
 import { del, patch, post, useResource } from "../../lib/api";
 import { clipboardAvailable, copyText } from "../../lib/clipboard";
@@ -169,11 +169,7 @@ export default function DraftPanel({
   const [action, setAction] = useState<string | null>(null);
   const here = useHere();
   const [actionError, setActionError] = useState<string | null>(null);
-  const errorNotice = useRef<HTMLDivElement>(null);
-  // 버튼은 긴 카드 아래에, 안내는 맨 위에 있다. 화면 밖이면 보이는 곳까지 올린다(이미 보이면 움직이지 않는다).
-  useEffect(() => {
-    if (actionError) errorNotice.current?.scrollIntoView?.({ block: "nearest" });
-  }, [actionError]);
+  const errorNotice = useShowNotice(actionError);
   // 원문 조건을 확인하지 않아 멈춘 복사. 확인하면 복사 버튼으로 돌려보낸다.
   const [conditionHold, setConditionHold] = useState<{ id: number; message: string } | null>(null);
   const copyButton = useRef<HTMLButtonElement>(null);

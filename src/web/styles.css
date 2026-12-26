@@ -468,7 +468,7 @@ button.active { border-color: var(--accent); color: var(--accent); }
 details.low-score { margin-top: 8px; }
 details.low-score summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 6px 0; }
 .story-meta button.ghost.sm { padding: 0 6px; font-size: 12px; }
-.inline-notice { margin: 0 0 20px; padding: 14px 18px; display: flex; align-items: center; gap: 14px; border: 1px solid var(--line); background: var(--accent-soft); border-radius: 10px; font-size: 13px; }
+.inline-notice { scroll-margin: 72px 0 24px; margin: 0 0 20px; padding: 14px 18px; display: flex; align-items: center; gap: 14px; border: 1px solid var(--line); background: var(--accent-soft); border-radius: 10px; font-size: 13px; }
 .inline-notice > span { flex: 1; }
 .inline-notice.is-error { background: var(--danger-soft); }
 .inline-notice a { white-space: nowrap; }

@@ -20,6 +20,7 @@ import {
   stageOf,
   useAppToast,
   useToast,
+  useShowNotice,
 } from "../components/ui";
 import { GenerationStatus } from "../components/GenerationStatus";
 import { post, useResource } from "../lib/api";
@@ -54,6 +55,7 @@ export default function Candidate() {
   const [busy, setBusy] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState(false);
   const [generationNotice, showGenerationNotice] = useState<{ text: string; error?: boolean; channels?: boolean } | null>(null);
+  const generationBox = useShowNotice(generationNotice?.error ? generationNotice : null);
   const preparing = jobs.some((job) => job.candidateId === cid && (job.status === "pending" || job.status === "claimed"));
   // 요청한 준비가 끝나면 "요청했습니다" 안내를 지운다. 바로 아래에 뜨는 실패나 완성된 초안과 어긋난다.
   const wasPreparing = useRef(false);
@@ -363,7 +365,11 @@ export default function Candidate() {
         </div>
       )}
       {generationNotice && (
-        <div className={`inline-notice ${generationNotice.error ? "is-error" : ""}`} role={generationNotice.error ? "alert" : "status"}>
+        <div
+          className={`inline-notice ${generationNotice.error ? "is-error" : ""}`}
+          role={generationNotice.error ? "alert" : "status"}
+          ref={generationBox}
+        >
           <span>{generationNotice.text}</span>
           <Link to={generationNotice.channels ? "/settings?tab=channels" : "/settings?tab=model"}>
             {generationNotice.channels ? t("채널 선택하기") : t("모델 설정 확인")}

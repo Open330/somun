@@ -13,6 +13,7 @@ import {
   relTime,
   stageOf,
   typeLabel,
+  useShowNotice,
 } from "../components/ui";
 import { ApiError, patch, post, useResource } from "../lib/api";
 import { collectError, collectOutcome, collectStarted, type CollectResponse } from "../lib/collect";
@@ -79,6 +80,8 @@ export default function Inbox() {
     if (running.has(awaits)) started.current = awaits;
     else if (started.current === awaits) setMessage(null);
   }, [awaits, running]);
+  // 준비 요청이 되면 그 글감에 상태가 보이니 화면을 옮기지 않는다.
+  const notice = useShowNotice(awaits === undefined ? message : null);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [requested, setRequested] = useState<number[]>([]);
@@ -355,7 +358,7 @@ export default function Inbox() {
         )}
       </header>
       {message && (
-        <div className={`inline-notice ${message.error ? "is-error" : ""}`} role={message.error ? "alert" : "status"}>
+        <div className={`inline-notice ${message.error ? "is-error" : ""}`} role={message.error ? "alert" : "status"} ref={notice}>
           {/* 가져온 변경이 아직 글감이 되지 않았으면 고르라고 하지 않는다. */}
           <span>{message.collected && firstUse ? t("새 변경 {n}건을 가져왔습니다.", { n: message.collected }) : message.text}</span>
           {message.error &&
