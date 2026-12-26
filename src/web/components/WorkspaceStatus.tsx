@@ -13,6 +13,17 @@ export const JOB_LABELS: Record<JobProgress["kind"], string> = {
   profile: "프로젝트 프로필 만들기",
 };
 
+/** 서버는 다시 시도할 시각을 UTC로 저장한다. 보는 사람의 시간대로 바꿔 보여 준다. */
+export const jobError = (error?: string): string =>
+  error
+    ? t(error).replace(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC/g, (raw, day: string, time: string) => {
+        const at = new Date(`${day}T${time}:00Z`);
+        return Number.isNaN(at.getTime())
+          ? raw
+          : at.toLocaleString(dateLocale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      })
+    : t("작업을 완료하지 못했습니다.");
+
 const OPEN_EVENT = "somun:open-work-status";
 export const openWorkspaceStatus = () => window.dispatchEvent(new Event(OPEN_EVENT));
 
@@ -207,7 +218,7 @@ export function WorkStatusPanel({ state, candidates }: { state: WorkspaceState; 
               )}
               {job.status === "failed" && (
                 <div className="stack">
-                  <p className="small">{job.error ? t(job.error) : t("작업을 완료하지 못했습니다.")}</p>
+                  <p className="small">{jobError(job.error)}</p>
                   <div className="row wrap">
                     <button className="sm" disabled={retrying !== null} onClick={() => void retry(job.id)}>
                       {retrying === job.id ? t("접수 중…") : t("다시 시도")}

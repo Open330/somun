@@ -22,7 +22,7 @@ const FILTERS: [Filter, string][] = [
 ];
 /** 판단이 아직 진행 중인 글감은 확인할 것이 아니라 기다릴 것이다. 작업이 끝났는데 결과가 없을 때만 "확인 필요"로 보낸다. */
 const category = (c: CandidateListItem, running: Set<number>): Exclude<Filter, "all"> => {
-  const key = stageOf(c).key;
+  const key = stageOf(c, running.has(c.id)).key;
   if (key === "working" && running.has(c.id)) return "fresh";
   return key === "published" || key === "dropped" ? "archived" : key === "working" || key === "ask" ? "attention" : key;
 };
@@ -346,7 +346,7 @@ export default function Inbox() {
           </button>
         </div>
       )}
-      <GenerationStatus onChange={reload} compact />
+      <GenerationStatus onChange={reload} candidateTitles={Object.fromEntries((rows ?? []).map((c) => [c.id, c.title]))} compact />
       {firstPreparation && settings && (
         <div className="card mb-14">
           <label className="field">

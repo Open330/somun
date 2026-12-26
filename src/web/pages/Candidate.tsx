@@ -428,7 +428,7 @@ export default function Candidate() {
                             `${live.length}/${ls.length}`,
                             t("언어 {total}개 중 {n}개 초안 있음", { total: ls.length, n: live.length }),
                           ]
-                        : busy === "draft" || stage.busy
+                        : busy === "draft"
                           ? ["busy", "◷", t("쓰는 중")]
                           : ["empty", "−", t("초안 없음")];
               return (

@@ -186,3 +186,13 @@ it("starts a quiet blog with its latest post, once", async () => {
   await send("/collect");
   expect(titles().sort()).toEqual(["fresh", "latest"]);
 });
+
+it("starts each quiet blog on a shared host", async () => {
+  const old = new Date(Date.now() - 60 * 86400e3).toUTCString();
+  for (const name of ["a", "b"]) {
+    pages[`https://blog.test/feed/${name}`] = `<rss><channel><item><title>${name}</title><link>https://blog.test/${name}/1</link><pubDate>${old}</pubDate></item></channel></rss>`;
+    await connect(`https://blog.test/feed/${name}`);
+    await send("/collect");
+  }
+  expect(ctx.db.select().from(schema.candidates).all().map((c) => c.title).sort()).toEqual(["a", "b"]);
+});

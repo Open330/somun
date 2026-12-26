@@ -194,7 +194,8 @@ export function retryGeneration(ctx: AppContext, ownerId: string, id: number): n
     // 단, 첫 소개로 실패한 초안인데 그 뒤에 저장소를 알렸다면(복사·게시) 낡은 첫 소개 대신 지금 상태로 다시 만든다.
     // 편집 지시는 저장된 프롬프트에서 되찾아 그대로 넘긴다.
     const storedPurpose = draftPurposeOf(job.meta, job.user);
-    if (job.kind === "draft" && job.channel && job.lang && storedPurpose === "introduction" && announcedSince(ctx, ownerId, job.candidateId, job.createdAt, job.channel as Channel)) {
+    // 블로그 글을 제품 소개로 쓰던 예전 요청도 지금 기준으로 다시 만든다.
+    if (job.kind === "draft" && job.channel && job.lang && storedPurpose === "introduction" && (blogHost(candidate.repo) !== undefined || announcedSince(ctx, ownerId, job.candidateId, job.createdAt, job.channel as Channel))) {
       return enqueueJob(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, buildPrompt(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, { introduction: false, instruction: instructionOf(job.user, job.meta) }), job.continuation ?? undefined);
     }
     const prompt = job.kind === "draft" ? { editorInstruction: instructionOf(job.user, job.meta) ?? "", approvedLine: job.meta?.approvedLine, draftPurpose: storedPurpose, sourceExcerpt: job.meta?.sourceExcerpt, sourceScope: job.meta?.sourceScope, system: job.system, user: job.user, schema: JSON.parse(job.schemaJson), schemaName: job.kind } : buildPrompt(ctx, ownerId, job.kind as JobKind, job.candidateId);

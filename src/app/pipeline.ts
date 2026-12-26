@@ -195,6 +195,11 @@ export function lacksMaterial(repo: string, evidence: Evidence): boolean {
   return blogHost(repo) === undefined && !evidence.highlights?.some((text) => text.trim());
 }
 
+/** 피드가 제목만 준 블로그 글. 사람이 시킬 때만 쓴다(자동으로 쓰면 제목에서 내용을 지어내기 쉽다). 요약이 제목을 되풀이했을 수 있어 요약은 보지 않는다. */
+export function titleOnlyPost(repo: string, evidence: Evidence): boolean {
+  return blogHost(repo) !== undefined && !evidence.readmeExcerpt?.trim();
+}
+
 /**
  * 명시한 선택이 없으면 같은 채널·언어의 최신 유효 초안 목적을 이어받는다.
  * 단, 같은 채널에 실제 게시했다고 확인했다면 다시 쓰는 목적은 업데이트다.
@@ -419,7 +424,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     if (!digestCurrent(getCandidateRow(ctx, ownerId, c.id))) return { kind: "digest", highlights: highlights.length, staleDigest: true };
     recordHighlights(ctx, ownerId, c.repo, c.id, highlights, c.key, now);
     if (continuation) {
-      if (!lacksMaterial(c.repo, { ...ev, highlights })) for (const t of continuation.targets) queueStep(ctx, ownerId, "draft", c.id, t.channel, t.lang, { instruction: continuation.instruction, introduction: continuation.introduction, automatic: true, background: continuation.background });
+      if (!lacksMaterial(c.repo, { ...ev, highlights }) && !(continuation.background && titleOnlyPost(c.repo, ev))) for (const t of continuation.targets) queueStep(ctx, ownerId, "draft", c.id, t.channel, t.lang, { instruction: continuation.instruction, introduction: continuation.introduction, automatic: true, background: continuation.background });
     } else next("judge");
     return { kind: "digest", highlights: highlights.length };
   }
@@ -432,12 +437,12 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     // 모델이 실제로 본 판단 프롬프트의 기준(작업 메타)을 따른다. 대기하는 사이 다른 글감이 소개를 맡았어도
     // 소개 기준으로 매긴 점수를 일반 기준으로 다시 더하지 않는다. 메타가 없던 예전 작업은 지금 상태로 정한다.
     const eligible = introductionJudgment(ctx, ownerId, c.repo, c.id);
-    const introducing = args.draftPurpose ? args.draftPurpose === "introduction" : eligible;
+    // 블로그 글은 소개가 아니다. 예전 기준으로 대기하던 판단도 "다른 글감이 소개를 맡았다"고 하지 않는다.
+    const introducing = blogHost(c.repo) !== undefined ? false : args.draftPurpose ? args.draftPurpose === "introduction" : eligible;
     // 소개 기준으로 판단했지만 그사이 다른 글감이 소개를 맡았다. 점수는 그대로 두고 소개 초안을 하나 더 만들지 않는다.
     const reserved = introducing && !eligible;
     const total = introducing ? introductionTotal(scores, settings.rubricWeights) : rubricTotal(scores, settings.rubricWeights);
-    // 피드가 제목만 준 블로그 글은 사람이 시킬 때만 쓴다(자동으로 쓰면 제목에서 내용을 지어내기 쉽다).
-    const titleOnly = blogHost(c.repo) !== undefined && !ev.readmeExcerpt?.trim() && !ev.highlights?.some((text) => text.trim());
+    const titleOnly = titleOnlyPost(c.repo, ev);
     const noChanges = !introducing && Boolean(ev.highlightsAt) && (titleOnly || lacksMaterial(c.repo, ev));
     const decision: Decision = noChanges ? "ask" : total >= settings.draftThreshold ? "draft" : total >= settings.deferThreshold ? "defer" : "ask";
     const targets = enabledTargets(settings.channelLangs, settings.customChannels);

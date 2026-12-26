@@ -128,10 +128,13 @@ export default function DraftEvidenceReview({
   // A changed sentence must not keep the selection from the previous wording.
   const active = selected && parts.includes(selected) ? selected : null;
   const conditions = useRef<HTMLElement>(null);
+  const shownHold = useRef<typeof held>(null);
   // 복사 버튼은 이 칸보다 한참 아래에 있다. 휴대폰에서는 멈춘 이유가 화면 밖이라 버튼이 고장 난 것처럼 보였다.
   useEffect(() => {
     const section = conditions.current;
-    if (!held || !section) return;
+    // 이전 판을 보고 돌아왔을 때 누르지도 않은 화면이 다시 움직이지 않게 한다.
+    if (!held || !section || shownHold.current === held) return;
+    shownHold.current = held;
     section.closest("details")?.setAttribute("open", "");
     section.focus({ preventScroll: true });
     section.scrollIntoView?.({ block: "start" });
@@ -140,12 +143,16 @@ export default function DraftEvidenceReview({
   const sources = sourceMaterial(evidence);
   const search = query.trim().toLocaleLowerCase();
   const visible = sources.filter((source) => !search || source.text.toLocaleLowerCase().includes(search));
+  // 블로그 글은 같은 본문이 요약과 원문 두 칸에 저장된다. 한 번만 보여 준다.
+  const conditionList = (review?.sources ?? []).filter(
+    (source, _, all) => !(isBlog && source.kind === "readme" && all.some((other) => other.kind === "release")),
+  );
   const incomplete = sources.filter((source) => source.truncated || !source.text.trim());
   const sourceUrl = safeSourceUrl(evidence.repoUrl);
   const confirmed = review?.confirmedAt !== undefined && !dirty;
   const labels = {
     homepage: t("공식 홈페이지"),
-    readme: t("수집된 README 발췌"),
+    readme: isBlog ? t("블로그 글") : t("수집된 README 발췌"),
     release: isBlog ? t("블로그 글") : t("릴리스 노트"),
     pr: t("머지된 PR"),
     profile: t("프로필 제한사항"),
@@ -184,10 +191,10 @@ export default function DraftEvidenceReview({
               <p className="small muted">
                 {t("조건 후보는 일부 표현을 찾은 보조자료이며 빠진 내용이 있을 수 있습니다. 사용자 확인은 자동 정확성 검증이 아닙니다.")}
               </p>
-              {review.sources.map((source, index) => (
+              {conditionList.map((source, index) => (
                 <details className="evidence-condition-excerpts" key={index}>
                   <summary>
-                    {labels[source.kind]} {source.ref}
+                    {labels[source.kind]} {isBlog ? "" : source.ref}
                   </summary>
                   {source.excerpts.map((text, at) => (
                     <pre key={at}>{text}</pre>

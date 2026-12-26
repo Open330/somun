@@ -3,7 +3,7 @@ import { enabledTargets, type Channel } from "../core/channels.js";
 import { schema } from "../infra/db/index.js";
 import type { CandidateType, DraftStatus, Evidence, WeeklyPickView } from "../shared/types.js";
 import { GenerationConflictError, type AppContext } from "./context.js";
-import { digestCurrent, digestUsable, lacksMaterial, primaryTarget, queueStep } from "./pipeline.js";
+import { digestCurrent, digestUsable, lacksMaterial, primaryTarget, queueStep, titleOnlyPost } from "./pipeline.js";
 import { getSettings, updateSettings } from "./settings.js";
 import { hasBackgroundCapacity, SharedQuotaError } from "./shared-quota.js";
 
@@ -52,6 +52,7 @@ export function rankForPick(ctx: AppContext, ownerId: string, now = Date.now()):
     .filter((c) => {
       const ev = c.evidence as Evidence;
       const j = c.latestJudgmentId ? judgments.get(c.latestJudgmentId) : undefined;
+      if (titleOnlyPost(c.repo, ev) && !drafted.has(c.id)) return false;
       return !(digestCurrent(c, j?.createdAt) && lacksMaterial(c.repo, ev));
     })
     .map((c) => {
@@ -100,7 +101,7 @@ export function ensurePrepared(ctx: AppContext, ownerId: string, opts: { now?: n
   const view = weeklyPickView(ctx, ownerId, now);
   if (!pick || !view || view.draft || view.preparing || view.posted || (pick.prepareAttempts ?? 0) >= PREPARE_ATTEMPTS) return false;
   const c = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, pick.candidateId), eq(schema.candidates.ownerId, ownerId))).get();
-  if (!c) return false;
+  if (!c || titleOnlyPost(c.repo, c.evidence as Evidence)) return false;
   const j = c.latestJudgmentId ? ctx.db.select().from(schema.judgments).where(eq(schema.judgments.id, c.latestJudgmentId)).get() : undefined;
   const target = primaryTarget(ctx, ownerId, s, (j?.suggestedChannels ?? []) as Channel[], { allowLaunch: true });
   if (!target) return false;

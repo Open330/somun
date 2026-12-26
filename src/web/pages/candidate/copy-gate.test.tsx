@@ -27,9 +27,9 @@ const draft = {
   conditionReview: { required: true, revision: "r1", sources: [source] },
 } as unknown as Draft;
 const evidence = { repo: "a/b", repoUrl: "https://github.com/a/b", readmeExcerpt: source.excerpts[0] } as unknown as Evidence;
-const show = () => {
-  const props = { cid: 1, channel: "x", lang: "ko", langs: ["ko"], busy: false, evidence, drafts: [draft] } as const;
-  const panel = <DraftPanel {...props} drafts={[draft]} langs={["ko"]} onLang={vi.fn()} onRedraft={async () => true} showToast={vi.fn()} />;
+const show = (drafts = [draft], from = evidence) => {
+  const props = { cid: 1, channel: "x", lang: "ko", busy: false, evidence: from } as const;
+  const panel = <DraftPanel {...props} drafts={drafts} langs={["ko"]} onLang={vi.fn()} onRedraft={async () => true} showToast={vi.fn()} />;
   return render(<RouterProvider router={createMemoryRouter([{ path: "/", element: panel }])} />);
 };
 const copy = () => screen.getByRole("button", { name: "초안 복사" });
@@ -60,6 +60,24 @@ it("takes a stopped copy to the confirmation, every time it is pressed", () => {
   fireEvent.click(copy());
   expect(seen).toHaveBeenCalledTimes(2);
   expect(post).not.toHaveBeenCalled();
+});
+
+it("does not jump again when an older version was opened in between", () => {
+  show([draft, { ...draft, id: 2, version: 2, body: "새 글입니다." }]);
+  fireEvent.click(copy());
+  expect(seen).toHaveBeenCalledTimes(1);
+  const version = screen.getByRole("combobox", { name: "버전" });
+  fireEvent.change(version, { target: { value: "1" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "버전" }), { target: { value: "2" } });
+  expect(seen).toHaveBeenCalledTimes(1);
+});
+
+it("shows a blog post's condition once, without repository names", () => {
+  const post = { ...source, kind: "release", ref: "" };
+  const blog = { repo: "blog:blog.test", repoUrl: "https://blog.test/1", readmeExcerpt: "x", releaseNotes: "x" } as unknown as Evidence;
+  show([{ ...draft, conditionReview: { ...draft.conditionReview!, sources: [source, post] } } as Draft], blog);
+  expect(review().querySelectorAll(".evidence-condition-excerpts")).toHaveLength(1);
+  expect(review().textContent).not.toMatch(/README|릴리스/);
 });
 
 it("returns to the copy button once the conditions are confirmed", async () => {

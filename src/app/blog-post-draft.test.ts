@@ -9,9 +9,10 @@ import { openDb, schema } from "../infra/db/index.js";
 import { blogAddress, blogHost, sourceLabel } from "../shared/blog.js";
 import type { Evidence } from "../shared/types.js";
 import type { AppContext } from "./context.js";
-import { claimJob, completeJob } from "./jobs.js";
+import { claimJob, completeJob, retryGeneration } from "./jobs.js";
 import { applyResult, buildPrompt, introductionJudgment, queueStep, requestedIntroduction } from "./pipeline.js";
 import { updateSettings } from "./settings.js";
+import { ensurePrepared, pickWeekly, rankForPick } from "./weekly-pick.js";
 
 const TITLE = "SQLite 백업을 자동화하고 배운 것";
 const TEXT = "매일 밤 SQLite 파일을 압축해 다른 디스크로 옮깁니다. 복구 시험은 매주 1번 합니다.";
@@ -60,6 +61,33 @@ it("drafts from the article when the digest is empty, but does not start one aut
   setEvidence(evidence({ readmeExcerpt: undefined, releaseNotes: undefined, highlights: [], highlightsAt: 1 }));
   expect(applyResult(ctx, "me", { kind: "judge", candidateId: id, model: "m", result: judged }).decision).toBe("ask");
   expect(ctx.db.select().from(schema.judgments).all().at(-1)!.reasoning).toContain("피드");
+});
+
+it("never lets the weekly pick write from a title alone, even when the digest repeats the title", () => {
+  const now = Date.now();
+  updateSettings(ctx, "me", { channelLangs: { x: ["ko"] } });
+  ctx.db.update(schema.candidates).set({ createdAt: now, updatedAt: now }).where(eq(schema.candidates.id, id)).run();
+  setEvidence(evidence({ readmeExcerpt: undefined, releaseNotes: undefined, highlights: [TITLE], highlightsAt: now }));
+  expect(rankForPick(ctx, "me")).toEqual([]);
+  expect(pickWeekly(ctx, "me", { background: true })).toBeNull();
+  setEvidence(evidence());
+  expect(rankForPick(ctx, "me").map((r) => r.id)).toEqual([id]);
+  pickWeekly(ctx, "me");
+  ctx.db.delete(schema.llmJobs).run();
+  setEvidence(evidence({ readmeExcerpt: undefined, releaseNotes: undefined }));
+  expect(ensurePrepared(ctx, "me")).toBe(false);
+  expect(ctx.db.select().from(schema.llmJobs).all()).toEqual([]);
+});
+
+it("rebuilds an older request that treated the post as a product introduction", () => {
+  const old = Number(ctx.db.insert(schema.llmJobs).values({ ownerId: "me", kind: "draft", candidateId: id, channel: "x", lang: "ko", system: "old", user: "## First introduction", schemaJson: "{}", meta: { draftPurpose: "introduction" }, executor: "server", status: "failed", createdAt: 1, finishedAt: 2 }).run().lastInsertRowid);
+  const job = ctx.db.select().from(schema.llmJobs).where(eq(schema.llmJobs.id, retryGeneration(ctx, "me", old))).get()!;
+  expect(job.user).toContain("## Sharing a blog post");
+  expect(job.meta?.draftPurpose).toBe("update");
+  ctx.db.delete(schema.llmJobs).run();
+  const judged = { scores: { runnable: 2, numbers: 2, lesson: 2, novelty: 2, audience: 2 }, reasoning: "읽을 만합니다.", suggestedChannels: ["x"], angle: "복구 시험" };
+  applyResult(ctx, "me", { kind: "judge", candidateId: id, model: "m", draftPurpose: "introduction", result: judged });
+  expect(ctx.db.select().from(schema.judgments).all().at(-1)).toMatchObject({ purpose: null, reasoning: "읽을 만합니다." });
 });
 
 it("continues to the requested draft after an empty digest", () => {
