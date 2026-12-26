@@ -40,9 +40,16 @@ const characters = (s: string): string => s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{
 /** 이스케이프를 풀어서 나온 글에서는 HTML에 있는 태그만 태그로 본다. a < b나 Vec<T>는 글이다. */
 const HTML_TAG = new RegExp(`<!doctype\\b[^<>]*>|<\\?xml[^<>]*>|</?(?:a|abbr|acronym|address|area|article|aside|audio|b|bdi|bdo|big|blockquote|body|br|button|canvas|caption|center|cite|code|col|colgroup|data|datalist|dd|del|details|dfn|dialog|div|dl|dt|em|embed|fieldset|figcaption|figure|font|footer|form|frame|frameset|h[1-6]|head|header|hgroup|hr|html|i|iframe|img|input|ins|kbd|label|legend|li|link|main|map|mark|marquee|math|menu|meta|meter|nav|nobr|noscript|object|ol|optgroup|option|output|p|param|path|picture|pre|progress|q|rp|rt|ruby|s|samp|script|search|section|select|slot|small|source|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|tt|u|ul|var|video|wbr|[a-z][a-z0-9]{0,30}[-:][a-z0-9-]{1,60})(?=[\\s/>])(?:${INSIDE})?>?`, "gi");
 const space = (m: string): string => (m.endsWith(">") ? " " : m);
-const stripTags = (s: string): string => s.replace(TAG, space);
+/** 문단이 바뀌는 자리. XML에 올 수 없는 글자라 글과 섞이지 않는다. */
+const BREAK = "\u0001";
+const BLOCK = /^<\/?(?:p|div|br|hr|h[1-6]|li|ul|ol|dl|dt|dd|pre|blockquote|table|tr|section|article|figure|figcaption)(?=[\s/>])/i;
+/** 글자 사이에 끼는 태그. 브라우저처럼 붙여 읽는다("<b>멈췄다</b>."가 "멈췄다 ."가 되지 않게). */
+const INLINE = /^<\/?(?:a|b|i|em|strong|span|code|mark|u|s|del|ins|kbd|small|font)(?=[\s/>])/i;
+const spaceOrBreak = (m: string): string => (!m.endsWith(">") ? m : BLOCK.test(m) ? BREAK : INLINE.test(m) ? "" : " ");
+type Gap = (tag: string) => string;
+const stripTags = (s: string, gap: Gap = space): string => s.replace(TAG, gap);
 /** 풀어서 나온 글의 태그를 뺀다. 그림(svg)과 수식(math) 안에는 <g>, <mi>처럼 HTML에 없는 태그가 오므로 모두 뺀다. */
-const stripHtml = (s: string): string => s.split(/(?=<\/?(?:svg|math)[\s/>])/i).map((part) => part.replace(/^<(?:svg|math)/i.test(part) ? TAG : HTML_TAG, space)).join("");
+const stripHtml = (s: string, gap: Gap = space): string => s.split(/(?=<\/?(?:svg|math)[\s/>])/i).map((part) => part.replace(/^<(?:svg|math)/i.test(part) ? TAG : HTML_TAG, gap)).join("");
 const stripComments = (s: string): string => s.split("<!--").map((part, i) => { if (!i) return part; const end = part.indexOf("-->"); return end < 0 ? `<!--${part}` : ` ${part.slice(end + 3)}`; }).join("");
 
 /** 본문을 CDATA 조각과 나머지로 나눈다. ]]>를 적으려고 둘로 나눈 CDATA는 이어 붙인다. */
@@ -69,10 +76,10 @@ const addressOf = (s: string): string => entities(stripTags(pieces(s).map((p) =>
  * 사람이 읽을 글. CDATA 안은 HTML이라 태그를 빼고 한 번만 푼다. 그 밖의 글은 한 번 풀면 HTML이므로(html) 태그를 빼고 다시 푼다.
  * 태그가 이스케이프되지 않은 채 섞여 있으면(XHTML) 풀어서 나온 태그는 글에 적은 것이다.
  */
-function textOf(s: string, html: boolean): string {
-  return pieces(s).map(({ text, cdata }) => {
-    const bare = stripTags(stripComments(text)), once = characters(bare);
-    return !html || cdata || bare !== text ? once : characters(stripHtml(stripComments(once)));
+function textOf(s: string, html: boolean, gap: Gap = space): string {
+  return pieces(s.replaceAll(BREAK, " ")).map(({ text, cdata }) => {
+    const bare = stripTags(stripComments(text), gap), once = characters(bare);
+    return !html || cdata || bare !== text ? once : characters(stripHtml(stripComments(once), gap));
   }).join("").replace(/\s+/g, " ").trim();
 }
 /** 제목은 이스케이프를 두 번 한 피드도 있다(&amp;#8217;). &nbsp; 같은 이름은 글에 적은 것일 수 있어 숫자와 괄호·따옴표만 더 푼다. */
@@ -99,9 +106,26 @@ function titleIn(block: string, isAtom: boolean): string {
   const found = rawTag(block, "title");
   return !found ? "" : isAtom && saysHtml(found.attrs) ? textOf(found.body, true) : titleOf(found.body);
 }
-function summaryOf(block: string, name: string, isAtom: boolean): string | undefined {
+function summaryOf(block: string, name: string, isAtom: boolean): string {
   const found = rawTag(block, name);
-  return found && textOf(found.body, !isAtom || saysHtml(found.attrs));
+  if (!found) return "";
+  // 문단을 살린다. 한 덩어리로 붙이면 조건 확인 화면이 글 전체를 조건 하나로 보여 준다.
+  return textOf(found.body, !isAtom || saysHtml(found.attrs), spaceOrBreak).split(BREAK).map((part) => part.trim()).filter(Boolean).join("\n\n");
+}
+/** 초안의 근거로 쓰는 글의 길이. 모델에 여러 번 넣으므로 묶는다. */
+export const POST_TEXT_MAX = 6000;
+/** 길면 낱말이 끝난 곳에서 자른다. 숫자 가운데서 자르면 없는 숫자가 된다. */
+function cutText(text: string): string {
+  if (text.length <= POST_TEXT_MAX) return text;
+  const head = text.slice(0, POST_TEXT_MAX + 1), at = Math.max(head.lastIndexOf(" "), head.lastIndexOf("\n"));
+  return head.slice(0, at > POST_TEXT_MAX / 2 ? at : POST_TEXT_MAX).trimEnd();
+}
+/**
+ * 글 내용. 많은 피드가 description에 한두 문장만 두고 본문은 content에 준다(토스·우아한형제들·Cloudflare·GitHub 블로그, 2026-12-26).
+ * 가장 긴 것을 쓴다. 빈 description이 본문을 가리지도 않는다.
+ */
+function postText(block: string, isAtom: boolean): string {
+  return cutText([summaryOf(block, isAtom ? "summary" : "description", isAtom), summaryOf(block, "content", isAtom), summaryOf(block, "content:encoded", false)].reduce((a, b) => (b.length > a.length ? b : a)));
 }
 /** <name>…</name> 묶음들. */
 function blocksOf(xml: string, name: string): string[] {
@@ -127,7 +151,7 @@ export function parseFeed(xml: string): FeedItem[] {
     } else url = tag(b, "link", addressOf) ?? tag(b, "guid", addressOf) ?? "";
     const dateRaw = tag(b, isAtom ? "published" : "pubDate") ?? tag(b, isAtom ? "updated" : "dc:date") ?? "";
     const publishedAt = Date.parse(dateRaw);
-    const summary = (summaryOf(b, isAtom ? "summary" : "description", isAtom) ?? summaryOf(b, "content", isAtom) ?? summaryOf(b, "content:encoded", false) ?? "").slice(0, 1200);
+    const summary = postText(b, isAtom);
     if (title && url && !Number.isNaN(publishedAt)) out.push({ title, url, publishedAt, summary: summary || undefined });
   }
   return out;
