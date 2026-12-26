@@ -110,3 +110,9 @@ it("requires review for incomplete PRs and protects confirmation ownership and s
   expect(row().conditionReview?.reviewedBy).toBe(owner);
   expect(row().conditionReview?.reviewedAt).not.toBe(1);
 });
+
+it("asks about a condition that only the article's title states", () => {
+  const text = "We moved the queue to SQLite.";
+  ctx.db.update(schema.candidates).set({ repo: "blog:b.test", evidence: { repo: "blog:b.test", repoUrl: "https://b.test/1", readmeExcerpt: text, releaseNotes: `Blog post: Free tier only: how we moved\n\n${text}` } }).where(eq(schema.candidates.id, cid)).run();
+  expect(state().required).toBe(true);
+});

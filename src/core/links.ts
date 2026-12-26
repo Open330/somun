@@ -78,22 +78,53 @@ export function introductionLink(source: { homepage?: string; repoUrl?: string; 
   return source.repo?.includes("/") && !source.repo.includes(":") ? `https://github.com/${source.repo}` : "";
 }
 
-/** 같은 글의 주소인가. http/https, www, 끝의 /, 조각, 글 주소에 덧붙인 유입 표시는 목적지를 바꾸지 않는다. 글 주소에 있던 쿼리는 그대로 있어야 한다. */
+const pathOf = (url: URL): string => { const p = url.pathname.replace(/\/+$/, ""); try { return decodeURIComponent(p).normalize("NFC"); } catch { return p; } };
+/** 해시로 화면을 나누는 사이트(#/posts/1)에서는 조각도 목적지다. */
+const routeOf = (url: URL): string => (/^#!?\//.test(url.hash) ? url.hash : "");
+/** 예전에 모은 Atom 글의 주소에는 풀지 않은 &amp;가 남아 있다. */
+const plainAddress = (post: string): string => post.replace(/&amp;/g, "&");
+
+/** 같은 글의 주소인가. http/https, www, 끝의 /, 글 주소에 덧붙인 유입 표시는 목적지를 바꾸지 않는다. 글 주소에 있던 쿼리는 그대로 있어야 한다. */
 export function samePost(link: string, post: string): boolean {
   try {
-    const a = new URL(link), b = new URL(post);
-    const path = (url: URL) => { const p = url.pathname.replace(/\/+$/, ""); try { return decodeURIComponent(p).normalize("NFC"); } catch { return p; } };
+    const a = new URL(link), b = new URL(plainAddress(post));
     const site = (url: URL) => `${url.hostname.replace(/^www\./, "")}:${url.port}`;
-    return site(a) === site(b) && path(a) === path(b) && [...b.searchParams].every(([key, value]) => a.searchParams.getAll(key).includes(value));
+    return site(a) === site(b) && pathOf(a) === pathOf(b) && routeOf(a) === routeOf(b) && [...b.searchParams].every(([key, value]) => a.searchParams.getAll(key).includes(value));
   } catch { return false; }
+}
+
+/** 본문의 링크 하나가 이 글로 가는가. 주소 뒤에 붙은 따옴표·강조 기호·조사는 떼고도 본다. */
+export function linksToPost(token: string, post: string): boolean {
+  const bare = token.replace(/[*_~"'”’」』》]+$/u, "");
+  return [token, bare, bare.replace(/(?:에서|으로|입니다|에|은|는|이|가|을|를|의|로|와|과|도)$/u, "")].some((candidate) => samePost(candidate, post));
+}
+
+/** 두 글자열이 몇 글자 다른가. limit을 넘으면 limit + 1. */
+function distance(a: string, b: string, limit: number): number {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (Math.min(...next) > limit) return limit + 1;
+    row = next;
+  }
+  return row[b.length];
 }
 
 /**
  * 모델이 옮겨 적다 틀린 글 주소를 바로잡는다. 긴 한글 주소는 한두 글자만 달라져도 열리지 않는다.
- * 본문의 링크가 하나뿐이고, 그 줄에 링크만 있고, 같은 블로그의 주소일 때만 바꾼다. 나머지는 lint(post_link)가 알린다.
+ * 본문의 링크가 하나뿐이고 그 줄에 링크만 있을 때, 마지막 경로의 글자 몇 개만 다르면 바꾼다. 한 서비스에 여러 블로그가 있고
+ * 숫자만 다른 주소는 다른 글이므로, 앞 경로·숫자·쿼리가 다르면 두고 lint(post_link)가 알린다.
  */
-export function fixPostLink(body: string, post: string): string {
-  const links = body.match(/https?:\/\/\S+/gi) ?? [];
-  if (links.length !== 1 || !/^https?:\/\//i.test(post) || samePost(links[0], post) || host(links[0]) !== host(post)) return body;
+export function fixPostLink(body: string, address: string): string {
+  const links = body.match(/https?:\/\/\S+/gi) ?? [], post = plainAddress(address);
+  if (links.length !== 1 || !/^https?:\/\//i.test(post) || !URL.canParse(links[0]) || !URL.canParse(post) || samePost(links[0], post)) return body;
+  const a = new URL(links[0]), b = new URL(post);
+  const split = (url: URL) => { const path = pathOf(url), at = path.lastIndexOf("/") + 1; return [path.slice(0, at), path.slice(at)]; };
+  const [parentA, a1] = split(a), [parentB, b1] = split(b), digits = (s: string) => s.replace(/\D/g, "");
+  const limit = Math.max(1, Math.floor(b1.length / 10));
+  if (host(links[0]) !== host(post) || a.port !== b.port || parentA !== parentB || a.search !== b.search || a.hash !== b.hash || digits(a1) !== digits(b1)
+    || b1.length < 6 || b1.length > 500 || distance(a1, b1, limit) > limit) return body;
   return body.split("\n").map((line) => (line.trim() === links[0] ? post : line)).join("\n");
 }

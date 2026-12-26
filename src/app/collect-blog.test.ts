@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseFeed } from "./collect-blog.js";
+import { parseFeed, POST_TEXT_MAX } from "./collect-blog.js";
 
 describe("parseFeed", () => {
   it("reads RSS 2.0", () => {
@@ -20,6 +20,40 @@ describe("parseFeed", () => {
     const xml = `<feed><entry><title>A</title><link rel="self" href="https://x.dev/a.xml"/><link href='https://x.dev/a?x=1&amp;y=2' rel='alternate'/><published>2026-09-16T00:00:00Z</published></entry></feed>`;
     expect(parseFeed(xml)[0].url).toBe("https://x.dev/a?x=1&amp;y=2");
   });
+  describe("the article text", () => {
+    const rss = (fields: string) => parseFeed(`<rss><item><title>t</title><link>https://b.test/1</link><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate>${fields}</item></rss>`)[0].summary;
+    const atom = (fields: string) => parseFeed(`<feed><entry><title>t</title><link href="https://b.test/1"/><updated>2024-01-01T00:00:00Z</updated>${fields}</entry></feed>`)[0].summary;
+    const full = "<content:encoded><![CDATA[<h2>왜 바꿨나</h2><p>큐가 하루 3번 <b>멈췄다</b>.</p><ul><li>원인은 잠금</li><li>기본값은 꺼짐</li></ul>]]></content:encoded>";
+    const text = "왜 바꿨나\n\n큐가 하루 3번 멈췄다.\n\n원인은 잠금\n\n기본값은 꺼짐";
+    it("reads the full article when the description is only a teaser or empty", () => {
+      expect(rss(`<description>큐를 바꾼 이야기</description>${full}`)).toBe(text);
+      expect(rss(`${full}<description></description>`)).toBe(text);
+      expect(rss(`<description/>${full}`)).toBe(text);
+      expect(atom(`<summary>짧은 소개</summary><content type="html">&lt;p&gt;첫 문단입니다.&lt;/p&gt;&lt;p&gt;둘째 문단입니다.&lt;/p&gt;</content>`)).toBe("첫 문단입니다.\n\n둘째 문단입니다.");
+    });
+    it("keeps the description when it says more, and leaves out the text when there is none", () => {
+      expect(rss(`<description>긴 설명이 여기에 있습니다.</description><content:encoded><![CDATA[<img src="a.png">]]></content:encoded>`)).toBe("긴 설명이 여기에 있습니다.");
+      expect(rss("<description></description>")).toBeUndefined();
+    });
+    it("does not split a sentence at a single line break", () => {
+      expect(rss("<description><![CDATA[<p>Sync runs when the option<br>is enabled in settings.</p>]]></description>")).toBe("Sync runs when the option is enabled in settings.");
+      expect(rss("<description><![CDATA[하나<br/> <br>둘]]></description>")).toBe("하나\n\n둘");
+    });
+    it("leaves out styles, scripts and pictures, and keeps code the article shows", () => {
+      const css = `<style>${".a{color:red} @media only screen{}".repeat(300)}</style><script>var x = "default";</script>`;
+      expect(rss(`<description>짧은 설명입니다.</description><content:encoded><![CDATA[${css}<p>본문은 이만큼 더 깁니다.</p>]]></content:encoded>`)).toBe("본문은 이만큼 더 깁니다.");
+      expect(rss(`<description>&lt;STYLE&gt;.a{}&lt;/STYLE&gt;&lt;p&gt;글&lt;/p&gt;</description>`)).toBe("글");
+      expect(rss("<description><![CDATA[<p>Use &lt;style&gt;a&lt;/style&gt; here</p>]]></description>")).toBe("Use <style>a</style> here");
+      expect(atom(`<summary>소개</summary><content type="image/png">${"iVBORw0K".repeat(50)}</content>`)).toBe("소개");
+    });
+    it("cuts a long article between words, so that no number is cut in half", () => {
+      const long = rss(`<description>${"1234567 ".repeat(2000)}</description>`)!;
+      expect(long.length).toBeLessThanOrEqual(POST_TEXT_MAX);
+      expect(long.length).toBeGreaterThan(POST_TEXT_MAX - 10);
+      expect(long.split(" ").every((word) => word === "1234567")).toBe(true);
+      expect(rss(`<description>${"가".repeat(9000)}</description>`)).toHaveLength(POST_TEXT_MAX);
+    });
+  });
   // 깨진 피드 하나가 서버 전체를 멈추지 않게 한다. 고치기 전에는 크기의 제곱으로 느려져 100KB에 몇 초가 걸렸다.
   it.each([
     ["title of <", `<item><title>${"<".repeat(100_000)}</title>`],
@@ -28,6 +62,7 @@ describe("parseFeed", () => {
     ["unclosed titles", `<item>${"<title>".repeat(40_000)}`],
     ["unclosed tags", `<item>${"<link ".repeat(20_000)}`],
     ["repeated attributes", `<item><title ${"type=".repeat(40_000)}>t</title><link href="https://b.test/1"/><updated>2024-01-01T00:00:00Z</updated><summary ${"type=".repeat(40_000)}>x</summary>`],
+    ["unclosed styles", `<item><title>t</title><link>https://b.test/1</link><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate><description><![CDATA[${"<style>".repeat(40_000)}]]></description>`],
     ["unclosed drawings", `<item><title>t</title><link>https://b.test/1</link><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate><description>${"&lt;svg &lt;".repeat(20_000)}</description>`],
   ])("reads a broken feed in time: %s", (_, body) => {
     const started = performance.now();
@@ -69,9 +104,9 @@ describe("parseFeed", () => {
       ["&lt;my-widget a=\"1\"&gt;&lt;/my-widget&gt;&lt;br/&gt;done", "done"],
       ["<div>Use &lt;p&gt; here</div>", "Use <p> here"],
       ["&lt;p&gt;Hi &lt;math xmlns=\"m\"&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;mo&gt;=&lt;/mo&gt;&lt;mn&gt;1&lt;/mn&gt;&lt;/math&gt; and Vec&lt;T&gt;&lt;/p&gt;", "Hi x = 1 and Vec<T>"],
-      ["&lt;p&gt;Hi&lt;/p&gt;&lt;svg&gt;&lt;g&gt;&lt;circle cx=\"1\"/&gt;&lt;/g&gt;&lt;/svg&gt;&lt;p&gt;end&lt;/p&gt;", "Hi end"],
+      ["&lt;p&gt;Hi&lt;/p&gt;&lt;svg&gt;&lt;g&gt;&lt;circle cx=\"1\"/&gt;&lt;/g&gt;&lt;/svg&gt;&lt;p&gt;end&lt;/p&gt;", "Hi\n\nend"],
       ["&lt;!DOCTYPE html&gt;&lt;meta charset=\"utf-8\"&gt;&lt;o:p&gt;Pasted&lt;/o:p&gt;", "Pasted"],
-      ["<![CDATA[<p>Intro</p><!-- if (a[b[0]]]]><![CDATA[> 1) hidden --><p>End</p>]]>", "Intro End"],
+      ["<![CDATA[<p>Intro</p><!-- if (a[b[0]]]]><![CDATA[> 1) hidden --><p>End</p>]]>", "Intro\n\nEnd"],
       ["<![CDATA[a &am]]><![CDATA[p; b]]>", "a & b"],
     ])("keeps code and comparisons in the description %s", (raw, text) => expect(read("t", raw).summary).toBe(text));
 

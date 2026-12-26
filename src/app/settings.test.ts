@@ -79,6 +79,8 @@ it("starts a new account's posts in the language it signed up in, and leaves acc
     expect(updateSettings(ctx, "older", { ui: { locale: "en" } }).channelLangs).toEqual({ x: ["ko"] });
     ctx.db.insert(schema.settings).values({ ownerId: "legacy", data: { enabledChannels: ["linkedin_ko"] }, updatedAt: 1 }).run();
     expect(updateSettings(ctx, "legacy", { ui: { locale: "en" } }).channelLangs).toEqual({ linkedin: ["ko"] });
+    ctx.db.insert(schema.candidates).values({ ownerId: "worker", repo: "a/b", title: "t", type: "release", key: "k", evidence: {}, createdAt: 1, updatedAt: 1 }).run();
+    expect(updateSettings(ctx, "worker", { ui: { locale: "en" } }).channelLangs).toEqual({ x: ["ko"] });
     expect(updateSettings(ctx, "picked", { ui: { locale: "en" }, channelLangs: { threads: ["ko"] } }).channelLangs).toEqual({ threads: ["ko"] });
   } finally { ctx.db.$client.close(); }
 });

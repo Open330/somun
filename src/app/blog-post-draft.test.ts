@@ -4,6 +4,7 @@ import pino from "pino";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CHANNELS, type Channel } from "../core/channels.js";
 import { draftLintFacts, lintDraft } from "../core/lint.js";
+import { fixPostLink } from "../core/links.js";
 import { DIGEST_REVISION } from "../core/prompts.js";
 import { openDb, schema } from "../infra/db/index.js";
 import { blogAddress, blogHost, sourceLabel } from "../shared/blog.js";
@@ -134,6 +135,9 @@ it("links a shared article to that article, not just to any address", () => {
     expect(check("x", other)?.ok, other).toBe(false);
     expect(check("x", other)?.detail).toContain("https://blog.test/posts/sqlite");
   }
+  for (const wrapped of ["https://blog.test/posts/sqlite에서", "“https://blog.test/posts/sqlite”", "**https://blog.test/posts/sqlite**"]) expect(check("x", wrapped)?.ok, wrapped).toBe(true);
+  expect(check("x", "https://blog.test/#/posts/2", { ...facts, repoUrl: "https://blog.test/#/posts/1" })?.ok).toBe(false);
+  expect(check("x", "https://blog.test/a?x=1&y=2", { ...facts, repoUrl: "https://blog.test/a?x=1&amp;y=2" })?.ok).toBe(true);
   const korean = { ...facts, repoUrl: "https://blog.test/entry/%EB%B0%B1%EC%97%85?no=3" };
   expect(check("x", "https://blog.test/entry/백업?no=3", korean)?.ok).toBe(true);
   expect(check("x", "https://blog.test/entry/백업?no=4", korean)?.ok).toBe(false);
@@ -157,4 +161,17 @@ it("corrects a miscopied article address when saving the draft, and leaves other
     expect(kept.body).toBe(body);
     expect(failed(kept)).toBe(true);
   }
+});
+
+it("corrects only a few mistyped letters of the same address", () => {
+  const post = "https://velog.io/@me/sqlite-backup-2";
+  const fix = (link: string, to = post) => fixPostLink(`글\n\n${link}`, to).split("\n").at(-1);
+  expect(fix("https://velog.io/@me/sqlite-bakup-2")).toBe(post);
+  expect(fix("https://b.test/entry/백업을-자동화하고-배운-갓", "https://b.test/entry/%EB%B0%B1%EC%97%85%EC%9D%84-%EC%9E%90%EB%8F%99%ED%99%94%ED%95%98%EA%B3%A0-%EB%B0%B0%EC%9A%B4-%EA%B2%83")).toContain("%EA%B2%83");
+  for (const other of ["https://velog.io/@you/sqlite-backup-2", "https://velog.io/@me/sqlite-backup-3", "https://velog.io/@me/series/db", "https://velog.io/@me", "https://velog.io/@me/queue-rewrite-2"]) expect(fix(other), other).toBe(other);
+  expect(fix("https://b.test/a?x=1&y=2", "https://b.test/a?x=1&amp;y=2")).toBe("https://b.test/a?x=1&y=2");
+  // 사용자가 다른 곳으로 연결하라고 했을 수 있다.
+  const { draftId } = applyResult(ctx, "me", { kind: "draft", candidateId: id, channel: "x", lang: "ko", model: "m", editorInstruction: "다른 주소로", result: { body: "글\n\nhttps://blog.test/posts/sqlit" } });
+  expect(ctx.db.select().from(schema.drafts).where(eq(schema.drafts.id, draftId!)).get()!.body).toContain("/posts/sqlit");
+  expect(ctx.db.select().from(schema.drafts).where(eq(schema.drafts.id, draftId!)).get()!.body).not.toContain("/posts/sqlite");
 });
