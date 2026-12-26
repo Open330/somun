@@ -131,8 +131,10 @@ export default function Published() {
               const delta = p.latestStars !== undefined && p.baselineStars !== undefined ? p.latestStars - p.baselineStars : undefined;
               return (
                 <div key={p.id} className="pub">
-                  <span className="badge outline">{channelLabel(p.channel, settings?.customChannels)}</span>
-                  {p.account && <span className="badge outline">{p.account}</span>}
+                  <div className="pub-tags">
+                    <span className="badge outline">{channelLabel(p.channel, settings?.customChannels)}</span>
+                    {p.account && <span className="badge outline">{p.account}</span>}
+                  </div>
                   <div className="min-w-0">
                     <Link to={`/c/${p.candidateId}${p.draftId ? `?draft=${p.draftId}` : ""}`} className="pub-title">
                       {p.candidateTitle}
@@ -181,7 +183,7 @@ export default function Published() {
                   )}
                   {p.autoStats ? (
                     <span
-                      className="small muted"
+                      className="small muted pub-auto"
                       title={`${t("자동 수집")} (${p.autoStats.source}) · ${p.autoStatsAt ? fmtDate(p.autoStatsAt) : ""}`}
                     >
                       {p.autoStats.score !== undefined

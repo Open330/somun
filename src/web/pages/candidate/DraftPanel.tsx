@@ -422,7 +422,9 @@ export default function DraftPanel({
   if (displayedPublication && !showDraft && !editing)
     return (
       <>
-        <LangSeg langs={langs} lang={lang} onLang={onLang} />
+        <div className="mb-10">
+          <LangSeg langs={langs} lang={lang} onLang={onLang} />
+        </div>
         <PublishedCard
           key={displayedPublication.id}
           publication={displayedPublication}
