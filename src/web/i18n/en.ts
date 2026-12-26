@@ -23,6 +23,9 @@ export const en: Record<string, string> = {
     "Official copy used to create this draft. Later edits may differ from the source.",
   "수집된 README 발췌": "Collected README excerpt",
   "글 제목": "Post title",
+  "웹 주소가 아닙니다. 게시한 글의 주소를 붙여 넣거나 비워 두세요.":
+    "That isn't a web address. Paste the post's address or leave it empty.",
+  "이 글의 요점을 찾아 소개 글 초안으로 정리할 수 있어요.": "somun can find this post's main point and draft a post that shares it.",
   "블로그 글 열기": "Open the blog post",
   "수집된 자료이며 생성 당시 자료와 다를 수 있습니다.": "This is collected material and may differ from what was used at generation time.",
   "대조할 원문이 저장돼 있지 않습니다. 블로그 글을 확인한 뒤 게시해 주세요.":

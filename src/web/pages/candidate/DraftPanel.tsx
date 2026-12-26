@@ -8,6 +8,7 @@ import type { ConditionReviewState, Draft, Evidence, Publication } from "@shared
 import { LintBadges, Menu, REASONS, lintDetail } from "../../components/ui";
 import { ChannelPreview, WordDiff } from "../../components/preview";
 import { del, patch, post, useResource } from "../../lib/api";
+import { postLink } from "../../lib/post-link";
 import { useAuth } from "../../lib/auth/context";
 import { linkTargets } from "../../lib/link-target";
 import { setUnsaved } from "../../lib/unsaved";
@@ -937,11 +938,11 @@ export default function DraftPanel({
                   draftId: postDraft.id,
                   channel,
                   lang,
-                  url: url.trim(),
+                  url: postLink(url) ?? "",
                   publishedAt: new Date(publishedAt).getTime(),
                   ...(account.trim() ? { account: account.trim() } : {}),
                 });
-                setRecorded({ id: r.id, draftId: postDraft.id, url: url.trim(), publishedAt: new Date(publishedAt).getTime() });
+                setRecorded({ id: r.id, draftId: postDraft.id, url: postLink(url) ?? "", publishedAt: new Date(publishedAt).getTime() });
                 setShowDraft(false);
                 setUrl("");
                 notice(t("발행 기록에 저장했습니다."));
@@ -954,8 +955,20 @@ export default function DraftPanel({
           >
             <label className="field">
               <span>{t("이미 게시했나요? 게시글 링크")}</span>
-              <input type="url" placeholder="https://…" value={url} onChange={(ev) => setUrl(ev.target.value)} />
-              <small>{t("링크는 나중에 추가해도 됩니다. 실제 게시한 경우에만 확인해 주세요.")}</small>
+              <input
+                type="text"
+                inputMode="url"
+                autoCapitalize="none"
+                placeholder="https://…"
+                value={url}
+                aria-invalid={postLink(url) === null || undefined}
+                onChange={(ev) => setUrl(ev.target.value)}
+              />
+              <small>
+                {postLink(url) === null
+                  ? t("웹 주소가 아닙니다. 게시한 글의 주소를 붙여 넣거나 비워 두세요.")
+                  : t("링크는 나중에 추가해도 됩니다. 실제 게시한 경우에만 확인해 주세요.")}
+              </small>
             </label>
             <label className="field">
               <span>{t("게시한 계정")}</span>
@@ -981,7 +994,7 @@ export default function DraftPanel({
                 onChange={(ev) => setPublishedAt(ev.target.value)}
               />
             </label>
-            <button disabled={action !== null || Boolean(url.trim() && !/^https?:\/\//.test(url.trim())) || !publishedAt} type="submit">
+            <button disabled={action !== null || postLink(url) === null || !publishedAt} type="submit">
               {action === "publish" ? t("저장 중…") : url.trim() ? t("게시 링크 저장") : t("게시했어요 · 링크는 나중에")}
             </button>
           </form>
@@ -1042,7 +1055,7 @@ function PublishedCard({
           className="publication-form"
           onSubmit={async (ev) => {
             ev.preventDefault();
-            const updates = { url: url.trim(), publishedAt: new Date(publishedAt).getTime() };
+            const updates = { url: postLink(url) ?? "", publishedAt: new Date(publishedAt).getTime() };
             if (await run(() => patch(`/publications/${publication.id}`, updates), t("링크를 고쳤습니다."))) {
               onUpdated(updates);
               setEditing(false);
@@ -1051,7 +1064,15 @@ function PublishedCard({
         >
           <label className="field">
             <span>{t("게시글 링크")}</span>
-            <input type="url" value={url} onChange={(ev) => setUrl(ev.target.value)} />
+            <input
+              type="text"
+              inputMode="url"
+              autoCapitalize="none"
+              value={url}
+              aria-invalid={postLink(url) === null || undefined}
+              onChange={(ev) => setUrl(ev.target.value)}
+            />
+            {postLink(url) === null && <small>{t("웹 주소가 아닙니다. 게시한 글의 주소를 붙여 넣거나 비워 두세요.")}</small>}
           </label>
           <label className="field">
             <span>{t("실제 게시 시각")}</span>
@@ -1064,11 +1085,7 @@ function PublishedCard({
             />
           </label>
           <div className="toolbar">
-            <button
-              className="primary"
-              type="submit"
-              disabled={busy || Boolean(url.trim() && !/^https?:\/\//.test(url.trim())) || !publishedAt}
-            >
+            <button className="primary" type="submit" disabled={busy || postLink(url) === null || !publishedAt}>
               {busy ? t("저장 중…") : t("링크 저장")}
             </button>
             <button

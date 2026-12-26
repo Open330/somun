@@ -8,7 +8,7 @@ import { collectError, collectOutcome, collectStarted, type CollectResponse } fr
 import { channelCatalog, channelSpec, type Channel } from "@core/channels";
 import { GenerationStatus } from "../components/GenerationStatus";
 import { Onboarding } from "../components/Onboarding";
-import { sourceLabel } from "@shared/blog";
+import { blogHost, sourceLabel } from "@shared/blog";
 import { t } from "../i18n";
 
 type Filter = "all" | "review" | "fresh" | "attention" | "deferred" | "archived";
@@ -255,7 +255,9 @@ export default function Inbox() {
         <p>
           {c.judgment?.reasoning.split("\n")[0] ||
             c.evidence.highlights?.[0] ||
-            t("이 변화에서 알릴 만한 내용을 찾아 초안으로 정리할 수 있어요.")}
+            (blogHost(c.repo) !== undefined
+              ? t("이 글의 요점을 찾아 소개 글 초안으로 정리할 수 있어요.")
+              : t("이 변화에서 알릴 만한 내용을 찾아 초안으로 정리할 수 있어요."))}
         </p>
       </div>
       <div className="story-actions">
