@@ -851,5 +851,6 @@ button.chip { min-height: 28px; }
 }
 .condition-review, .draft-card > .inline-notice { scroll-margin-top: 72px; }
 .condition-review:focus { outline: none; }
+.condition-review button { max-width: 100%; white-space: normal; text-align: left; }
 .condition-review pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .draft-evidence-review > summary .badge { margin-left: 8px; }

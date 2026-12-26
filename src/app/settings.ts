@@ -116,6 +116,19 @@ export function getSettingsView(ctx: AppContext, ownerId: string): SettingsView 
   return { ...s, notify, llm: { ...llm, apiKeySet: Boolean(apiKey), credentialsConfigured: llm.provider === "local-agent" || Boolean(apiKey) || (llm.provider === "gemini" && houseGeminiAvailable(ctx)), apiKeyHint: apiKey ? apiKey.slice(-4) : undefined } };
 }
 
+/**
+ * 처음 가입한 계정의 게시 언어는 화면 언어를 따른다(영어로 가입한 사람의 첫 초안이 한국어로 나오지 않게).
+ * 언어도 채널도 저장된 적이 없을 때만 정한다. 한 번이라도 저장한 계정의 채널은 바꾸지 않는다.
+ */
+function firstChannelLangs(ctx: AppContext, ownerId: string, patch: SettingsPatch): Settings["channelLangs"] | undefined {
+  const locale = patch.ui?.locale;
+  if (!locale || patch.channelLangs) return undefined;
+  const row = ctx.db.select().from(schema.settings).where(eq(schema.settings.ownerId, ownerId)).get();
+  const stored = (row?.data ?? {}) as Partial<Settings> & { enabledChannels?: string[] };
+  if (stored.ui?.locale || stored.channelLangs || stored.enabledChannels) return undefined;
+  return Object.fromEntries(Object.keys(DEFAULT_CHANNEL_LANGS).map((channel) => [channel, [locale]]));
+}
+
 /** 문체는 바뀐 항목만 받을 수 있다. guideBase는 고치기 시작한 지침이다. 저장된 지침이 그것과 다르면 덮지 않고 거절한다. */
 export type SettingsPatch = Partial<Omit<Settings, "voice">> & { voice?: Partial<Settings["voice"]> };
 export function updateSettings(ctx: AppContext, ownerId: string, patch: SettingsPatch, keepApiKey = true, guideBase?: string): SettingsView {
@@ -131,6 +144,7 @@ export function updateSettings(ctx: AppContext, ownerId: string, patch: Settings
   if (patch.notify) next.notify = { ...current.notify, weekly: patch.notify.weekly, discordWebhookUrl: patch.notify.discordWebhookUrl === "" ? undefined : patch.notify.discordWebhookUrl ?? current.notify?.discordWebhookUrl, lastSentAt: current.notify?.lastSentAt };
   // 화면 상태는 항목별로 합친다(언어를 바꿔도 온보딩 닫은 시각이 지워지지 않게).
   if (patch.ui) next.ui = { ...current.ui, ...patch.ui };
+  next.channelLangs = firstChannelLangs(ctx, ownerId, patch) ?? next.channelLangs;
   // 저장된 키는 그 공급자·주소의 것이다. 바뀌면 지운다. 남기면 예전 키가 다른 회사나 새로 넣은 주소로 나간다.
   if (patch.llm) next.llm = { ...patch.llm, apiKey: patch.llm.apiKey || (keepApiKey && sameKeyTarget(patch.llm, current.llm) ? current.llm.apiKey : undefined) };
   if ((patch.deferThreshold !== undefined || patch.draftThreshold !== undefined) && next.deferThreshold > next.draftThreshold) throw new InvalidInputError(say(current.ui?.locale ?? "ko", "보류 기준은 초안 기준보다 클 수 없습니다.", "The defer threshold can't be higher than the draft threshold."));

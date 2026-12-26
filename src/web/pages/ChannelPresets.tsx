@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { channelLabel } from "../components/ui";
 import { ALL_CHANNELS, channelCatalog, channelSpec, type BuiltinChannel, type CustomChannel } from "@core/channels";
 import type { SettingsView } from "@shared/types";
 import { t } from "../i18n";
@@ -43,7 +44,7 @@ export default function ChannelPresets({ settings, onSave, onDirty }: Props) {
       {channelCatalog(settings.customChannels).map((spec) => (
         <details key={spec.id} className="card">
           <summary>
-            <b>{spec.label}</b>
+            <b>{channelLabel(spec.id, settings.customChannels)}</b>
             {spec.id.startsWith("custom_") ? ` · ${t("개인 프리셋")}` : ""}
           </summary>
           {spec.identity && (
@@ -115,7 +116,7 @@ export default function ChannelPresets({ settings, onSave, onDirty }: Props) {
               >
                 {ALL_CHANNELS.map((id) => (
                   <option key={id} value={id}>
-                    {channelSpec(id).label}
+                    {channelLabel(id)}
                   </option>
                 ))}
               </select>
