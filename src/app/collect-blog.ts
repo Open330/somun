@@ -135,11 +135,10 @@ export function parseFeed(xml: string): FeedItem[] {
 export function shareableUrl(raw: string): string {
   const plain = entities(raw);
   if (!URL.canParse(plain)) return raw;
-  const url = new URL(plain);
-  const added = [...url.searchParams].filter(([key, value]) => /^(utm_\w+|fromRss)$/.test(key) || (/^(source|trackingCode)$/.test(key) && /^rss(-|$)/.test(value)));
-  if (!added.length) return plain;
-  for (const [key] of added) url.searchParams.delete(key);
-  return url.href;
+  // 나머지 글자는 그대로 둔다. URL로 다시 쓰면 값 없는 항목(?p)이나 한글 주소가 바뀐다.
+  const [, path, query, hash] = /^([^?#]*)(?:\?([^#]*))?(#.*)?$/s.exec(plain)!;
+  const kept = (query ?? "").split("&").filter((part) => !/^(?:utm_\w+|fromRss)(?:=|$)|^(?:source|trackingCode)=rss(?:-|$)/.test(part)).join("&");
+  return path + (kept ? `?${kept}` : "") + (hash ?? "");
 }
 
 const MAX_FEED_BYTES = 5_000_000;
@@ -217,13 +216,14 @@ function usualFeed(address: string): string {
  * Medium은 페이지를 읽지 못하게 막지만 피드는 열어 둔다. 넣은 주소에 적힌 블로그의 것만 돌려준다.
  */
 function serviceFeed(address: string): string | undefined {
+  if (!URL.canParse(address)) return undefined;
   const { hostname, pathname, searchParams } = new URL(address), name = pathname.split("/")[1];
   if (/^(m\.)?blog\.naver\.com$/.test(hostname)) {
     const id = searchParams.get("blogId") ?? name;
     return /^[\w-]+$/.test(id) ? `https://rss.blog.naver.com/${id}.xml` : undefined;
   }
   if (hostname.endsWith(".tistory.com") && hostname !== "www.tistory.com") return `https://${hostname}/rss`;
-  if (/^(www\.)?medium\.com$/.test(hostname)) return name && !/^(p|m|me|tag|topic|search)$/.test(name) ? usualFeed(address) : undefined;
+  if (/^(www\.)?medium\.com$/.test(hostname)) return name?.startsWith("@") ? usualFeed(address) : undefined; // 그 밖의 이름은 간행물인지 서비스 화면인지 알 수 없다.
   return hostname.endsWith(".medium.com") ? usualFeed(address) : undefined;
 }
 /** 네이버는 없는 블로그에도 제목이 빈 피드를 준다. */
@@ -252,10 +252,15 @@ export async function resolveFeed(ctx: AppContext, ownerId: string, address: str
   }
   const front = new URL(address).pathname === "/", sentToFront = !front && new URL(page.url).pathname === "/";
   const candidates = sentToFront ? [] : advertisedFeeds(page.text, page.url);
-  if (front) candidates.push(...["/rss", "/feed", "/rss.xml", "/feed.xml", "/atom.xml", "/index.xml"].map((path) => new URL(path, page.url).href));
   for (const url of candidates) {
     const found = await read(ctx, ownerId, url, signal);
     if ("text" in found && isFeed(found.text)) return url;
+  }
+  if (front) {
+    // 느린 블로그에서도 시간 안에 끝나게 함께 읽고, 앞의 주소를 먼저 쓴다.
+    const usual = ["/rss", "/feed", "/rss.xml", "/feed.xml"].map((path) => new URL(path, page.url).href);
+    const found = (await Promise.all(usual.map((url) => read(ctx, ownerId, url, signal)))).findIndex((r) => "text" in r && isFeed(r.text));
+    if (found >= 0) return usual[found];
   }
   throw new InvalidInputError(say(locale, "이 주소에서 블로그 글 목록(RSS)을 찾지 못했습니다. 블로그 첫 화면 주소나 RSS 주소를 넣어 주세요. 블로그 설정에서 RSS가 꺼져 있을 수도 있습니다.", "Couldn't find a post feed (RSS) at that address. Enter your blog's home page or its RSS address. RSS may also be turned off in your blog settings."));
 }
