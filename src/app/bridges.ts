@@ -3,12 +3,14 @@ import { and, eq, isNull } from "drizzle-orm";
 import { schema } from "../infra/db/index.js";
 import type { BridgeStatus, BridgeTokenView, VideoConfigView } from "../shared/video.js";
 import { GenerationConflictError, NotFoundError, UnavailableError, type AppContext } from "./context.js";
+import { localeOf, say } from "./i18n.js";
 
 /**
  * 영상 bridge 토큰. 사용자마다 자기 컴퓨터의 Claude Code를 영상 서버에 붙일 때 쓴다.
  * 원문은 발급 응답에만 있고, somun은 해시만 둔다. 발급·폐기는 한 건씩 영상 서버에 반영하고, 전체 목록은 주기적으로 맞춘다.
  */
 const MAX_ACTIVE_PER_OWNER = 5;
+export const videoServerDown = (ctx: AppContext, ownerId: string) => say(localeOf(ctx, ownerId), "영상 서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.", "Could not connect to the video server. Try again in a moment.");
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
 /**
@@ -62,7 +64,7 @@ export async function listBridgeTokens(ctx: AppContext, ownerId: string): Promis
 export async function issueBridgeToken(ctx: AppContext, ownerId: string, label: string): Promise<{ id: string; token: string; label: string }> {
   if (!ctx.env.video) throw new NotFoundError("video server");
   const active = ctx.db.select().from(schema.bridgeTokens).where(and(eq(schema.bridgeTokens.ownerId, ownerId), isNull(schema.bridgeTokens.revokedAt))).all();
-  if (active.length >= MAX_ACTIVE_PER_OWNER) throw new GenerationConflictError(`at most ${MAX_ACTIVE_PER_OWNER} bridge tokens; revoke one first`);
+  if (active.length >= MAX_ACTIVE_PER_OWNER) throw new GenerationConflictError(say(localeOf(ctx, ownerId), `토큰은 ${MAX_ACTIVE_PER_OWNER}개까지 만들 수 있습니다. 쓰지 않는 토큰을 폐기한 뒤 다시 만들어 주세요.`, `You can have up to ${MAX_ACTIVE_PER_OWNER} tokens. Revoke one you no longer use, then try again.`));
   const id = randomBytes(6).toString("base64url");
   const token = `smb_${randomBytes(24).toString("base64url")}`;
   const clean = label.trim().slice(0, 60) || "bridge";
@@ -73,7 +75,7 @@ export async function issueBridgeToken(ctx: AppContext, ownerId: string, label: 
   } catch (err) {
     ctx.db.delete(schema.bridgeTokens).where(eq(schema.bridgeTokens.id, id)).run();
     ctx.log.warn({ err: (err as Error).message }, "bridge token sync failed");
-    throw new UnavailableError("the video server is not reachable");
+    throw new UnavailableError(videoServerDown(ctx, ownerId));
   }
   return { id, token, label: clean };
 }

@@ -35,7 +35,7 @@ export async function startSession(token: string): Promise<SessionStart> {
 }
 export async function endSession(): Promise<void> {
   const res = await fetch("/api/session", { method: "DELETE" });
-  if (!res.ok) throw new ApiError(`HTTP ${res.status}`, res.status);
+  if (!res.ok) throw new ApiError(readableError(undefined, res.status), res.status);
   forgetLegacyToken();
   clearResourceCache();
   resetEvents();
@@ -73,6 +73,18 @@ export class ApiError extends Error {
   }
 }
 
+/** 서버의 기술 문구를 사용자가 읽을 말로 바꾼다. 서버가 사용자 언어로 보낸 이유는 그대로 둔다. */
+export function readableError(raw: unknown, status: number): string {
+  const text = typeof raw === "string" ? raw : "";
+  if (text.startsWith("unsafe URL:")) return t("이 주소는 쓸 수 없습니다. 인터넷에서 열리는 http(s) 주소인지 확인해 주세요.");
+  if (status === 404 && (!text || text.endsWith("not found"))) return t("찾을 수 없습니다. 이미 지워졌을 수 있으니 새로고침해 주세요.");
+  if (status === 413) return t("내용이 너무 길어 보내지 못했습니다. 줄인 뒤 다시 시도해 주세요.");
+  if (text === "invalid request") return t("입력한 내용을 처리하지 못했습니다. 빈 칸이나 형식을 확인해 주세요.");
+  if (text && text !== "internal server error") return text;
+  if (status >= 500) return t("서비스에 문제가 생겼습니다(HTTP {status}). 잠시 뒤 다시 시도해 주세요.", { status });
+  return t("요청을 처리하지 못했습니다(HTTP {status}).", { status });
+}
+
 /** 세션이 끝났을 때(토큰 무효·만료) 앱이 로그인 화면으로 돌아가도록 알린다. */
 export const UNAUTHORIZED_EVENT = "somun:unauthorized";
 
@@ -91,13 +103,13 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError((data as { error?: string })?.error ?? `HTTP ${res.status}`, res.status);
+  if (!res.ok) throw new ApiError(readableError((data as { error?: unknown } | null)?.error, res.status), res.status);
   return data as T;
 }
 /** JSON이 아닌 응답(영상 파일)을 인증을 붙여 받는다. <video src>는 헤더를 못 붙이므로 받은 뒤 object URL로 쓴다. */
 export async function apiBlob(path: string): Promise<Blob> {
   const res = await fetch(`/api${path}`, { headers: await authHeader(false) });
-  if (!res.ok) throw new ApiError(`HTTP ${res.status}`, res.status);
+  if (!res.ok) throw new ApiError(readableError(undefined, res.status), res.status);
   return res.blob();
 }
 export const post = <T>(path: string, body?: unknown) =>

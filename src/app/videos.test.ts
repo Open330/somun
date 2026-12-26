@@ -7,7 +7,7 @@ import { VideoServerError, type VideoClient } from "../infra/video.js";
 import type { Draft } from "../shared/types.js";
 import type { RenderView, VideoBrief } from "../shared/video.js";
 import { deleteAccount } from "./account.js";
-import { GenerationConflictError, NotFoundError, UnavailableError, type AppContext } from "./context.js";
+import { GenerationConflictError, InvalidInputError, NotFoundError, UnavailableError, type AppContext } from "./context.js";
 import { buildVideoBrief, listVideos, pickScriptDraft, requestVideo, videoFile } from "./videos.js";
 
 type Fake = VideoClient & { briefs: VideoBrief[]; views: Map<string, RenderView | null>; removed: string[]; down: boolean };
@@ -103,7 +103,8 @@ describe("videos", () => {
     video.create = async () => { throw new VideoServerError(400, "video server → 400: invalid request"); };
     const err = await requestVideo(ctx, "a", cid, { durationSec: 15, aspect: "16:9" }).then(() => new Error("resolved"), (e: Error) => e);
     expect(err).not.toBeInstanceOf(UnavailableError);
-    expect(err.message).toMatch(/rejected/);
+    expect(err).toBeInstanceOf(InvalidInputError);
+    expect(err.message).toContain("받지 않았습니다");
   });
 
   it("counts only videos that are still open on the video server toward the limit", async () => {

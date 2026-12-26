@@ -7,7 +7,9 @@ import { renderUnsettled, type RenderStatus, type RenderView, type VideoAspect, 
 import { VideoServerError } from "../infra/video.js";
 import { brandFor } from "./brand.js";
 import { getCandidateRow, toDraft } from "./candidates.js";
-import { GenerationConflictError, NotFoundError, UnavailableError, type AppContext } from "./context.js";
+import { GenerationConflictError, InvalidInputError, NotFoundError, UnavailableError, type AppContext } from "./context.js";
+import { videoServerDown } from "./bridges.js";
+import { localeOf, say } from "./i18n.js";
 import { getProfile } from "./profiles.js";
 import { getSettings } from "./settings.js";
 
@@ -73,13 +75,13 @@ export function buildVideoBrief(ctx: AppContext, ownerId: string, candidateId: n
 export async function requestVideo(ctx: AppContext, ownerId: string, candidateId: number, opts: { durationSec: VideoDuration; aspect: VideoAspect; draftId?: number }): Promise<VideoItem> {
   const client = ctx.env.video;
   if (!client) throw new NotFoundError("video server");
-  if (creating.has(ownerId)) throw new GenerationConflictError("a video request is already being sent");
+  if (creating.has(ownerId)) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "영상 요청을 이미 보내는 중입니다.", "A video request is already being sent."));
   creating.add(ownerId);
   try {
     // 다른 글감의 영상은 그 화면을 열어야 갱신되므로, 한도를 세기 전에 이 계정의 진행 중인 영상을 모두 새로 받는다.
     const open = await refresh(ctx, ctx.db.select().from(schema.videos).where(and(eq(schema.videos.ownerId, ownerId), inArray(schema.videos.status, OPEN))).all());
     const stillOpen = open.filter((r) => OPEN.includes(r.status)).length;
-    if (stillOpen >= MAX_OPEN_PER_OWNER) throw new GenerationConflictError(`${stillOpen} videos are already in progress`);
+    if (stillOpen >= MAX_OPEN_PER_OWNER) throw new GenerationConflictError(say(localeOf(ctx, ownerId), `영상 ${stillOpen}개를 만드는 중입니다. 끝난 뒤 다시 시도해 주세요.`, `${stillOpen} videos are already in progress. Try again when one finishes.`));
     const { brief, draftId } = buildVideoBrief(ctx, ownerId, candidateId, opts);
     brief.brand = await brandFor(ctx, (getCandidateRow(ctx, ownerId, candidateId).evidence as Evidence).homepage);
     let render: RenderView;
@@ -88,8 +90,8 @@ export async function requestVideo(ctx: AppContext, ownerId: string, candidateId
     } catch (err) {
       ctx.log.warn({ err: (err as Error).message }, "video server create failed");
       // 응답은 왔는데 거절(4xx): 기획서 문제다. 서버가 없는 것처럼 알리지 않는다.
-      if (err instanceof VideoServerError && err.status < 500) throw new Error(`the video server rejected the request: ${err.message}`);
-      throw new UnavailableError("the video server is not reachable");
+      if (err instanceof VideoServerError && err.status < 500) throw new InvalidInputError(say(localeOf(ctx, ownerId), "영상 서버가 이 요청을 받지 않았습니다. 그대로 다시 보내도 같은 결과가 나올 수 있습니다.", "The video server did not accept this request. Sending it again unchanged will likely fail too."));
+      throw new UnavailableError(videoServerDown(ctx, ownerId));
     }
     const now = Date.now();
     const id = Number(ctx.db.insert(schema.videos).values({ ownerId, candidateId, draftId: draftId ?? null, renderId: render.id, lang: brief.lang, durationSec: brief.durationSec, aspect: brief.aspect, status: render.status, phase: render.phase, createdAt: now, updatedAt: now }).run().lastInsertRowid);
@@ -127,7 +129,7 @@ export async function listVideos(ctx: AppContext, ownerId: string, candidateId: 
 export async function videoFile(ctx: AppContext, ownerId: string, id: number, range?: string): Promise<Response> {
   const row = ctx.db.select().from(schema.videos).where(and(eq(schema.videos.id, id), eq(schema.videos.ownerId, ownerId))).get();
   if (!row || row.status !== "done" || !ctx.env.video) throw new NotFoundError("video");
-  const res = await ctx.env.video.video(row.renderId, range).catch(() => { throw new UnavailableError("the video server is not reachable"); });
+  const res = await ctx.env.video.video(row.renderId, range).catch(() => { throw new UnavailableError(videoServerDown(ctx, ownerId)); });
   if (res.status === 404) throw new NotFoundError("video");
   return res;
 }
