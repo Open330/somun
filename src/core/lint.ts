@@ -1,7 +1,7 @@
 import { introFactsHash } from "./intro-facts.js";
 import { approvedFits, approvedLang, postLength } from "./post-length.js";
 import { approvedPrefixEnd, normalizeForMatch } from "./text-match.js";
-import { introductionLink, samePost } from "./links.js";
+import { introductionLink, linksToPost } from "./links.js";
 import { channelSpec, draftChannelSpec, type Channel, type ChannelSpec } from "./channels.js";
 import { say as sayIn, type Locale } from "../shared/locale.js";
 import { humanVoiceChecks, narration } from "./human-voice.js";
@@ -388,9 +388,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   } else if (channel === "x" || channel === "linkedin" || channel === "disquiet" || (channel.startsWith("custom_") && spec.linkPlacement === "body")) {
     results.push({ rule: "has_link", ok: hasUsableLink(body) });
     // 블로그 글을 알리는 글은 바로 그 글로 이어져야 한다. 링크가 있기만 하면 다른 글이나 없는 주소여도 통과했다(2026-12-26 합성 피드).
-    const post = blogHost(facts.repo) !== undefined ? introductionLink({ repoUrl: facts.repoUrl, repo: facts.repo }) : "";
+    const post = blogHost(facts.repo) !== undefined ? introductionLink({ repoUrl: facts.repoUrl?.replace(/&amp;/g, "&"), repo: facts.repo }) : "";
     if (post && hasUsableLink(body)) {
-      const ok = someLink(body, (token) => samePost(token, post));
+      const ok = someLink(body, (token) => linksToPost(token, post));
       results.push({ rule: "post_link", ok, detail: ok ? undefined : say(`이 글의 주소로 연결해 주세요: ${post}`, `Link to this article: ${post}`) });
     }
   }

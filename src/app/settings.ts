@@ -126,6 +126,8 @@ function firstChannelLangs(ctx: AppContext, ownerId: string, patch: SettingsPatc
   const row = ctx.db.select().from(schema.settings).where(eq(schema.settings.ownerId, ownerId)).get();
   const stored = (row?.data ?? {}) as Partial<Settings> & { enabledChannels?: string[] };
   if (stored.ui?.locale || stored.channelLangs || stored.enabledChannels) return undefined;
+  // 설정을 저장한 적이 없어도 이미 글감이 있으면(토큰·워커로만 쓰던 계정) 처음이 아니다.
+  if (ctx.db.select({ id: schema.candidates.id }).from(schema.candidates).where(eq(schema.candidates.ownerId, ownerId)).limit(1).get()) return undefined;
   return Object.fromEntries(Object.keys(DEFAULT_CHANNEL_LANGS).map((channel) => [channel, [locale]]));
 }
 

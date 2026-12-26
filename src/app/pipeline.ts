@@ -385,8 +385,9 @@ export function enqueueJob(ctx: AppContext, ownerId: string, kind: JobKind, cand
 }
 
 /** 초안 하나의 린트. 저장할 때와 생성 직후 보정할 때 같은 기준을 쓴다. */
-/** 블로그 글을 알리는 초안에서 모델이 틀리게 옮긴 글 주소를 바로잡는다. 블로그 글이 아니면 그대로 둔다. */
-export function withPostLink(ctx: AppContext, ownerId: string, candidateId: number, body: string): string {
+/** 블로그 글을 알리는 초안에서 모델이 틀리게 옮긴 글 주소를 바로잡는다. 블로그 글이 아니거나 사용자가 편집을 지시했으면 그대로 둔다. */
+export function withPostLink(ctx: AppContext, ownerId: string, candidateId: number, body: string, editorInstruction?: string): string {
+  if (editorInstruction?.trim()) return body;
   const c = getCandidateRow(ctx, ownerId, candidateId);
   return blogHost(c.repo) === undefined ? body : fixPostLink(body, (c.evidence as Evidence).repoUrl ?? "");
 }
@@ -479,7 +480,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   const origin = args.sourceExcerpt?.adapted ? { ...args.sourceExcerpt, sourceBody: excerpt!.sourceBody } : args.sourceExcerpt;
   const written = excerpt && !origin?.adapted ? excerpt.body : prepareIntroduction(excerpt?.body ?? String(r.body ?? "").trim(), { channel, language: lang, purpose: origin?.adapted ? "introduction" : args.draftPurpose, tone: spec.identity?.tone, editorInstruction: args.editorInstruction, bannedPhrases: settings.bannedPhrases, approved: args.editorInstruction?.trim() ? undefined : args.approvedLine });
   if (!written) throw new Error("empty draft body");
-  const body = withPostLink(ctx, ownerId, c.id, written);
+  const body = withPostLink(ctx, ownerId, c.id, written, args.editorInstruction);
   const adaptedIssues = origin?.adapted ? adaptedSourceIssues(body, origin.sourceBody) : [];
   const lint = [...lintDraftFor(ctx, ownerId, c.id, channel, title, body, args.draftPurpose, { language: lang, editorInstruction: args.editorInstruction, readmeOnly: args.sourceScope === "readme", approvedLine: args.approvedLine }), ...adaptedIssues];
   // Known mechanical failures must not create a new version. Human-review

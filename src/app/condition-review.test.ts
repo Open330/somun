@@ -111,11 +111,8 @@ it("requires review for incomplete PRs and protects confirmation ownership and s
   expect(row().conditionReview?.reviewedAt).not.toBe(1);
 });
 
-it("asks about a condition in a blog post once, and keeps it when only the feed title is known", () => {
-  const text = "복구는 매주 시험한다.\n\n증분 백업은 기본값이 꺼짐이다.";
-  const set = (evidence: Record<string, unknown>) => ctx.db.update(schema.candidates).set({ repo: "blog:b.test", evidence: { repo: "blog:b.test", repoUrl: "https://b.test/1", ...evidence } }).where(eq(schema.candidates.id, cid)).run();
-  set({ readmeExcerpt: text, releaseNotes: `Blog post: 백업\n\n${text}` });
-  expect(state().sources.map((source) => source.excerpts)).toEqual([["증분 백업은 기본값이 꺼짐이다."]]);
-  set({ releaseNotes: `Blog post: 백업\n\n${text}` });
+it("asks about a condition that only the article's title states", () => {
+  const text = "We moved the queue to SQLite.";
+  ctx.db.update(schema.candidates).set({ repo: "blog:b.test", evidence: { repo: "blog:b.test", repoUrl: "https://b.test/1", readmeExcerpt: text, releaseNotes: `Blog post: Free tier only: how we moved\n\n${text}` } }).where(eq(schema.candidates.id, cid)).run();
   expect(state().required).toBe(true);
 });

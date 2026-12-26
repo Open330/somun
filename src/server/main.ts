@@ -73,6 +73,8 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     cron.stop();
     clearInterval(usageFlush);
     clearInterval(bridgeSync);
-    void generationWorker.stop().then(() => usage.flush()).finally(() => void closeServer(server as Server).then(() => process.exit(0)));
+    // 못 보낸 사용량은 DB에 남아 다음 시작 뒤에 다시 보낸다. 집계 서버가 느려도 종료를 붙잡지 않는다.
+    const flushed = generationWorker.stop().then(() => Promise.race([usage.flush(), new Promise((done) => setTimeout(done, 3_000))]));
+    void Promise.allSettled([closeServer(server as Server), flushed]).then(() => process.exit(0));
   });
 }

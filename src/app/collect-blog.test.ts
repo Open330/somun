@@ -35,6 +35,17 @@ describe("parseFeed", () => {
       expect(rss(`<description>긴 설명이 여기에 있습니다.</description><content:encoded><![CDATA[<img src="a.png">]]></content:encoded>`)).toBe("긴 설명이 여기에 있습니다.");
       expect(rss("<description></description>")).toBeUndefined();
     });
+    it("does not split a sentence at a single line break", () => {
+      expect(rss("<description><![CDATA[<p>Sync runs when the option<br>is enabled in settings.</p>]]></description>")).toBe("Sync runs when the option is enabled in settings.");
+      expect(rss("<description><![CDATA[하나<br/> <br>둘]]></description>")).toBe("하나\n\n둘");
+    });
+    it("leaves out styles, scripts and pictures, and keeps code the article shows", () => {
+      const css = `<style>${".a{color:red} @media only screen{}".repeat(300)}</style><script>var x = "default";</script>`;
+      expect(rss(`<description>짧은 설명입니다.</description><content:encoded><![CDATA[${css}<p>본문은 이만큼 더 깁니다.</p>]]></content:encoded>`)).toBe("본문은 이만큼 더 깁니다.");
+      expect(rss(`<description>&lt;STYLE&gt;.a{}&lt;/STYLE&gt;&lt;p&gt;글&lt;/p&gt;</description>`)).toBe("글");
+      expect(rss("<description><![CDATA[<p>Use &lt;style&gt;a&lt;/style&gt; here</p>]]></description>")).toBe("Use <style>a</style> here");
+      expect(atom(`<summary>소개</summary><content type="image/png">${"iVBORw0K".repeat(50)}</content>`)).toBe("소개");
+    });
     it("cuts a long article between words, so that no number is cut in half", () => {
       const long = rss(`<description>${"1234567 ".repeat(2000)}</description>`)!;
       expect(long.length).toBeLessThanOrEqual(POST_TEXT_MAX);
@@ -51,6 +62,7 @@ describe("parseFeed", () => {
     ["unclosed titles", `<item>${"<title>".repeat(40_000)}`],
     ["unclosed tags", `<item>${"<link ".repeat(20_000)}`],
     ["repeated attributes", `<item><title ${"type=".repeat(40_000)}>t</title><link href="https://b.test/1"/><updated>2024-01-01T00:00:00Z</updated><summary ${"type=".repeat(40_000)}>x</summary>`],
+    ["unclosed styles", `<item><title>t</title><link>https://b.test/1</link><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate><description><![CDATA[${"<style>".repeat(40_000)}]]></description>`],
     ["unclosed drawings", `<item><title>t</title><link>https://b.test/1</link><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate><description>${"&lt;svg &lt;".repeat(20_000)}</description>`],
   ])("reads a broken feed in time: %s", (_, body) => {
     const started = performance.now();
