@@ -235,7 +235,7 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
   app.post("/account/delete", async (c) => { const { confirm } = await body(c, z.object({ confirm: z.enum(["삭제", "delete"]) })); void confirm; return c.json(deleteAccount(ctx, c.get("ownerId"))); });
 
   // 알림 시험 발송
-  app.post("/notify/test", async (c) => { const r = await sendWeeklySummary(ctx, c.get("ownerId"), true); return r.ok ? c.json(r) : c.json(r, 400); });
+  app.post("/notify/test", async (c) => { const r = await sendWeeklySummary(ctx, c.get("ownerId"), true); return r.ok ? c.json(r) : c.json({ error: r.reason }, 400); }); // 화면은 error를 읽는다.
 
   // 지침 제안 (학습 루프)
   app.get("/suggestions", (c) => c.json(listSuggestions(ctx, c.get("ownerId"))));

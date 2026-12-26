@@ -30,6 +30,14 @@ describe("HTTP response boundaries", () => {
 
   const headers = { Authorization: "Bearer test-token", "Content-Type": "application/json" };
 
+  it("sends the reason a Discord test failed in the field the page shows", async () => {
+    ctx.db.insert(schema.settings).values({ ownerId: "local", data: { ui: { locale: "ko" }, notify: { weekly: true, discordWebhookUrl: "https://discord.com/api/webhooks/1/synthetic" } }, updatedAt: 1 }).run();
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
+    const res = await app.request("/api/notify/test", { method: "POST", headers });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Discord에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요." });
+  });
+
   it.each([
     { revision: undefined, offset: 0, expected: "digest" },
     { revision: "previous-contract", offset: 0, expected: "digest" },
