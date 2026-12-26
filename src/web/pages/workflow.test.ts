@@ -339,6 +339,19 @@ it("records conversions alongside automatic reactions without inventing zero for
   expect(screen.queryByText(/게시글 가입 수 0/)).toBeNull();
 });
 
+it("explains a failed blog fetch without mentioning access rights", () => {
+  const source = { options: {}, enabled: true, lastPolledAt: Date.now(), lastError: "blog feed → 503" };
+  set("/connectors", { github: { installations: [] }, sessions: { sessionCount14d: 0 } });
+  set("/sources", [{ ...source, id: 1, kind: "blog", targets: ["https://blog.example.com/rss"] }]);
+  const { unmount } = render(wrap(createElement(Connectors)));
+  expect(screen.getByText(/블로그 글 목록을 읽지 못했습니다/)).toBeTruthy();
+  expect(screen.queryByText(/접근 권한/)).toBeNull();
+  unmount();
+  set("/sources", [{ ...source, id: 2, kind: "github", targets: ["a/b"], lastError: "boom" }]);
+  render(wrap(createElement(Connectors)));
+  expect(screen.getByText(/주소와 접근 권한을 확인/)).toBeTruthy();
+});
+
 it("does not talk about stars for a published blog post", () => {
   const post = {
     id: 7,
