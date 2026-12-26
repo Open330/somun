@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../../app/settings";
 import { DEFAULT_MODEL } from "../../core/models";
 import type { SettingsView } from "../../shared/types";
+import { loadCatalog, setLocale } from "../i18n";
 import Settings from "./Settings";
 
 const { resource, patch, api, post } = vi.hoisted(() => ({
@@ -292,4 +293,20 @@ it("applies typed days when switching to auto, and keeps thresholds left empty",
   fireEvent.click(screen.getByRole("button", { name: "저장" }));
   await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
   expect(patch.mock.calls[1][1].deferThreshold).toBe(initial().deferThreshold);
+});
+
+it.each([
+  ["en", ["en"]],
+  ["ko", ["ko"]],
+] as const)("turns a channel on in the language of the %s screen", async (locale, langs) => {
+  await loadCatalog(locale);
+  setLocale(locale, { choice: false });
+  try {
+    setup("channels");
+    fireEvent.click(screen.getByRole("checkbox", { name: "LinkedIn" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledOnce());
+    expect(patch.mock.calls[0][1]).toMatchObject({ channelLangs: { linkedin: langs } });
+  } finally {
+    setLocale("ko", { choice: false });
+  }
 });

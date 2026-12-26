@@ -2,6 +2,7 @@
 import { createElement } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { loadCatalog, setLocale } from "../i18n";
 import ChannelPresets from "./ChannelPresets";
 import { DEFAULT_SETTINGS } from "../../app/settings";
 import type { SettingsView } from "../../shared/types";
@@ -55,5 +56,22 @@ it("starts a personal channel on a plain http address, where randomUUID is missi
   } finally {
     if (original) Object.defineProperty(crypto, "randomUUID", original);
     else delete (crypto as { randomUUID?: unknown }).randomUUID;
+  }
+});
+
+it("starts a personal channel in English on the English screen", async () => {
+  await loadCatalog("en");
+  setLocale("en", { choice: false });
+  try {
+    const onSave = vi.fn().mockResolvedValue(true);
+    render(createElement(ChannelPresets, { settings, onSave, onDirty: vi.fn() }));
+    fireEvent.click(screen.getByRole("button", { name: "Add custom channel" }));
+    fireEvent.change(screen.getByLabelText("Channel name"), { target: { value: "My notes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save preset" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    const saved = onSave.mock.calls[0][0];
+    expect(saved.channelLangs[saved.customChannels[0].id]).toEqual(["en"]);
+  } finally {
+    setLocale("ko", { choice: false });
   }
 });

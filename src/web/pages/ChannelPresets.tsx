@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { channelLabel } from "../components/ui";
+import { channelLabel, startingLangs } from "../components/ui";
 import { ALL_CHANNELS, channelCatalog, channelSpec, type BuiltinChannel, type CustomChannel } from "@core/channels";
 import type { SettingsView } from "@shared/types";
 import { t } from "../i18n";
@@ -28,6 +28,7 @@ export default function ChannelPresets({ settings, onSave, onDirty }: Props) {
       label: "",
       fixedLang: undefined,
       identity: spec.identity!,
+      defaultLangs: startingLangs({ defaultLangs: spec.defaultLangs }),
     };
     setBase(preset);
     setForm(next);
@@ -111,7 +112,14 @@ export default function ChannelPresets({ settings, onSave, onDirty }: Props) {
                   const chosen = e.target.value as BuiltinChannel;
                   const spec = channelSpec(chosen);
                   setBase(chosen);
-                  setForm({ ...spec, id: form.id, label: form.label, fixedLang: undefined, identity: spec.identity! });
+                  setForm({
+                    ...spec,
+                    id: form.id,
+                    label: form.label,
+                    fixedLang: undefined,
+                    identity: spec.identity!,
+                    defaultLangs: startingLangs({ defaultLangs: spec.defaultLangs }),
+                  });
                 }}
               >
                 {ALL_CHANNELS.map((id) => (
