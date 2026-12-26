@@ -3,13 +3,16 @@ import { normalizeGithubTarget } from "./source-target.js";
 import { publicationChannel } from "./publication-url.js";
 import { sourceError } from "../shared/source-error.js";
 
-it.each(["Open330/somun", " https://github.com/Open330/somun/ ", "https://github.com/Open330/somun.git"])("normalizes %s to the same repository", (input) => {
+it.each(["Open330/somun", " https://github.com/Open330/somun/ ", "https://github.com/Open330/somun.git",
+  "github.com/Open330/somun", "www.github.com/Open330/somun/", "git@github.com:Open330/somun.git",
+  "https://github.com/Open330/somun?tab=readme-ov-file#readme", "https://github.com/Open330/somun/tree/main/src", "https://github.com/Open330/somun/releases/tag/v1.0.0",
+])("normalizes %s to the same repository", (input) => {
   expect(normalizeGithubTarget(input)).toBe("Open330/somun");
 });
-it.each(["https://github.com.evil.test/a/b", "https://github.com/a/b/tree/main", "https://github.com/a/b?x=1", "a/..", "owner//repo", "", "https://user:pass@github.com/a/b"])("rejects unsupported GitHub input %s", (input) => {
+it.each(["https://github.com.evil.test/a/b", "github.com.evil.test/a/b", "https://gist.github.com/a/b", "https://github.com:8443/a/b", "https://github.com/", "https://github.com//b", "a/b/tree/main", "a/b?x=1", "a/..", "owner//repo", "", "https://user:pass@github.com/a/b"])("rejects unsupported GitHub input %s", (input) => {
   expect(normalizeGithubTarget(input)).toBeNull();
 });
-it("preserves owner-wide collection", () => expect(normalizeGithubTarget("Open330")).toBe("Open330"));
+it.each(["Open330", "https://github.com/Open330", "https://github.com/Open330?tab=repositories", "https://github.com/orgs/Open330/repositories"])("preserves owner-wide collection for %s", (input) => expect(normalizeGithubTarget(input)).toBe("Open330"));
 it("recognizes channel hosts without mistaking lookalikes or custom domains", () => {
   expect(publicationChannel("https://www.linkedin.com/posts/test")).toBe("linkedin");
   expect(publicationChannel("https://threads.com/@me/post/1")).toBe("threads");
