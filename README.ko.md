@@ -158,7 +158,7 @@ npm run lint && npm run typecheck && npm test && npm run build
 
 <br />
 
-GitHub App을 웹에서 처음 등록하려면 `SOMUN_ADMIN_OWNER_ID`에 운영자의 `/api/me` 응답 `ownerId`를 지정합니다. 공유 토큰의 기본값은 `local`입니다. 익명 로그인으로는 등록할 수 없습니다. 리버스 프록시 뒤에서는 `SOMUN_PUBLIC_URL`에 실제 HTTPS 주소를 지정하세요. 기존에 등록된 앱 사용에는 이 설정이 필요하지 않습니다.
+GitHub App을 웹에서 처음 등록하려면 `SOMUN_ADMIN_OWNER_ID`에 운영자의 `/api/me` 응답 `ownerId`를 지정합니다. 공유 토큰의 기본값은 `local`입니다. 익명 로그인으로는 등록할 수 없습니다. 리버스 프록시 뒤에서는 `SOMUN_PUBLIC_URL`에 실제 HTTPS 주소를 지정하세요. 프록시가 원래 `Host`를 넘기지 않으면 토큰 로그인에도 이 값이 필요합니다. 기존에 등록된 앱 사용에는 이 설정이 필요하지 않습니다.
 
 로컬 워커는 서버와 같은 버전으로 업데이트한 후 재시작하세요. 완료 요청에 점유 토큰이 필요합니다. 점유는 10분 뒤 만료되며, 중단된 작업은 다음 폴링 때 최대 3회까지 재할당됩니다. 결과 형식 오류나 명시적 워커 실패는 자동 재시도하지 않습니다. 서버 시작 시 SQL 마이그레이션이 적용되며, 수동 적용은 `npm run db:migrate`입니다.
 
