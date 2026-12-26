@@ -1,3 +1,5 @@
+import type { Server } from "node:http";
+import { closeServer } from "./shutdown.js";
 import { serve } from "@hono/node-server";
 import { EventEmitter } from "node:events";
 import type { AppContext } from "../app/context.js";
@@ -71,6 +73,6 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     cron.stop();
     clearInterval(usageFlush);
     clearInterval(bridgeSync);
-    void generationWorker.stop().then(() => usage.flush()).finally(() => server.close(() => process.exit(0)));
+    void generationWorker.stop().then(() => usage.flush()).finally(() => void closeServer(server as Server).then(() => process.exit(0)));
   });
 }

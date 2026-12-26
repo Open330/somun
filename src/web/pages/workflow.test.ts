@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Draft, SettingsView } from "../../shared/types";
 import { ApiError } from "../lib/api";
 import { DEFAULT_SETTINGS } from "../../app/settings";
+import { loadCatalog, setLocale } from "../i18n";
 import Inbox from "./Inbox";
 import Published from "./Published";
 import DraftPanel from "./candidate/DraftPanel";
@@ -94,6 +95,18 @@ it("explains which profile edits survive regeneration and links back to the sour
 });
 
 describe("first useful outcome", () => {
+  it("names every channel in the screen's language", async () => {
+    await loadCatalog("en");
+    setLocale("en", { choice: false });
+    try {
+      render(wrap(createElement(Inbox)));
+      const names = Array.from((screen.getByLabelText("First publication channel") as HTMLSelectElement).options, (o) => o.text);
+      expect(names).toContain("Blog overview");
+      expect(names.filter((name) => /[가-힣]/.test(name))).toEqual([]);
+    } finally {
+      setLocale("ko", { choice: false });
+    }
+  });
   it("starts with one channel and lets the first user choose its language without visiting Settings", async () => {
     render(wrap(createElement(Inbox)));
     expect((screen.getByLabelText("첫 게시 채널") as HTMLSelectElement).value).toBe("x");

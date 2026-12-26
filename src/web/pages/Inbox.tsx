@@ -2,7 +2,18 @@ import { enabledTargets } from "@core/channels";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { CandidateListItem, JobProgress, ModelAvailability, PrProgress, SettingsView, Source, WeeklyPickView } from "@shared/types";
-import { ErrorState, mustHide, Section, Skeleton, StageChip, StaleNotice, relTime, stageOf, typeLabel } from "../components/ui";
+import {
+  channelLabel,
+  ErrorState,
+  mustHide,
+  Section,
+  Skeleton,
+  StageChip,
+  StaleNotice,
+  relTime,
+  stageOf,
+  typeLabel,
+} from "../components/ui";
 import { ApiError, patch, post, useResource } from "../lib/api";
 import { collectError, collectOutcome, collectStarted, type CollectResponse } from "../lib/collect";
 import { channelCatalog, channelSpec, type Channel } from "@core/channels";
@@ -397,7 +408,7 @@ export default function Inbox() {
               </option>
               {channelCatalog(settings.customChannels).map((spec) => (
                 <option key={spec.id} value={spec.id}>
-                  {spec.label}
+                  {channelLabel(spec.id, settings.customChannels)}
                 </option>
               ))}
             </select>
@@ -451,7 +462,7 @@ export default function Inbox() {
                   ? t("복사했어요. 게시했다면 글감에서 링크를 남겨 주세요.")
                   : pick.draft
                     ? t("{channel} 초안이 준비되어 있어요. 확인하고 복사해 게시하세요.", {
-                        channel: channelSpec(pick.draft.channel, settings?.customChannels).label,
+                        channel: channelLabel(pick.draft.channel, settings?.customChannels),
                       })
                     : pick.preparing
                       ? t("초안을 준비하고 있어요. 잠시 뒤 이 자리에서 열 수 있습니다.")

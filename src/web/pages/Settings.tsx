@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { channelCatalog, LANGS, type ChannelSpec } from "@core/channels";
 import { DEFAULT_MODEL, sameKeyTarget } from "@core/models";
 import type { KeyStatus, SettingsView } from "@shared/types";
-import { CRITERIA, ErrorState, Skeleton, Toast, fmtDate, useLateNotice, useToast, langLabel } from "../components/ui";
+import { channelLabel, CRITERIA, ErrorState, Skeleton, Toast, fmtDate, useLateNotice, useToast, langLabel } from "../components/ui";
 import { api, patch, post, useResource } from "../lib/api";
 import { dateLocale, getLocale, t } from "../i18n";
 import { tr } from "../i18n/rich";
@@ -663,7 +663,7 @@ function ChannelLangRow({ spec, langs, onChange }: { spec: ChannelSpec; langs: s
       <div className="channel-lang-name">
         <label className="row gap-8">
           <input type="checkbox" checked={on} onChange={() => onChange(on ? [] : spec.defaultLangs)} />
-          <b>{spec.label}</b>
+          <b>{spec.id.startsWith("custom_") ? spec.label : channelLabel(spec.id)}</b>
         </label>
         <div className="tiny muted channel-lang-hint">
           {spec.maxChars ? t("{n}자", { n: spec.maxChars }) : t("길이 제한 없음")}

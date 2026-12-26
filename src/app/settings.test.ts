@@ -66,3 +66,19 @@ it("never carries a saved key over to another provider or address", () => {
     expect(getSettings(ctx, "a").llm.apiKey).toBeUndefined();
   } finally { ctx.db.$client.close(); }
 });
+
+it("starts a new account's posts in the language it signed up in, and leaves accounts with saved channels alone", () => {
+  const ctx = { db: openDb(":memory:"), log: pino({ level: "silent" }), env: {}, bus: new EventEmitter(), usage: { record() {} } } as unknown as AppContext;
+  try {
+    expect(updateSettings(ctx, "new", { ui: { locale: "en" } }).channelLangs).toEqual({ x: ["en"] });
+    // 나중에 화면 언어를 바꿔도 게시 언어는 그대로다.
+    expect(updateSettings(ctx, "new", { ui: { locale: "ko" } }).channelLangs).toEqual({ x: ["en"] });
+    expect(updateSettings(ctx, "korean", { ui: { locale: "ko" } }).channelLangs).toEqual({ x: ["ko"] });
+    // 언어 저장 기능이 생기기 전에 설정을 저장한 계정
+    updateSettings(ctx, "older", { draftThreshold: 7 });
+    expect(updateSettings(ctx, "older", { ui: { locale: "en" } }).channelLangs).toEqual({ x: ["ko"] });
+    ctx.db.insert(schema.settings).values({ ownerId: "legacy", data: { enabledChannels: ["linkedin_ko"] }, updatedAt: 1 }).run();
+    expect(updateSettings(ctx, "legacy", { ui: { locale: "en" } }).channelLangs).toEqual({ linkedin: ["ko"] });
+    expect(updateSettings(ctx, "picked", { ui: { locale: "en" }, channelLangs: { threads: ["ko"] } }).channelLangs).toEqual({ threads: ["ko"] });
+  } finally { ctx.db.$client.close(); }
+});
