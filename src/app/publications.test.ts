@@ -170,7 +170,10 @@ it("does not observe stars for blog posts, and keeps their reactions in the aver
   expect(rows).toHaveLength(3);
   for (const row of rows) { expect(row.observationStatus).toBeUndefined(); expect(row.sharedWith).toBeUndefined(); }
   // 올린 지 7일이 안 된 글의 반응은 아직 늘고 있어 평균에 넣지 않는다.
-  expect(performanceSummary(ctx, "me").byChannel[0]).toMatchObject({ key: "threads", count: 3, measured: 0, pending: 0, unattributed: 0, avgLikes: 6 });
+  expect(performanceSummary(ctx, "me").byChannel[0]).toMatchObject({ key: "threads", count: 3, repoPosts: 0, measured: 0, pending: 0, unattributed: 0, avgLikes: 6 });
+  // 같은 채널의 저장소 글은 관측이 끝나야 반응 평균에 들어간다.
+  ctx.db.insert(schema.publications).values({ ownerId: "me", candidateId, channel: "threads", url: "", publishedAt: at, manualStats: { likes: 90 } }).run();
+  expect(performanceSummary(ctx, "me").byChannel[0]).toMatchObject({ count: 4, repoPosts: 1, avgLikes: 6 });
 });
 
 it("preserves the actual posting time when registered late and keeps URL-less confirmation editable", () => {

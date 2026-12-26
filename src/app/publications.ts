@@ -231,13 +231,13 @@ export function performanceSummary(ctx: AppContext, ownerId: string): Performanc
   const group = <K extends string>(key: (p: PublicationWithMetrics) => K | undefined) => {
     const m = new Map<K, PublicationWithMetrics[]>();
     for (const p of pubs) { const k = key(p); if (k) m.set(k, [...(m.get(k) ?? []), p]); }
-    return [...m.entries()].map(([k, ps]) => ({ key: k, count: ps.length, measured: ps.filter((p) => delta(p) !== undefined).length, pending: ps.filter((p) => p.observationStatus === "pending").length, unattributed: ps.filter((p) => Boolean(p.sharedWith)).length, avgStarDelta: avg(ps.map(delta)), avgExcessStars: avg(ps.map(excess)), avgLikes: avg(ps.filter(settled).map(likes)) })).sort((a, b) => b.count - a.count);
+    return [...m.entries()].map(([k, ps]) => ({ key: k, count: ps.length, repoPosts: ps.filter((p) => blogHost(p.repo) === undefined).length, measured: ps.filter((p) => delta(p) !== undefined).length, pending: ps.filter((p) => p.observationStatus === "pending").length, unattributed: ps.filter((p) => Boolean(p.sharedWith)).length, avgStarDelta: avg(ps.map(delta)), avgExcessStars: avg(ps.map(excess)), avgLikes: avg(ps.filter(settled).map(likes)) })).sort((a, b) => b.count - a.count);
   };
   return {
     byChannel: group((p) => p.channel).map((g) => ({ ...g, label: g.key })),
-    byVoice: group((p) => p.voice ?? "unknown").map(({ key, count, avgStarDelta, avgExcessStars, avgLikes }) => ({ key, count, avgStarDelta, avgExcessStars, avgLikes })),
+    byVoice: group((p) => p.voice ?? "unknown").map(({ key, count, repoPosts, avgStarDelta, avgExcessStars, avgLikes }) => ({ key, count, repoPosts, avgStarDelta, avgExcessStars, avgLikes })),
     // 같은 채널이라도 개인·브랜드 계정의 청중은 다르다. 계정을 기록한 발행만 묶는다.
-    byAccount: group((p) => p.account ? `${p.channel} ${p.account}` : undefined).map(({ key, count, measured, avgStarDelta, avgExcessStars, avgLikes }) => ({ key, count, measured, avgStarDelta, avgExcessStars, avgLikes })),
+    byAccount: group((p) => p.account ? `${p.channel} ${p.account}` : undefined).map(({ key, count, repoPosts, measured, avgStarDelta, avgExcessStars, avgLikes }) => ({ key, count, repoPosts, measured, avgStarDelta, avgExcessStars, avgLikes })),
   };
 }
 

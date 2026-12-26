@@ -366,10 +366,10 @@ it("does not talk about stars for a published blog post", () => {
   set("/publications", [post]);
   set("/publications/summary", {
     byChannel: [
-      { key: "threads", label: "threads", count: 1, measured: 0 },
-      { key: "x", label: "x", count: 1, measured: 0, avgLikes: 5 },
+      { key: "threads", label: "threads", count: 1, repoPosts: 0, measured: 0 },
+      { key: "x", label: "x", count: 1, repoPosts: 0, measured: 0, avgLikes: 5 },
     ],
-    byVoice: [{ key: "unknown", count: 2, avgLikes: 5 }],
+    byVoice: [{ key: "unknown", count: 2, repoPosts: 0, avgLikes: 5 }],
   });
   const { container, unmount } = render(wrap(createElement(Published)));
   expect(screen.getByText("Blog post")).toBeTruthy();
@@ -378,7 +378,18 @@ it("does not talk about stars for a published blog post", () => {
   unmount();
   // 저장소 글이 함께 있으면 그 글의 스타는 그대로 보인다.
   set("/publications", [post, { ...post, id: 8, repo: "a/b", candidateTitle: "Release", baselineStars: 3, latestStars: 5 }]);
+  set("/publications/summary", {
+    byChannel: [
+      { key: "threads", label: "threads", count: 1, repoPosts: 0, measured: 0, avgLikes: 4 },
+      { key: "x", label: "x", count: 1, repoPosts: 1, measured: 1, avgStarDelta: 2 },
+    ],
+    byVoice: [],
+  });
   const mixed = render(wrap(createElement(Published)));
+  // 블로그 글만 있는 채널 줄에는 스타 칸을 두지 않는다.
+  expect(mixed.container.textContent).not.toContain("스타 -");
+  expect(mixed.container.textContent).not.toContain("관측 완료 0건");
+  expect(mixed.container.textContent).toContain("관측 완료 1건");
   expect(mixed.container.textContent).toContain("스타 3 → 5");
   expect(mixed.container.textContent).not.toContain("?");
 });

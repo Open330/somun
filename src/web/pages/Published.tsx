@@ -74,10 +74,10 @@ export default function Published() {
                       <span>
                         {channelLabel(g.key, settings?.customChannels)} <span className="muted">{g.count}</span>
                       </span>
-                      {hasRepo && <span className="mono">{starText(g)}</span>}
+                      {g.repoPosts !== 0 && <span className="mono">{starText(g)}</span>}
                     </div>
                     <div className="row wrap gap-6 tiny muted">
-                      {hasRepo && <span className="badge outline">{t("관측 완료 {n}건", { n: g.measured ?? 0 })}</span>}
+                      {g.repoPosts !== 0 && <span className="badge outline">{t("관측 완료 {n}건", { n: g.measured ?? 0 })}</span>}
                       {Boolean(g.pending) && <span className="badge outline">{t("관측 중 {n}건", { n: g.pending ?? 0 })}</span>}
                       {Boolean(g.unattributed) && (
                         <span className="badge outline">{t("기여 구분 불가 {n}건", { n: g.unattributed ?? 0 })}</span>
@@ -95,7 +95,7 @@ export default function Published() {
                       {g.key === "unknown" ? t("문체 미기록") : t(VOICE_PRESETS.find((v) => v.id === g.key)?.name ?? g.key)}{" "}
                       <span className="muted">{g.count}</span>
                     </span>
-                    <span className="mono">{resultText(g, hasRepo)}</span>
+                    <span className="mono">{resultText(g)}</span>
                   </div>
                 ))}
               </div>
@@ -107,7 +107,7 @@ export default function Published() {
                       <span>
                         {g.key} <span className="muted">{g.count}</span>
                       </span>
-                      <span className="mono">{resultText(g, hasRepo)}</span>
+                      <span className="mono">{resultText(g)}</span>
                     </div>
                   ))}
                 </div>
@@ -306,8 +306,10 @@ function ManualStats({ id, stats }: { id: number; stats?: PublicationStats }) {
 
 const signed = (n: number) => `${n > 0 ? "+" : ""}${n}`;
 /** 문체·계정 줄의 결과. 저장소 글이 없으면 반응만 적는다. */
-function resultText(g: { avgStarDelta?: number; avgExcessStars?: number; avgLikes?: number }, stars: boolean): string {
-  return [stars ? starText(g) : "", g.avgLikes !== undefined ? t("누적 반응 평균 {n}", { n: g.avgLikes }) : ""].filter(Boolean).join(" · ");
+function resultText(g: { avgStarDelta?: number; avgExcessStars?: number; avgLikes?: number; repoPosts?: number }): string {
+  return [g.repoPosts !== 0 ? starText(g) : "", g.avgLikes !== undefined ? t("누적 반응 평균 {n}", { n: g.avgLikes }) : ""]
+    .filter(Boolean)
+    .join(" · ");
 }
 /** 추세를 알면 발행 효과(추세 대비), 모르면 7일 증가만. */
 function starText(g: { avgStarDelta?: number; avgExcessStars?: number }): string {
