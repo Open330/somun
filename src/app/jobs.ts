@@ -9,6 +9,7 @@ import { schema } from "../infra/db/index.js";
 import { SIDE_JOB_KINDS, type Channel, type ChangeEvent, type GenerationKind, type Job, type JobKind, type JobProgress } from "../shared/types.js";
 import { emit, GenerationConflictError, NotFoundError, type AppContext } from "./context.js";
 import { getCandidateRow } from "./candidates.js";
+import { blogHost } from "../shared/blog.js";
 import { announcedSince, applyResult, buildPrompt, digestCurrent, enqueueJob, processNewCandidates } from "./pipeline.js";
 import { applyLesson } from "./learning.js";
 import { applyProfile, pendingProfileJob } from "./profiles.js";
@@ -123,7 +124,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
       }
       // 초안을 이어 쓰려던 다이제스트가 쓸 요약을 남기지 못했으면(원자료에 없는 숫자로 모두 빠진 경우 포함) 실패로 남겨 이유를 보여준다.
       const raw = j.kind === "digest" ? (parsed as { highlights: string[] }).highlights.filter((text) => text.trim()).length : 0;
-      const empty = j.kind === "digest" && j.continuation && applied?.highlights === 0;
+      const empty = j.kind === "digest" && j.continuation && applied?.highlights === 0 && blogHost(candidate?.repo) === undefined;
       const stale = Boolean(applied?.staleDigest);
       const lc = empty || stale ? localeOf(ctx, ownerId) : "ko";
       const error = stale ? say(lc, "요약 작성 기준이나 원자료가 바뀌어 후속 생성을 중단했습니다. 다시 시도하면 원자료를 새로 분석합니다.", "Summary requirements or sources changed, so follow-up generation stopped. Retry to analyze the original sources again.") : !empty ? null : raw > 0
@@ -193,7 +194,8 @@ export function retryGeneration(ctx: AppContext, ownerId: string, id: number): n
     // 단, 첫 소개로 실패한 초안인데 그 뒤에 저장소를 알렸다면(복사·게시) 낡은 첫 소개 대신 지금 상태로 다시 만든다.
     // 편집 지시는 저장된 프롬프트에서 되찾아 그대로 넘긴다.
     const storedPurpose = draftPurposeOf(job.meta, job.user);
-    if (job.kind === "draft" && job.channel && job.lang && storedPurpose === "introduction" && announcedSince(ctx, ownerId, job.candidateId, job.createdAt, job.channel as Channel)) {
+    // 블로그 글을 제품 소개로 쓰던 예전 요청도 지금 기준으로 다시 만든다.
+    if (job.kind === "draft" && job.channel && job.lang && storedPurpose === "introduction" && (blogHost(candidate.repo) !== undefined || announcedSince(ctx, ownerId, job.candidateId, job.createdAt, job.channel as Channel))) {
       return enqueueJob(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, buildPrompt(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, { introduction: false, instruction: instructionOf(job.user, job.meta) }), job.continuation ?? undefined);
     }
     const prompt = job.kind === "draft" ? { editorInstruction: instructionOf(job.user, job.meta) ?? "", approvedLine: job.meta?.approvedLine, draftPurpose: storedPurpose, sourceExcerpt: job.meta?.sourceExcerpt, sourceScope: job.meta?.sourceScope, system: job.system, user: job.user, schema: JSON.parse(job.schemaJson), schemaName: job.kind } : buildPrompt(ctx, ownerId, job.kind as JobKind, job.candidateId);

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { BridgeTokenView, VideoConfigView } from "@shared/video";
 import { fmtDate } from "../components/ui";
 import { api, post, useResource } from "../lib/api";
+import { copyText } from "../lib/clipboard";
 import { t } from "../i18n";
 
 /**
@@ -56,7 +57,12 @@ export default function VideoBridges({ showToast }: { showToast: (m: string) => 
           <div className="toolbar">
             <button
               className="sm"
-              onClick={() => void navigator.clipboard.writeText(command(issued.token)).then(() => showToast(t("복사했습니다")))}
+              onClick={() =>
+                void copyText(command(issued.token)).then(
+                  () => showToast(t("복사했습니다")),
+                  () => showToast(t("복사하지 못했습니다. 명령을 직접 선택해 복사해 주세요.")),
+                )
+              }
             >
               {t("명령 복사")}
             </button>

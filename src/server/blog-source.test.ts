@@ -223,3 +223,30 @@ it("reports a page saved as a blog before this check, instead of calling it up t
   expect(Object.values(await (await send("/collect")).json())).toEqual([{ "https://blog.test/": -1 }]);
   expect(saved()[0].lastError).toBe("Blog feed unreadable");
 });
+
+it("starts a quiet blog with its latest post, once", async () => {
+  const item = (title: string, days: number) => `<item><title>${title}</title><link>https://blog.test/${title}</link><pubDate>${new Date(Date.now() - days * 86400e3).toUTCString()}</pubDate></item>`;
+  const titles = () => ctx.db.select().from(schema.candidates).all().map((c) => c.title);
+  const publish = (...items: string[]) => { pages["https://blog.test/feed.xml"] = `<rss><channel>${items.join("")}</channel></rss>`; };
+  publish(item("older", 200), item("latest", 45));
+  await connect("https://blog.test/feed.xml");
+  await send("/collect");
+  expect(titles()).toEqual(["latest"]);
+  // 이미 가져온 글이 있으면 30일 기준만 쓴다. 예전 글을 하나씩 거슬러 가져오지 않는다.
+  publish(item("older", 200), item("backdated", 40), item("latest", 45));
+  await send("/collect");
+  expect(titles()).toEqual(["latest"]);
+  publish(item("latest", 45), item("fresh", 1));
+  await send("/collect");
+  expect(titles().sort()).toEqual(["fresh", "latest"]);
+});
+
+it("starts each quiet blog on a shared host", async () => {
+  const old = new Date(Date.now() - 60 * 86400e3).toUTCString();
+  for (const name of ["a", "b"]) {
+    pages[`https://blog.test/feed/${name}`] = `<rss><channel><item><title>${name}</title><link>https://blog.test/${name}/1</link><pubDate>${old}</pubDate></item></channel></rss>`;
+    await connect(`https://blog.test/feed/${name}`);
+    await send("/collect");
+  }
+  expect(ctx.db.select().from(schema.candidates).all().map((c) => c.title).sort()).toEqual(["a", "b"]);
+});

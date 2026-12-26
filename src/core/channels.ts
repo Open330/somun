@@ -206,3 +206,6 @@ export function langInstruction(code: string): string {
   return l ? `Write in ${l.name}. ${l.style}` : `Write in the language with code "${code}".`;
 }
 export const targetKey = (channel: string, lang: string) => `${channel}:${lang}`;
+
+/** 기본 채널의 점검 항목 가운데 저장소·제품이 있어야 하는 것은 블로그 글에 맞지 않는다. 직접 만든 채널의 항목은 사용자가 쓴 대로 둔다. */
+export const fitsBlogPost = (channel: string, item: string): boolean => channel.startsWith("custom_") || !/저장소|README|터미널|데모|제품/.test(item);

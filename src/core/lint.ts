@@ -5,6 +5,7 @@ import { introductionLink } from "./links.js";
 import { channelSpec, draftChannelSpec, type Channel, type ChannelSpec } from "./channels.js";
 import { say as sayIn, type Locale } from "../shared/locale.js";
 import { humanVoiceChecks, narration } from "./human-voice.js";
+import { blogHost } from "../shared/blog.js";
 import { retitleChecks, retitleClaimText, type RetitleBrief } from "./retitle.js";
 import { groundingText, showGnOpening, sourceConditionPrNumbers, type CandidateLike, type ProfileLike } from "./prompts.js";
 
@@ -111,7 +112,7 @@ export function draftLintFacts(candidate: CandidateLike, profile?: ProfileLike, 
   const repo = candidate.evidence.repo;
   // Legacy profiles may combine the public name with owner/repo. Do not require that whole string in prose.
   const publicName = naming && repo.includes("/") && normalizeForMatch(naming).includes(normalizeForMatch(repo))
-    ? undefined : naming || repo.split("/").at(-1);
+    ? undefined : naming || (blogHost(repo) !== undefined ? undefined : repo.split("/").at(-1));
   return { purpose, repo: candidate.evidence.repo, repoUrl: candidate.evidence.repoUrl, publicName, limitations: [...(candidate.evidence.limitations ?? []), ...(profile?.limitations ?? [])], sourceText: groundingText(candidate, profile), avoid: profile?.avoid ?? [], unreleased: profile?.unreleased ?? [], prerequisites: purpose === "introduction" && candidate.evidence.introFacts?.hash === introFactsHash(publicName ?? repo.split("/").at(-1)!, candidate.evidence) ? candidate.evidence.introFacts.facts.prerequisites.map((p) => p.term) : undefined, preferLink, why: profile?.why || undefined, sourceConditionPrs: sourceConditionPrNumbers(candidate.evidence), ...(purpose === "retitle" && candidate.evidence.retitle ? { retitle: candidate.evidence.retitle, sourceText: candidate.evidence.readmeForChecks ?? "" } : {}), oneLiners: purpose === "introduction" && (profile?.oneLinerKo || profile?.oneLinerEn) ? { ko: profile?.oneLinerKo || undefined, en: profile?.oneLinerEn || undefined } : undefined, ...(profile?.authored ? { authored: true } : {}) };
 }
 

@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import type { ConnectorsView, Source } from "@shared/types";
+import { blogAddress } from "@shared/blog";
 import { ErrorState, mustHide, Skeleton, StaleNotice, relTime, useLateNotice } from "../components/ui";
 import { del, post, useResource } from "../lib/api";
 import { collectError, collectOutcome, collectStarted, type CollectResponse } from "../lib/collect";
@@ -9,7 +10,17 @@ import { tr } from "../i18n/rich";
 import { sourceErrors } from "@shared/source-error";
 import { dateLocale } from "../i18n";
 
-function SourceFailure({ error, canInstall, onInstall }: { error: string; canInstall: boolean; onInstall: () => void }) {
+function SourceFailure({
+  error,
+  blog,
+  canInstall,
+  onInstall,
+}: {
+  error: string;
+  blog: boolean;
+  canInstall: boolean;
+  onInstall: () => void;
+}) {
   const issues = sourceErrors(error);
   const retryAt = issues.find((issue) => issue.retryAt)?.retryAt;
   const retry = retryAt ? new Date(retryAt) : undefined;
@@ -43,7 +54,11 @@ function SourceFailure({ error, canInstall, onInstall }: { error: string; canIns
                       ? t("GitHub 저장소 주소 형식을 확인해 주세요. 연결을 해제한 뒤 올바른 소유자/저장소로 다시 연결할 수 있습니다.")
                       : issue.kind === "rate"
                         ? t("GitHub 요청 한도에 도달했습니다. 잠시 후 다시 수집해 주세요.")
-                        : t("최근 수집에 실패했습니다. 주소와 접근 권한을 확인한 뒤 다시 수집해 주세요.")}
+                        : blog
+                          ? t(
+                              "블로그 글 목록을 읽지 못했습니다. 블로그가 열리는지 확인한 뒤 다시 가져와 주세요. 주소가 바뀌었다면 연결을 해제하고 새 주소로 연결해 주세요.",
+                            )
+                          : t("최근 수집에 실패했습니다. 주소와 접근 권한을 확인한 뒤 다시 수집해 주세요.")}
         </p>
       ))}
       {retry && Number.isFinite(retry.getTime()) && (
@@ -62,7 +77,16 @@ function SourceFailure({ error, canInstall, onInstall }: { error: string; canIns
 export default function Connectors() {
   const { data: view, error, status, reload } = useResource<ConnectorsView>("/connectors", ["sources", "candidates"]);
   const { data: sources, error: sourceError, status: sourceStatus, reload: reloadSources } = useResource<Source[]>("/sources", ["sources"]);
-  const { data: app } = useResource<{ configured: boolean; installUrl?: string }>("/github/app", []);
+  const { data: app } = useResource<{ configured: boolean; installUrl?: string; canConfigure?: boolean; setupBlock?: string }>(
+    "/github/app",
+    [],
+  );
+  const [params, setParams] = useSearchParams();
+  // GitHub App 등록을 마치고 돌아온 자리. 새로고침해도 다시 알리지 않게 주소에서 지운다.
+  const [appCreated] = useState(params.get("app") === "created");
+  useEffect(() => {
+    if (params.has("app")) setParams({}, { replace: true });
+  }, [params, setParams]);
   // 설치는 이 계정이 발급받은 1회용 state를 단 링크로 시작한다. 콜백에서 이 계정의 설치인지 확인하는 데 쓴다.
   const startInstall = async () => {
     try {
@@ -153,6 +177,17 @@ export default function Connectors() {
               {view.github.installations.length ? t("다른 저장소 연결") : t("GitHub 연결하기 →")}
             </button>
           )}
+          {appCreated && app?.installUrl && !view.github.installations.length && (
+            <p className="small" role="status">
+              {t("GitHub App을 만들었습니다. 이제 위 버튼으로 읽을 저장소를 허용해 주세요.")}
+            </p>
+          )}
+          {app && !app.configured && app.setupBlock !== "not-admin" && (
+            <p className="small muted">
+              {t("비공개 저장소를 읽거나 변경을 바로 받으려면 이 서버의 GitHub App이 필요합니다.")}{" "}
+              <Link to="/setup/github-app">{t("이 서버의 GitHub App 만들기")}</Link>
+            </p>
+          )}
           {view.github.installations.map((installation) => (
             <div className="installation-summary" key={installation.id}>
               <div>
@@ -209,14 +244,18 @@ export default function Connectors() {
             <span className="badge outline">RSS · Atom</span>
           </div>
           <h2>{t("블로그")}</h2>
-          <p>{t("이미 쓴 긴 글을 짧은 소셜 게시글로 이어가세요. 피드에서 최근 30일의 글을 가져옵니다.")}</p>
+          <p>
+            {t(
+              "이미 쓴 긴 글을 짧은 소셜 게시글로 이어가세요. 피드에서 최근 30일의 글을 가져옵니다. 없으면 가장 최근 글 하나를 가져옵니다.",
+            )}
+          </p>
           <form
             onSubmit={(event) => {
               event.preventDefault();
               void run(
                 "blog",
                 async () => {
-                  await post("/sources", { kind: "blog", targets: [feed.trim()], enabled: true });
+                  await post("/sources", { kind: "blog", targets: [blogAddress(feed)], enabled: true });
                   setFeed("");
                 },
                 t("블로그를 연결했습니다. 글감 화면에서 첫 글을 가져와 보세요."),
@@ -226,14 +265,18 @@ export default function Connectors() {
             <label className="field">
               <span>{t("블로그 주소 또는 RSS 주소")}</span>
               <input
-                type="url"
+                type="text"
+                inputMode="url"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 required
                 placeholder="https://blog.example.com"
                 value={feed}
                 onChange={(event) => setFeed(event.target.value)}
               />
             </label>
-            <button type="submit" disabled={busy !== null || !/^https?:\/\//.test(feed.trim())}>
+            <button type="submit" disabled={busy !== null || !feed.trim()}>
               {busy === "blog" ? t("연결 중…") : t("블로그 연결")}
             </button>
           </form>
@@ -257,7 +300,12 @@ export default function Connectors() {
                     {source.lastPolledAt ? t("마지막 수집 {when}", { when: relTime(source.lastPolledAt) }) : t("아직 수집하지 않았어요")}
                   </p>
                   {source.lastError && (
-                    <SourceFailure error={source.lastError} canInstall={Boolean(app?.installUrl)} onInstall={() => void startInstall()} />
+                    <SourceFailure
+                      error={source.lastError}
+                      blog={source.kind === "blog"}
+                      canInstall={Boolean(app?.installUrl)}
+                      onInstall={() => void startInstall()}
+                    />
                   )}
                 </div>
                 <div className="toolbar">

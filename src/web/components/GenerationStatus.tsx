@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { JobProgress } from "@shared/types";
+import { sourceLabel } from "@shared/blog";
 import { post, useResource } from "../lib/api";
 import { channelLabel } from "./ui";
 import { t } from "../i18n";
-import { JOB_LABELS, openWorkspaceStatus } from "./WorkspaceStatus";
+import { JOB_LABELS, jobError, openWorkspaceStatus } from "./WorkspaceStatus";
 
 export function GenerationStatus({
   candidateId,
@@ -51,12 +52,16 @@ export function GenerationStatus({
   const jobs = (data ?? []).filter((job) => job.status !== "done");
   if (!jobs.length) return null;
   const active = jobs.some((job) => job.status === "pending" || job.status === "claimed");
+  const failed = jobs.find((job) => job.status === "failed");
+  // 글감 작업에는 저장소가 실려 오지 않는다. 목록에서는 글감 제목으로 어느 것이 실패했는지 알린다.
+  const failedName =
+    failed && candidateId === undefined ? (candidateTitles?.[failed.candidateId] ?? (failed.repo && sourceLabel(failed.repo))) : undefined;
   if (compact)
     return (
-      <div className="inline-notice" role="status">
+      <div className={`inline-notice${failed ? " is-error" : ""}`} role="status">
         <span>
-          {jobs.some((job) => job.status === "failed")
-            ? t("생성 상태를 확인해 주세요")
+          {failed
+            ? `${t(JOB_LABELS[failed.kind])}${failedName ? ` · ${failedName}` : ""} · ${t("실패")}: ${jobError(failed.error)}`
             : candidateId === undefined
               ? t("진행 중인 작업 {n}건", { n: jobs.length })
               : jobs
@@ -85,7 +90,7 @@ export function GenerationStatus({
             <div className="row wrap">
               <span>
                 {t(JOB_LABELS[job.kind])}
-                {job.repo ? ` · ${job.repo}` : ""}
+                {job.repo ? ` · ${sourceLabel(job.repo)}` : ""}
                 {job.channel ? ` · ${channelLabel(job.channel)} ${job.lang?.toUpperCase()}` : ""}
               </span>
               <span className={`badge ${job.status === "failed" ? "bad" : "outline"}`}>
@@ -108,7 +113,7 @@ export function GenerationStatus({
             )}
             {job.status === "failed" && (
               <div className="row wrap">
-                <span className="small">{job.error ? t(job.error) : t("작업을 완료하지 못했습니다.")}</span>
+                <span className="small">{jobError(job.error)}</span>
                 <button
                   className="sm"
                   disabled={retrying !== null}

@@ -339,6 +339,61 @@ it("records conversions alongside automatic reactions without inventing zero for
   expect(screen.queryByText(/게시글 가입 수 0/)).toBeNull();
 });
 
+it("explains a failed blog fetch without mentioning access rights", () => {
+  const source = { options: {}, enabled: true, lastPolledAt: Date.now(), lastError: "blog feed → 503" };
+  set("/connectors", { github: { installations: [] }, sessions: { sessionCount14d: 0 } });
+  set("/sources", [{ ...source, id: 1, kind: "blog", targets: ["https://blog.example.com/rss"] }]);
+  const { unmount } = render(wrap(createElement(Connectors)));
+  expect(screen.getByText(/블로그 글 목록을 읽지 못했습니다/)).toBeTruthy();
+  expect(screen.queryByText(/접근 권한/)).toBeNull();
+  unmount();
+  set("/sources", [{ ...source, id: 2, kind: "github", targets: ["a/b"], lastError: "boom" }]);
+  render(wrap(createElement(Connectors)));
+  expect(screen.getByText(/주소와 접근 권한을 확인/)).toBeTruthy();
+});
+
+it("does not talk about stars for a published blog post", () => {
+  const post = {
+    id: 7,
+    candidateId: 1,
+    repo: "blog:blog.example.com",
+    candidateTitle: "Blog post",
+    channel: "threads",
+    url: "",
+    publishedAt: Date.now(),
+    series: [],
+  };
+  set("/publications", [post]);
+  set("/publications/summary", {
+    byChannel: [
+      { key: "threads", label: "threads", count: 1, repoPosts: 0, measured: 0 },
+      { key: "x", label: "x", count: 1, repoPosts: 0, measured: 0, avgLikes: 5 },
+    ],
+    byVoice: [{ key: "unknown", count: 2, repoPosts: 0, avgLikes: 5 }],
+  });
+  const { container, unmount } = render(wrap(createElement(Published)));
+  expect(screen.getByText("Blog post")).toBeTruthy();
+  expect(container.textContent).toContain("누적 반응 평균 5");
+  expect(container.textContent).not.toMatch(/스타|GitHub|지표 2개|관측/);
+  unmount();
+  // 저장소 글이 함께 있으면 그 글의 스타는 그대로 보인다.
+  set("/publications", [post, { ...post, id: 8, repo: "a/b", candidateTitle: "Release", baselineStars: 3, latestStars: 5 }]);
+  set("/publications/summary", {
+    byChannel: [
+      { key: "threads", label: "threads", count: 1, repoPosts: 0, measured: 0, avgLikes: 4 },
+      { key: "x", label: "x", count: 1, repoPosts: 1, measured: 1, avgStarDelta: 2 },
+    ],
+    byVoice: [],
+  });
+  const mixed = render(wrap(createElement(Published)));
+  // 블로그 글만 있는 채널 줄에는 스타 칸을 두지 않는다.
+  expect(mixed.container.textContent).not.toContain("스타 -");
+  expect(mixed.container.textContent).not.toContain("관측 완료 0건");
+  expect(mixed.container.textContent).toContain("관측 완료 1건");
+  expect(mixed.container.textContent).toContain("스타 3 → 5");
+  expect(mixed.container.textContent).not.toContain("?");
+});
+
 it("discards cancelled stats and adopts fresh server values after a local save", async () => {
   const publication = {
     id: 7,
@@ -514,6 +569,42 @@ describe("draft to publication", () => {
     expect(post).toHaveBeenCalledWith("/drafts/1/edit", expect.objectContaining({ markCopied: false }));
     expect(screen.queryByText("복사 완료 · 이제 게시해 보세요")).toBeNull();
     expect(screen.getByRole("link", { name: /X 작성 화면 열기/ }).getAttribute("href")).not.toContain("text=");
+  });
+  it("on a plain http address, copies at once on the second press when the first waited too long", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    let copied = "";
+    let allowed = false;
+    const exec = vi.fn(() => {
+      if (!allowed) return false;
+      const clipboardData = { setData: (_type: string, value: string) => (copied = value) };
+      document.dispatchEvent(Object.assign(new Event("copy", { cancelable: true }), { clipboardData }));
+      return true;
+    });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: exec });
+    post.mockResolvedValue({ ...draft, status: "copied" });
+    const marks = () => post.mock.calls.filter(([, body]) => (body as { markCopied?: boolean }).markCopied);
+    const press = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "초안 복사" })));
+    try {
+      render(panel());
+      await press();
+      expect(screen.getByRole("alert").textContent).toContain("한 번 더 눌러 주세요");
+      expect(post).toHaveBeenCalledTimes(1);
+      // 바로 눌러도 막히면 이 주소에서는 복사할 수 없는 것이다.
+      await press();
+      expect(screen.getByRole("alert").textContent).toContain("이 주소에서 복사를 막았습니다");
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(marks()).toHaveLength(0);
+      // 서버 확인 → 막힘 → 다시 누르면 기다림 없이 복사하고 그 뒤에 기록한다.
+      await press();
+      expect(post).toHaveBeenCalledTimes(2);
+      allowed = true;
+      fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+      expect(copied).toBe("Original draft");
+      expect(post).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(marks()).toHaveLength(1));
+    } finally {
+      Object.defineProperty(document, "execCommand", { configurable: true, value: undefined });
+    }
   });
   it("does not record or prefill a copy until the clipboard resolves, then marks only that revision", async () => {
     const saved = { ...draft, status: "proposed" as const, updatedAt: 14 };

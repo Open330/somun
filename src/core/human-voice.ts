@@ -1,5 +1,6 @@
 import { normalizeForMatch } from "./text-match.js";
 import { say as sayIn, type Locale } from "../shared/locale.js";
+import { blogHost } from "../shared/blog.js";
 import { missingPrerequisites, unsupportedQuantities } from "./intro-facts.js";
 
 /**
@@ -129,7 +130,7 @@ export function humanVoiceChecks(channel: string, body: string, facts: HumanVoic
     results.push({ rule: "introduction_invitation", ok: invitation.length === 0, detail: invitation.length ? say(`독자에게 써 보라고 권하는 문장입니다: ${invitation.map((x) => `“${x}”`).join(" ")} 제품이 하는 일을 평서문으로 써 주세요.`, `This invites the reader to try or use it: ${invitation.map((x) => `“${x}”`).join(" ")} State what the product does instead.`) : undefined, args: invitation.length ? { phrases: invitation.join(" / ") } : undefined });
   }
   if (isPost(channel)) {
-    const name = facts.publicName?.trim() || facts.repo?.split("/").at(-1);
+    const name = facts.publicName?.trim() || (blogHost(facts.repo) === undefined ? facts.repo?.split("/").at(-1) : undefined);
     if (name) {
       const n = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       // "~할 수 있는 tend입니다", "CLI 도구 aas를", "도구인 BarShelf를": 이름으로 끝나거나 분류어가 이름을 꾸미는 번역투.

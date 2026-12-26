@@ -786,6 +786,8 @@ button.chip { min-height: 28px; }
 .post-caption { margin: 8px 0 2px; }
 .post-help { font-size: 12px; }
 .step-post .publication-form { margin-top: 12px; }
+/* 링크 칸은 주소가 보이도록 한 줄을 다 쓴다. 계정·시각·버튼은 다음 줄에 둔다. */
+@media (min-width: 641px) { .publication-form { flex-wrap: wrap; } .publication-form label:first-child { flex-basis: 100%; } }
 .source-evidence { max-height: 440px; overflow: auto; overflow-wrap: anywhere; font-size: 13px; line-height: 1.65; }
 .source-evidence section + section { margin-top: 18px; }
 .source-evidence h3 { display: flex; align-items: center; gap: 8px; margin: 10px 0 6px; font-size: 12px; color: var(--muted); }
@@ -798,7 +800,7 @@ button.chip { min-height: 28px; }
 .onboarding-setup { display: grid; gap: 8px; margin: 18px 0; }
 
 /* 모든 화면에서 확인하는 계정 작업과 모델 이용 상태 */
-.workspace-button { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 18px 0 8px; padding: 12px; text-align: left; width: 100%; background: var(--bg); }
+.workspace-button { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 18px 0 8px; padding: 12px; text-align: left; width: 100%; background: var(--bg); white-space: normal; }
 .mobile-work-button { flex: none; white-space: nowrap; }
 .workspace-dialog { width: min(540px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 24px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); overflow: auto; }
 .workspace-dialog::backdrop { background: rgb(0 0 0 / 35%); }
@@ -847,5 +849,7 @@ button.chip { min-height: 28px; }
   border-radius: 8px;
   background: var(--surface-2);
 }
+.condition-review, .draft-card > .inline-notice { scroll-margin-top: 72px; }
+.condition-review:focus { outline: none; }
 .condition-review pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .draft-evidence-review > summary .badge { margin-left: 8px; }

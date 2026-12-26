@@ -22,6 +22,14 @@ export const en: Record<string, string> = {
   "초안 생성에 사용한 공식 설명입니다. 이후 편집한 내용과 다를 수 있습니다.":
     "Official copy used to create this draft. Later edits may differ from the source.",
   "수집된 README 발췌": "Collected README excerpt",
+  "글 제목": "Post title",
+  "웹 주소가 아닙니다. 게시한 글의 주소를 붙여 넣거나 비워 두세요.":
+    "That isn't a web address. Paste the post's address or leave it empty.",
+  "이 글의 요점을 찾아 소개 글 초안으로 정리할 수 있어요.": "somun can find this post's main point and draft a post that shares it.",
+  "블로그 글 열기": "Open the blog post",
+  "수집된 자료이며 생성 당시 자료와 다를 수 있습니다.": "This is collected material and may differ from what was used at generation time.",
+  "대조할 원문이 저장돼 있지 않습니다. 블로그 글을 확인한 뒤 게시해 주세요.":
+    "No source text is stored to compare against. Check the blog post before publishing.",
   "프로필 제한사항": "Profile constraints",
   "사용자 확인 완료": "Confirmed by user",
   "원문 조건 확인 필요": "Source-condition review required",
@@ -99,6 +107,13 @@ export const en: Record<string, string> = {
   "수정량은 실제 복사한 초안만 집계합니다. 링크만 등록한 글과 외부에서의 수정은 포함하지 않습니다.":
     "Editing statistics include only drafts actually copied. Link-only registrations and edits outside Somun are excluded.",
   "채널 선택": "Select a channel",
+  "저장했지만 브라우저가 이 주소에서 복사를 막았습니다. 글을 직접 선택해 복사하거나 https 주소로 접속해 주세요.":
+    "Saved, but the browser blocked copying at this address. Select the text and copy it yourself, or open somun over https.",
+  "복사하지 못했습니다. 명령을 직접 선택해 복사해 주세요.": "Couldn't copy. Select the command and copy it yourself.",
+  채널별: "By channel",
+  문체별: "By style",
+  "블로그 글 목록을 읽지 못했습니다. 블로그가 열리는지 확인한 뒤 다시 가져와 주세요. 주소가 바뀌었다면 연결을 해제하고 새 주소로 연결해 주세요.":
+    "Couldn't read the blog's post list. Check that the blog opens, then fetch again. If its address changed, disconnect it and connect the new one.",
   "채널별 · 7일 스타 관측": "By channel · 7-day star observations",
   "문체별 · 7일 스타 관측": "By style · 7-day star observations",
   "누적 반응 평균 {n}": "Average cumulative reactions {n}",
@@ -552,8 +567,11 @@ export const en: Record<string, string> = {
   "예: Open330/somun": "e.g. Open330/somun",
   "연결 중…": "Connecting…",
   "저장소 연결": "Connect repositories",
-  "이미 쓴 긴 글을 짧은 소셜 게시글로 이어가세요. 피드에서 최근 30일의 글을 가져옵니다.":
-    "Turn long posts you've already written into short social posts. Pulls posts from the last 30 days of your feed.",
+  "이미 쓴 긴 글을 짧은 소셜 게시글로 이어가세요. 피드에서 최근 30일의 글을 가져옵니다. 없으면 가장 최근 글 하나를 가져옵니다.":
+    "Turn long posts you've already written into short social posts. Pulls posts from the last 30 days of your feed, or your latest post if there are none.",
+  "아직 가져올 블로그 글이 없어요": "No blog posts to collect yet",
+  "연결한 블로그의 피드에 글이 없습니다. 글을 올린 뒤 다시 확인해 주세요. 이미 올린 글이 있다면 블로그 설정에서 RSS 공개 여부를 확인해 주세요.":
+    "The connected blog's feed has no posts. Publish one, then check again. If you already have posts, check whether RSS is turned on in your blog settings.",
   "블로그를 연결했습니다. 글감 화면에서 첫 글을 가져와 보세요.": "Blog connected. Collect your first post from the Candidates page.",
   "블로그 주소 또는 RSS 주소": "Blog or RSS address",
   "블로그 연결": "Connect blog",
@@ -863,7 +881,23 @@ export const en: Record<string, string> = {
   "{channel} 언어 코드 추가": "Add language code for {channel}",
   "코드 추가": "Add code",
   "GitHub App 준비됨": "GitHub App ready",
-  '사용자는 연결 화면에서 "GitHub 권한 허용"으로 설치합니다.': 'Users install it from the Connections page via "Allow GitHub access".',
+  '연결 관리에서 "GitHub 연결하기"를 눌러 읽을 저장소를 허용하세요.':
+    'On the Connections page, press "Connect GitHub" and allow the repositories to read.',
+  "등록 요청이 만료되었거나 이미 사용되었습니다. 아래에서 다시 시작해 주세요.":
+    "This setup request expired or was already used. Start again below.",
+  "GitHub에서 앱 정보를 받지 못했습니다. GitHub에 앱이 이미 만들어졌다면 그 앱을 지운 뒤 다시 시작해 주세요.":
+    "Couldn't get the app details from GitHub. If GitHub already created the app, delete it there and start again.",
+  "이 서버에는 이미 GitHub App이 등록되어 있습니다.": "This server already has a GitHub App.",
+  "로그인 없이 쓰는 서버에서는 GitHub App을 등록할 수 없습니다. 서버 설정에서 {anonymous}를 지우고 {token}과 {admin}를 넣은 뒤 다시 시작해 주세요. 지금까지 모은 글감은 그대로 남습니다.":
+    "A server used without sign-in can't register a GitHub App. In the server settings remove {anonymous}, add {token} and {admin}, then restart. Everything collected so far stays.",
+  "이 서버에 아직 운영자가 정해지지 않았습니다. 직접 설치한 서버라면 {admin}를 설정하고 다시 시작해 주세요.":
+    "This server has no operator yet. If you installed it yourself, set {admin} and restart.",
+  "앱 이름은 GitHub 전체에서 하나뿐이어야 합니다. 이미 쓰인 이름이라고 나오면 GitHub 화면에서 바꿔 주세요.":
+    "App names must be unique across GitHub. If GitHub says the name is taken, change it on that page.",
+  "GitHub App을 만들었습니다. 이제 위 버튼으로 읽을 저장소를 허용해 주세요.":
+    "The GitHub App is ready. Now use the button above to allow the repositories to read.",
+  "비공개 저장소를 읽거나 변경을 바로 받으려면 이 서버의 GitHub App이 필요합니다.":
+    "Reading private repositories or receiving changes right away needs this server's own GitHub App.",
   "운영자 권한이 필요합니다": "Operator access required",
   "서버 운영자로 지정된 계정으로 로그인해 주세요.": "Sign in with an account designated as a server operator.",
   "이 서버의 GitHub App 만들기": "Create a GitHub App for this server",
@@ -1554,4 +1588,10 @@ export const en: Record<string, string> = {
   "게시 전 체크리스트 (한 줄에 하나)": "Posting checklist (one item per line)",
   "이 채널의 링크 위치 설정에 따라 본문에서 URL을 빼 주세요.": "Remove URLs from the body to match this channel’s link placement.",
   "링크 위치 확인": "Check link placement",
+  "초안 준비 중": "Preparing a draft",
+  "글의 요점": "Key points of the post",
+  "초안 쓰기를 누르면 글의 요점을 먼저 정리합니다.": "Choose Write draft to outline the post's key points first.",
+  "블로그 글": "Blog post",
+  "원자료 · 피드에서 가져온 글": "Source material · text from the feed",
+  "블로그 글 소개": "Blog post",
 };

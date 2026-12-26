@@ -5,6 +5,10 @@ import { t } from "../i18n";
 
 type Props = { settings: SettingsView; onSave: (patch: Record<string, unknown>) => Promise<boolean>; onDirty: (dirty: boolean) => void };
 /** 계정별 프리셋: 기존 채널을 복제하고 독자와 편집 목적에 맞춰 조정한다. */
+/** http 주소로 연 화면에는 crypto.randomUUID가 없다. getRandomValues는 어디서나 있다. */
+const newChannelId = () =>
+  `custom_${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")}` as const;
+
 export default function ChannelPresets({ settings, onSave, onDirty }: Props) {
   const [form, setForm] = useState<CustomChannel | null>(null);
   const [original, setOriginal] = useState<string>("");
@@ -19,7 +23,7 @@ export default function ChannelPresets({ settings, onSave, onDirty }: Props) {
     const spec = channelSpec(preset);
     const next: CustomChannel = existing ?? {
       ...spec,
-      id: `custom_${crypto.randomUUID()}`,
+      id: newChannelId(),
       label: "",
       fixedLang: undefined,
       identity: spec.identity!,
