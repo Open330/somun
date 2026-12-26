@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import type { ConnectorsView, Source } from "@shared/types";
 import { blogAddress } from "@shared/blog";
 import { ErrorState, mustHide, Skeleton, StaleNotice, relTime, useLateNotice } from "../components/ui";
@@ -77,7 +77,16 @@ function SourceFailure({
 export default function Connectors() {
   const { data: view, error, status, reload } = useResource<ConnectorsView>("/connectors", ["sources", "candidates"]);
   const { data: sources, error: sourceError, status: sourceStatus, reload: reloadSources } = useResource<Source[]>("/sources", ["sources"]);
-  const { data: app } = useResource<{ configured: boolean; installUrl?: string }>("/github/app", []);
+  const { data: app } = useResource<{ configured: boolean; installUrl?: string; canConfigure?: boolean; setupBlock?: string }>(
+    "/github/app",
+    [],
+  );
+  const [params, setParams] = useSearchParams();
+  // GitHub App 등록을 마치고 돌아온 자리. 새로고침해도 다시 알리지 않게 주소에서 지운다.
+  const [appCreated] = useState(params.get("app") === "created");
+  useEffect(() => {
+    if (params.has("app")) setParams({}, { replace: true });
+  }, [params, setParams]);
   // 설치는 이 계정이 발급받은 1회용 state를 단 링크로 시작한다. 콜백에서 이 계정의 설치인지 확인하는 데 쓴다.
   const startInstall = async () => {
     try {
@@ -167,6 +176,17 @@ export default function Connectors() {
             <button className="primary" onClick={() => void startInstall()}>
               {view.github.installations.length ? t("다른 저장소 연결") : t("GitHub 연결하기 →")}
             </button>
+          )}
+          {appCreated && app?.installUrl && !view.github.installations.length && (
+            <p className="small" role="status">
+              {t("GitHub App을 만들었습니다. 이제 위 버튼으로 읽을 저장소를 허용해 주세요.")}
+            </p>
+          )}
+          {app && !app.configured && app.setupBlock !== "not-admin" && (
+            <p className="small muted">
+              {t("비공개 저장소를 읽거나 변경을 바로 받으려면 이 서버의 GitHub App이 필요합니다.")}{" "}
+              <Link to="/setup/github-app">{t("이 서버의 GitHub App 만들기")}</Link>
+            </p>
           )}
           {view.github.installations.map((installation) => (
             <div className="installation-summary" key={installation.id}>

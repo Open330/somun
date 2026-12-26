@@ -26,7 +26,7 @@ import { keyStatus, modelAvailability } from "../../app/keys.js";
 import { ingestSessions } from "../../app/sessions.js";
 import { connectorsView, githubAppConfig, issueInstallLink, listInstallationRepos, recordInstallation, setWatchedRepos } from "../../app/connectors.js";
 import type { Config } from "../config.js";
-import { canConfigureGithubApp, startGithubAppSetup } from "./github-app.js";
+import { canConfigureGithubApp, githubAppSetupBlock, startGithubAppSetup } from "./github-app.js";
 import { digestCurrent, queueStep, requestedIntroduction } from "../../app/pipeline.js";
 import { listPublicationsWithMetrics, performanceSummary, registerPublication, removePublication, setManualStats, updatePublication } from "../../app/publications.js";
 import { addExample, dropDraft, importSeeds, listExamples, recordDraftReview, removeExample, saveDraftEdit, setExampleActive } from "../../app/review.js";
@@ -303,7 +303,7 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
   app.get("/connectors", (c) => c.json(connectorsView(ctx, c.get("ownerId"))));
   app.get("/github/app", (c) => {
     const cfg = githubAppConfig(ctx);
-    return c.json({ configured: Boolean(cfg), slug: cfg?.slug, installUrl: cfg?.slug ? `https://github.com/apps/${cfg.slug}/installations/new` : undefined, canConfigure: canConfigureGithubApp(c, config) });
+    return c.json({ configured: Boolean(cfg), slug: cfg?.slug, installUrl: cfg?.slug ? `https://github.com/apps/${cfg.slug}/installations/new` : undefined, canConfigure: canConfigureGithubApp(c, config), setupBlock: cfg ? undefined : githubAppSetupBlock(c, config) });
   });
   app.post("/github/app/setup", startGithubAppSetup(ctx, config));
   /** 설치 완료 후 GitHub가 보내는 곳. 로그인된 브라우저에서 열리므로 ownerId를 안다. */

@@ -881,7 +881,23 @@ export const en: Record<string, string> = {
   "{channel} 언어 코드 추가": "Add language code for {channel}",
   "코드 추가": "Add code",
   "GitHub App 준비됨": "GitHub App ready",
-  '사용자는 연결 화면에서 "GitHub 권한 허용"으로 설치합니다.': 'Users install it from the Connections page via "Allow GitHub access".',
+  '연결 관리에서 "GitHub 연결하기"를 눌러 읽을 저장소를 허용하세요.':
+    'On the Connections page, press "Connect GitHub" and allow the repositories to read.',
+  "등록 요청이 만료되었거나 이미 사용되었습니다. 아래에서 다시 시작해 주세요.":
+    "This setup request expired or was already used. Start again below.",
+  "GitHub에서 앱 정보를 받지 못했습니다. GitHub에 앱이 이미 만들어졌다면 그 앱을 지운 뒤 다시 시작해 주세요.":
+    "Couldn't get the app details from GitHub. If GitHub already created the app, delete it there and start again.",
+  "이 서버에는 이미 GitHub App이 등록되어 있습니다.": "This server already has a GitHub App.",
+  "로그인 없이 쓰는 서버에서는 GitHub App을 등록할 수 없습니다. 서버 설정에서 {anonymous}를 지우고 {token}과 {admin}를 넣은 뒤 다시 시작해 주세요. 지금까지 모은 글감은 그대로 남습니다.":
+    "A server used without sign-in can't register a GitHub App. In the server settings remove {anonymous}, add {token} and {admin}, then restart. Everything collected so far stays.",
+  "이 서버에 아직 운영자가 정해지지 않았습니다. 직접 설치한 서버라면 {admin}를 설정하고 다시 시작해 주세요.":
+    "This server has no operator yet. If you installed it yourself, set {admin} and restart.",
+  "앱 이름은 GitHub 전체에서 하나뿐이어야 합니다. 이미 쓰인 이름이라고 나오면 GitHub 화면에서 바꿔 주세요.":
+    "App names must be unique across GitHub. If GitHub says the name is taken, change it on that page.",
+  "GitHub App을 만들었습니다. 이제 위 버튼으로 읽을 저장소를 허용해 주세요.":
+    "The GitHub App is ready. Now use the button above to allow the repositories to read.",
+  "비공개 저장소를 읽거나 변경을 바로 받으려면 이 서버의 GitHub App이 필요합니다.":
+    "Reading private repositories or receiving changes right away needs this server's own GitHub App.",
   "운영자 권한이 필요합니다": "Operator access required",
   "서버 운영자로 지정된 계정으로 로그인해 주세요.": "Sign in with an account designated as a server operator.",
   "이 서버의 GitHub App 만들기": "Create a GitHub App for this server",

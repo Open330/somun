@@ -50,6 +50,24 @@ describe("GitHub App setup authorization", () => {
     expect((await app.request("/api/github/app/setup", { method: "POST", headers })).status).toBe(409);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+  it("sends a returning browser to a screen it can restart from, and says what is missing", async () => {
+    const html = { Accept: "text/html,application/xhtml+xml" };
+    const bad = await app.request("/api/github/app/created?code=test&state=old", { headers: html });
+    expect(bad.status).toBe(302);
+    expect(bad.headers.get("location")).toBe("/setup/github-app?error=expired");
+    expect(bad.headers.get("referrer-policy")).toBe("no-referrer");
+    vi.mocked(fetch).mockRejectedValue(new TypeError("offline"));
+    const { state, cookie } = await start();
+    const failed = await app.request(`/api/github/app/created?code=test&state=${state}`, { headers: { ...html, Cookie: cookie } });
+    expect(failed.headers.get("location")).toBe("/setup/github-app?error=github");
+    expect(githubAppConfig(ctx)).toBeNull();
+
+    const block = async (env: Record<string, string>) => ((await (await createApp(ctx, loadConfig(env)).request("/api/github/app", { headers })).json()) as { setupBlock?: string }).setupBlock;
+    expect(await block({ SOMUN_ALLOW_ANONYMOUS: "true", SOMUN_ADMIN_OWNER_ID: "local" })).toBe("anonymous");
+    expect(await block({ SOMUN_TOKEN: "admin-token" })).toBe("no-admin");
+    expect(await block({ SOMUN_TOKEN: "admin-token", SOMUN_ADMIN_OWNER_ID: "someone-else" })).toBe("not-admin");
+    expect(await block({ SOMUN_TOKEN: "admin-token", SOMUN_ADMIN_OWNER_ID: "local" })).toBeUndefined();
+  });
   it("rejects expired state without calling GitHub", async () => {
     vi.useFakeTimers(); const { state, cookie } = await start();
     vi.advanceTimersByTime(15 * 60_000);
