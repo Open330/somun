@@ -143,7 +143,7 @@ export function updateSettings(ctx: AppContext, ownerId: string, patch: Settings
     if ((current.customChannels ?? []).some((p) => !presets.some((n) => n.id === p.id))) throw new InvalidInputError("Disable a custom channel instead of removing its preset and history");
   }
   // 웹훅 URL은 빈 문자열이면 지우고, 없으면 기존 값을 지킨다.
-  if (patch.notify) next.notify = { ...current.notify, weekly: patch.notify.weekly, discordWebhookUrl: patch.notify.discordWebhookUrl === "" ? undefined : patch.notify.discordWebhookUrl ?? current.notify?.discordWebhookUrl, lastSentAt: current.notify?.lastSentAt };
+  if (patch.notify) next.notify = { ...current.notify, weekly: patch.notify.weekly, discordWebhookUrl: patch.notify.discordWebhookUrl === "" ? undefined : patch.notify.discordWebhookUrl ?? current.notify?.discordWebhookUrl, lastSentAt: patch.notify.lastSentAt ?? current.notify?.lastSentAt };
   // 화면 상태는 항목별로 합친다(언어를 바꿔도 온보딩 닫은 시각이 지워지지 않게).
   if (patch.ui) next.ui = { ...current.ui, ...patch.ui };
   next.channelLangs = firstChannelLangs(ctx, ownerId, patch) ?? next.channelLangs;

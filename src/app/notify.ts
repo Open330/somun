@@ -35,9 +35,18 @@ export async function sendWeeklySummary(ctx: AppContext, ownerId: string, force 
     top || say(lc, "이번 주는 알릴 게 없습니다. 정상입니다.", "Nothing to announce this week. That is normal."),
     `<${base}/>`,
   ].join("\n");
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content, allowed_mentions: { parse: [] } }), signal: AbortSignal.timeout(10_000) });
+  let r: Response;
+  try {
+    r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content, allowed_mentions: { parse: [] } }), signal: AbortSignal.timeout(10_000) });
+  } catch (e) {
+    // 웹훅 주소는 비밀값이라 오류 문구를 그대로 남기지 않는다.
+    ctx.log.warn({ ownerId, err: (e as Error).name }, "discord webhook unreachable");
+    return { ok: false, reason: say(lc, "Discord에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.", "Could not reach Discord. Try again in a moment.") };
+  }
+  if (r.status === 401 || r.status === 404) return { ok: false, reason: say(lc, "Discord가 이 웹훅을 찾지 못했습니다. Discord에서 URL을 다시 복사해 저장하세요.", "Discord does not recognize this webhook. Copy the URL from Discord again and save it.") };
   if (!r.ok) return { ok: false, reason: `Discord ${r.status}` };
-  updateSettings(ctx, ownerId, { notify: { ...s.notify!, lastSentAt: Date.now() } });
+  // 보내는 동안 바뀐 설정을 옛 값으로 덮지 않게 다시 읽는다. 웹훅 주소는 넘기지 않으면 지금 값이 남는다.
+  updateSettings(ctx, ownerId, { notify: { weekly: getSettings(ctx, ownerId).notify?.weekly ?? false, lastSentAt: Date.now() } });
   return { ok: true, sent: content };
 }
 
