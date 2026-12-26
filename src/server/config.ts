@@ -51,7 +51,8 @@ export type Config = z.infer<typeof schema> & { dbFile: string; anonymous: boole
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   // .env.example을 복사하면 쓰지 않는 항목이 빈 값으로 남는다. 빈 값은 지정하지 않은 것으로 본다.
-  const parsed = schema.parse(Object.fromEntries(Object.entries(env).filter(([, value]) => value?.trim())));
+  // 로그인 설정은 예외다. 배포에서 값이 빠진 채 시작하면 발급자를 확인하지 않거나 모두를 운영자로 볼 수 있어, 빈 값이면 시작하지 않는다.
+  const parsed = schema.parse(Object.fromEntries(Object.entries(env).filter(([key, value]) => value?.trim() || (value !== undefined && /^AUTH_(ISSUER|JWKS_URL)$/.test(key)))));
   if (parsed.SOMUN_ALLOW_ANONYMOUS !== "true" && !parsed.SOMUN_TOKEN && !parsed.AUTH_JWKS_URL) {
     throw new Error("인증 방식이 없습니다. SOMUN_ALLOW_ANONYMOUS=true, SOMUN_TOKEN, 또는 AUTH_JWKS_URL 중 하나가 필요합니다.");
   }
