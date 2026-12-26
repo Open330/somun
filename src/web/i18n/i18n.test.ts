@@ -79,3 +79,21 @@ it("translates with variables and falls back to Korean for unknown keys", async 
   setLocale("ko");
   expect(t("{n}분 전", { n: 5 })).toBe("5분 전");
 });
+
+it("uses the singular for exactly one and the plural otherwise", async () => {
+  await loadCatalog("en");
+  setLocale("en");
+  expect(t("{n}개 글감", { n: 1 })).toBe("1 candidate");
+  expect(t("{n}개 글감", { n: 0 })).toBe("0 candidates");
+  expect(t("{n}개 글감", { n: 11 })).toBe("11 candidates");
+  // 숫자 자리에 입력칸이 끼는 문장(tr)은 값을 모르므로 복수로 둔다. 표기가 그대로 보이지 않아야 한다.
+  expect(t("최근 {days}일 안에 생긴 글감만")).toBe("Only candidates from the last {days} days");
+});
+
+it("writes every singular/plural choice with a variable of the same sentence", () => {
+  const broken = Object.entries(en).filter(([ko, text]) => {
+    const rest = text.replace(/\{(\w+)\|[^|{}]+\|[^|{}]+\}/g, (_, k: string) => (ko.includes(`{${k}}`) ? "" : "|"));
+    return /\{[^}]*\|/.test(rest) || (rest.includes("|") && !ko.includes("|") && text.includes("{"));
+  });
+  expect(broken).toEqual([]);
+});
