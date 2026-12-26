@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { clearToastTop, Toast } from "./ui";
 
@@ -8,6 +8,7 @@ const toast = box(400, 780, 400, 46); // 850 높이 화면의 평소 자리(아�
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -64,4 +65,35 @@ test("입력칸 이름도 덮지 않는다", () => {
     </>,
   );
   expect(screen.getByRole("status").style.top).toBe("24px");
+});
+
+test("떠 있는 동안 새로 생긴 버튼을 덮으면 옮기고, 직접 스크롤하면 그대로 둔다", () => {
+  vi.useFakeTimers();
+  let buttonTop = 300;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const b =
+      this.className === "toast"
+        ? box(400, this.style.top ? parseFloat(this.style.top) : window.innerHeight - 70, 400, 46)
+        : box(400, buttonTop, 200, 36);
+    return { ...b, width: b.right - b.left, height: b.bottom - b.top } as DOMRect;
+  });
+  render(
+    <>
+      <button>끄기</button>
+      <Toast msg="추가했습니다" />
+    </>,
+  );
+  const toast = screen.getByRole("status");
+  expect(toast.style.top).toBe("");
+  buttonTop = window.innerHeight - 80;
+  act(() => vi.advanceTimersByTime(200));
+  expect(toast.style.top).toBe("24px");
+  // 평소 자리가 다시 비어도 지금 자리가 괜찮으면 움직이지 않는다.
+  buttonTop = 300;
+  act(() => vi.advanceTimersByTime(200));
+  expect(toast.style.top).toBe("24px");
+  fireEvent.wheel(window);
+  buttonTop = 30;
+  act(() => vi.advanceTimersByTime(500));
+  expect(toast.style.top).toBe("24px");
 });
