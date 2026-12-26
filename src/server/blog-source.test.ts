@@ -77,6 +77,7 @@ it.each([
   `<meta name="description" content="How to use the <script> tag">`,
   `<meta content='A <style> guide' name=description>`,
   "<title>The <script> tag</title>",
+  "<title />",
   "<!-->",
   "<!--->",
 ])("finds the feed link after %s", async (before) => {
@@ -94,6 +95,14 @@ it("takes only the newest posts of a feed with far too many, so that one feed ca
   const titles = ctx.db.select().from(schema.candidates).all().map((c) => c.title);
   expect(titles).toHaveLength(50);
   expect(titles).toEqual(expect.arrayContaining(["P0", "P49"]));
+});
+
+it("counts a post listed several times once, so that repeats do not push out other posts", async () => {
+  const now = Date.now(), item = (n: number) => `<item><title>P${n}</title><link>https://blog.test/${n}</link><pubDate>${new Date(now - n * 60_000).toUTCString()}</pubDate></item>`;
+  pages["https://blog.test/feed.xml"] = `<rss><channel>${[0, 1].map((n) => item(n).repeat(30)).join("")}${item(2)}</channel></rss>`;
+  await connect("https://blog.test/feed.xml");
+  await send("/collect");
+  expect(ctx.db.select().from(schema.candidates).all().map((c) => c.title).sort()).toEqual(["P0", "P1", "P2"]);
 });
 
 it("skips commented-out, empty and dead feed links", async () => {
