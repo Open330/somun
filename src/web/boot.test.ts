@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
 import Products from "./pages/Products";
@@ -64,3 +64,21 @@ it("opens the other repositories when no product can be announced yet", async ()
   render(createElement(MemoryRouter, null, createElement(Products)));
   expect((await screen.findByText("quiet")).closest("details")?.open).toBe(false);
 });
+
+it("scrolls the narrow menu to the page that is open", async () => {
+  serve((url) => (url === "/api/me" ? new Response(JSON.stringify(me)) : new Response("{}", { status: 404 })));
+  const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.matches(".topbar")) return new DOMRect(0, 0, 300, 40);
+    return new DOMRect(this.getAttribute("href") === "/settings" ? 420 : 130, 0, 40, 40);
+  });
+  try {
+    const { container } = render(createElement(MemoryRouter, null, createElement(App)));
+    await screen.findByText("Signed-in workspace", {}, { timeout: 10_000 });
+    const bar = container.querySelector(".topbar")!;
+    expect(bar.scrollLeft).toBe(0);
+    fireEvent.click(bar.querySelector('a[href="/settings"]')!);
+    await waitFor(() => expect(bar.scrollLeft).toBe(290));
+  } finally {
+    rect.mockRestore();
+  }
+}, 15_000);

@@ -12,6 +12,15 @@ export const en: Record<string, string> = {
     "Could not connect to the sign-in server. Check your connection and try again.",
   "로그인 갱신에 실패했습니다(HTTP {status}). 잠시 뒤 다시 시도해 주세요.":
     "Could not refresh your sign-in (HTTP {status}). Please try again shortly.",
+  "이 주소는 쓸 수 없습니다. 인터넷에서 열리는 http(s) 주소인지 확인해 주세요.":
+    "This address can't be used. Check that it is an http(s) address open to the internet.",
+  "찾을 수 없습니다. 이미 지워졌을 수 있으니 새로고침해 주세요.": "Not found. It may have been deleted, so refresh the page.",
+  "내용이 너무 길어 보내지 못했습니다. 줄인 뒤 다시 시도해 주세요.": "This is too long to send. Shorten it and try again.",
+  "입력한 내용을 처리하지 못했습니다. 빈 칸이나 형식을 확인해 주세요.":
+    "Could not process this input. Check for empty fields or a wrong format.",
+  "서비스에 문제가 생겼습니다(HTTP {status}). 잠시 뒤 다시 시도해 주세요.":
+    "Something went wrong on our side (HTTP {status}). Please try again shortly.",
+  "요청을 처리하지 못했습니다(HTTP {status}).": "Could not complete the request (HTTP {status}).",
   "서비스 서버에 연결하지 못했습니다. 네트워크 상태를 확인해 주세요.": "Could not connect to the service. Check your connection.",
   "최신 내용을 불러오지 못했습니다. 마지막으로 불러온 내용을 보여 줍니다.":
     "Could not load the latest content. Showing what was last loaded.",
