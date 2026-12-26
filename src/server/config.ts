@@ -6,7 +6,7 @@ const schema = z.object({
   DATA_DIR: z.string().default("./data"),
   LOG_LEVEL: z.string().default("info"),
   /** 시험 환경에서만 true. 서버가 이 컴퓨터 밖으로 여는 연결을 모두 막는다(infra/outbound.ts). 운영에서는 비워 둔다. */
-  SOMUN_BLOCK_OUTBOUND: z.preprocess((v) => v === "" ? undefined : v, z.enum(["true", "false"]).default("false")),
+  SOMUN_BLOCK_OUTBOUND: z.enum(["true", "false"]).default("false"),
   SOMUN_ALLOW_ANONYMOUS: z.enum(["true", "false"]).default("false"),
   SOMUN_TOKEN: z.string().optional(),
   /** 토큰 요청이 대행할 소유자. 운영자 한 명이 OAuth로 쓰는 배포에서 스크립트·워커가 같은 데이터를 보게 한다. 비우면 "local". */
@@ -50,7 +50,8 @@ const schema = z.object({
 export type Config = z.infer<typeof schema> & { dbFile: string; anonymous: boolean };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = schema.parse(env);
+  // .env.example을 복사하면 쓰지 않는 항목이 빈 값으로 남는다. 빈 값은 지정하지 않은 것으로 본다.
+  const parsed = schema.parse(Object.fromEntries(Object.entries(env).filter(([, value]) => value?.trim())));
   if (parsed.SOMUN_ALLOW_ANONYMOUS !== "true" && !parsed.SOMUN_TOKEN && !parsed.AUTH_JWKS_URL) {
     throw new Error("인증 방식이 없습니다. SOMUN_ALLOW_ANONYMOUS=true, SOMUN_TOKEN, 또는 AUTH_JWKS_URL 중 하나가 필요합니다.");
   }

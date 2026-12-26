@@ -140,16 +140,17 @@ npm run agent-worker -- --cli claude    # 또는 --cli codex
 ```bash
 nvm install && nvm use          # .nvmrc: CI/Docker와 같은 Node 22 계열
 npm ci
-cp .env.example .env            # GITHUB_TOKEN, GEMINI_API_KEYS 채우기. 로컬은 SOMUN_ALLOW_ANONYMOUS=true
+cp .env.example .env            # GITHUB_TOKEN과 GEMINI_API_KEYS='{"free-1":"내 키"}' 채우기 (키는 나중에 설정 › 모델에서 넣어도 됨)
 npm run dev                     # API :8790, 웹 :5180
 
+# 서버를 켜 둔 채 다른 터미널에서
 npm run seed                    # best-practice 문체 예시 (1회)
 npm run push -- --sources omp --days 14   # 선택: 세션 통계 부착(세션별 첫 프롬프트 앞 120자 포함)
 ```
 
 처음에는 X 한국어 초안 하나만 활성화합니다. Inbox에서 첫 채널과 언어를 고르고, 첫 초안을 완성한 뒤 Settings에서 채널을 늘릴 수 있습니다. 이미 저장된 채널 설정은 유지됩니다.
 
-Settings에서 GitHub 소스(`Open330`, `you/repo`)를 추가하고 Inbox의 **지금 확인**을 누르세요.
+**연결 관리**에서 저장소(`Open330`, `you/repo`)나 블로그를 연결하고, 글감 화면의 **새 변경 가져오기**를 누르세요.
 
 ```bash
 npm run lint && npm run typecheck && npm test && npm run build
