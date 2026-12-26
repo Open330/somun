@@ -36,7 +36,7 @@ export type KeyPoolOps = {
 export { DEFAULT_DRAFT_MODEL, DEFAULT_MODEL } from "../../core/models.js";
 
 import { guardedFetch } from "../net.js";
-import { DEFAULT_DRAFT_MODEL, DEFAULT_MODEL } from "../../core/models.js";
+import { DEFAULT_DRAFT_MODEL, DEFAULT_MODEL, OPENAI_BASE } from "../../core/models.js";
 
 export function modelFor(config: LlmConfig, kind: "digest" | "judge" | "draft"): string {
   if (config.provider === "local-agent") return config.agentCli ?? "claude";
@@ -47,7 +47,6 @@ export function modelFor(config: LlmConfig, kind: "digest" | "judge" | "draft"):
 }
 
 const GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai";
-const OPENAI_BASE = "https://api.openai.com/v1";
 
 export class LlmError extends Error {
   /** 이 실패가 이미 시도별 사용량(onAttemptFailed)이나 게이트웨이가 보고했는가. 호출한 쪽이 같은 실패를 한 번 더 세지 않게. */

@@ -207,6 +207,10 @@ export async function listInstallationRepos(ctx: AppContext, ownerId: string, in
   if (!cfg) throw new Error(say(localeOf(ctx, ownerId), "GitHub App이 설정되지 않았습니다.", "The GitHub App is not configured."));
   const watched = new Set(installationSource(ctx, ownerId, installationId)?.targets ?? []);
   const repos = await installationRepos(cfg, installationId);
+  // 저장할 때는 기록된 목록에 있는 저장소만 받는다. webhook이 늦거나 빠졌으면 화면에 보이는 저장소를 골라도 0개로 저장됐다.
+  const names = repos.map((r) => r.fullName);
+  if (names.length !== inst.repos.length || names.some((name) => !inst.repos.includes(name)))
+    ctx.db.update(schema.githubInstallations).set({ repos: names, updatedAt: Date.now() }).where(and(eq(schema.githubInstallations.installationId, installationId), eq(schema.githubInstallations.ownerId, ownerId))).run();
   return repos.map((r) => ({ ...r, watched: watched.has(r.fullName) })).sort((a, b) => (b.pushedAt ?? 0) - (a.pushedAt ?? 0));
 }
 

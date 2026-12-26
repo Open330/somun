@@ -1,12 +1,13 @@
+import { generateKeyPairSync } from "node:crypto";
 import { EventEmitter } from "node:events";
 import pino from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, schema } from "../infra/db/index.js";
-import { authorizedGithubUser, installationInfo } from "../infra/github/app.js";
-import { issueInstallLink, pruneInstallRecords, recordInstallation, recordInstaller, saveGithubApp, setInstallerWaitForTests } from "./connectors.js";
+import { authorizedGithubUser, installationInfo, installationRepos } from "../infra/github/app.js";
+import { issueInstallLink, listInstallationRepos, pruneInstallRecords, recordInstallation, recordInstaller, saveGithubApp, setInstallerWaitForTests, setWatchedRepos } from "./connectors.js";
 import { ForbiddenError, type AppContext } from "./context.js";
 
-vi.mock("../infra/github/app.js", async (original) => ({ ...await original<typeof import("../infra/github/app.js")>(), installationInfo: vi.fn(), authorizedGithubUser: vi.fn() }));
+vi.mock("../infra/github/app.js", async (original) => ({ ...await original<typeof import("../infra/github/app.js")>(), installationInfo: vi.fn(), authorizedGithubUser: vi.fn(), installationRepos: vi.fn() }));
 let ctx: AppContext;
 beforeEach(() => {
   vi.stubEnv("GITHUB_APP_ID", ""); vi.stubEnv("GITHUB_APP_PRIVATE_KEY", "");
@@ -22,6 +23,24 @@ it("allows the same owner to refresh but refuses ownership transfer", async () =
   expect(ctx.db.select().from(schema.githubInstallations).get()?.ownerId).toBe("owner");
   expect(ctx.db.select().from(schema.sources).all()).toHaveLength(1);
   expect(installationInfo).toHaveBeenCalledTimes(2);
+});
+it("can watch a repository allowed after setup even when the webhook never arrived", async () => {
+  await recordInstallation(ctx, "owner", 7);
+  const meta = (fullName: string) => ({ fullName, stars: 0, fork: false, archived: false, isPrivate: false });
+  vi.mocked(installationRepos).mockResolvedValue([meta("test/repo"), meta("test/late")]);
+  expect(await listInstallationRepos(ctx, "owner", 7)).toHaveLength(2);
+  expect(setWatchedRepos(ctx, "owner", 7, ["test/late", "someone/else"]).count).toBe(1);
+  // GitHub이 실패하면 기록된 목록을 비우지 않는다.
+  vi.mocked(installationRepos).mockRejectedValue(new Error("GitHub installation repositories → 502"));
+  await expect(listInstallationRepos(ctx, "owner", 7)).rejects.toThrow("502");
+  expect(ctx.db.select().from(schema.githubInstallations).get()?.repos).toEqual(["test/repo", "test/late"]);
+});
+it("reports a failed GitHub list as a failure, not as no repositories", async () => {
+  const real = await vi.importActual<typeof import("../infra/github/app.js")>("../infra/github/app.js");
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url.includes("access_tokens") ? Response.json({ token: "t", expires_at: new Date(Date.now() + 3600e3).toISOString() }) : new Response("", { status: 503 })));
+  try { await expect(real.installationRepos({ appId: "1", privateKeyPem: privateKey } as Parameters<typeof real.installationRepos>[0], 991)).rejects.toThrow("503"); }
+  finally { vi.unstubAllGlobals(); }
 });
 it("cannot overwrite ownership established while GitHub lookup was in flight", async () => {
   vi.mocked(installationInfo).mockImplementationOnce(async () => {

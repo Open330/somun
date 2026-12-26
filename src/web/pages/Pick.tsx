@@ -1,13 +1,28 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import type { InstallationRepo, SettingsView } from "@shared/types";
-import { Skeleton, Toast, relTime, useToast } from "../components/ui";
+import { ErrorState, Skeleton, Toast, relTime, useToast } from "../components/ui";
 import { api, patch, post, useResource } from "../lib/api";
 import { t } from "../i18n";
 import { tr } from "../i18n/rich";
 
 const DAY = 86400e3;
 type Recent = 7 | 30 | 90 | 0;
+
+/** 처음 보여줄 거르기. 방금 허용한 저장소가 오래됐거나 포크뿐이어도 첫 화면이 비지 않게, 하나라도 보이는 가장 좁은 조건을 쓴다. */
+export function firstFilters(repos: InstallationRepo[], now = Date.now()): { recent: Recent; hideForks: boolean; hideArchived: boolean } {
+  for (const [hideForks, hideArchived] of [
+    [true, true],
+    [false, true],
+    [false, false],
+  ])
+    for (const recent of [30, 90, 0] as Recent[])
+      if (
+        repos.some((r) => (!recent || (r.pushedAt ?? 0) >= now - recent * DAY) && (!hideForks || !r.fork) && (!hideArchived || !r.archived))
+      )
+        return { recent, hideForks, hideArchived };
+  return { recent: 30, hideForks: true, hideArchived: true };
+}
 
 /**
  * 연결 직후 "무엇을 만들어볼까요?". 설치가 볼 수 있는 저장소를 보여주고 지켜볼 것을 고른다.
@@ -29,18 +44,24 @@ export default function Pick() {
   const [busy, setBusy] = useState(false);
   const [toast, showToast] = useToast();
 
-  useEffect(() => {
-    if (!instId) {
-      setErr(t("installation_id가 없습니다."));
-      return;
-    }
+  const load = useCallback(() => {
+    if (!instId) return;
+    setErr(null);
+    setRepos(null);
     api<InstallationRepo[]>(`/github/installations/${instId}/repos`)
       .then((r) => {
         setRepos(r);
-        setSel(new Set(r.filter((x) => x.watched).map((x) => x.fullName)));
+        const watched = r.filter((x) => x.watched);
+        // 하나만 허용했으면 고를 것이 없다. 바로 시작할 수 있게 골라 둔다.
+        setSel(new Set((watched.length || r.length !== 1 ? watched : r).map((x) => x.fullName)));
+        const first = firstFilters(r);
+        setRecent(first.recent);
+        setHideForks(first.hideForks);
+        setHideArchived(first.hideArchived);
       })
       .catch((e: Error) => setErr(e.message));
   }, [instId]);
+  useEffect(load, [load]);
   useEffect(() => {
     if (settings && auto === null) setAuto(settings.watch.mode === "auto");
   }, [settings, auto]);
@@ -51,10 +72,9 @@ export default function Pick() {
     const needle = q.trim().toLowerCase();
     return repos.filter(
       (r) =>
-        (!since || (r.pushedAt ?? 0) >= since) &&
-        r.stars >= minStars &&
-        (!hideForks || !r.fork) &&
-        (!hideArchived || !r.archived) &&
+        // 이미 지켜보는 저장소는 조건에 가려지면 뺄 수가 없다. 검색할 때만 거른다.
+        (r.watched ||
+          ((!since || (r.pushedAt ?? 0) >= since) && r.stars >= minStars && (!hideForks || !r.fork) && (!hideArchived || !r.archived))) &&
         (!needle || r.fullName.toLowerCase().includes(needle) || (r.description ?? "").toLowerCase().includes(needle)),
     );
   }, [repos, recent, minStars, hideForks, hideArchived, q]);
@@ -74,7 +94,11 @@ export default function Pick() {
       if (settings && auto !== null && (settings.watch.mode === "auto") !== auto)
         await patch("/settings", { watch: { mode: auto ? "auto" : "manual", recentDays: settings.watch.recentDays } });
       const r = await post<{ count: number }>(`/github/installations/${instId}/watch`, { repos: [...sel] });
-      showToast(t("{n}개를 지켜봅니다. 첫 확인을 시작했습니다.", { n: r.count }));
+      showToast(
+        r.count
+          ? t("{n}개를 지켜봅니다. 첫 확인을 시작했습니다.", { n: r.count })
+          : t("지켜보던 저장소를 모두 뺐습니다. 새 글감을 모으지 않습니다."),
+      );
       setTimeout(() => nav("/", { replace: true }), 900);
     } catch (e) {
       showToast(`${t("저장 실패:")} ${(e as Error).message}`);
@@ -82,6 +106,33 @@ export default function Pick() {
       setBusy(false);
     }
   }
+
+  if (!instId || err)
+    return (
+      <>
+        {instId ? (
+          <ErrorState title={t("저장소 목록을 불러오지 못했습니다")} message={err!} onRetry={load} />
+        ) : (
+          <div className="empty">{t("어느 GitHub 연결의 저장소인지 알 수 없습니다. 연결 관리에서 다시 들어와 주세요.")}</div>
+        )}
+        <p>
+          <Link to="/connectors">{t("연결 관리로 돌아가기")}</Link>
+        </p>
+      </>
+    );
+  if (repos?.length === 0)
+    return (
+      <div className="state-panel">
+        <h2>{t("아직 허용한 저장소가 없습니다")}</h2>
+        <p>{t('GitHub 연결은 됐지만 읽을 수 있는 저장소가 없습니다. 연결 관리의 "다른 저장소 연결"에서 저장소를 허용해 주세요.')}</p>
+        <div className="toolbar">
+          <Link to="/connectors" className="btn primary">
+            {t("연결 관리로 돌아가기")}
+          </Link>
+          <button onClick={load}>{t("다시 확인")}</button>
+        </div>
+      </div>
+    );
 
   return (
     <>
@@ -96,14 +147,17 @@ export default function Pick() {
           </p>
         </div>
         <div className="toolbar">
-          <button className="primary" disabled={busy || sel.size === 0 || !repos} onClick={() => void save()}>
+          <button
+            className="primary"
+            disabled={busy || !repos || (sel.size === 0 && !repos.some((r) => r.watched))}
+            onClick={() => void save()}
+          >
             {busy ? t("저장 중…") : t("{n}개 지켜보기", { n: sel.size })}
           </button>
         </div>
       </header>
 
-      {err && <div className="empty">{err}</div>}
-      {!repos && !err && <Skeleton rows={6} />}
+      {!repos && <Skeleton rows={6} />}
       {repos && (
         <>
           <div className="card mb-14">

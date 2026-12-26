@@ -728,6 +728,7 @@ export const en: Record<string, string> = {
   "글감으로 가기": "Go to candidates",
   "{n}개를 지켜봅니다. 첫 확인을 시작했습니다.": "Watching {n}. First check started.",
   "저장 실패:": "Save failed:",
+  "지켜보던 저장소를 모두 뺐습니다. 새 글감을 모으지 않습니다.": "Removed every watched repository. No new stories will be collected.",
   "무엇을 만들어볼까요?": "What are you building?",
   "지켜볼 저장소를 고르세요. 고른 것만 읽고, 아래 방식대로 글감을 만듭니다. 나중에 {link}에서 바꿀 수 있습니다.":
     "Pick the repositories to watch. Only these are read, and candidates are made the way you choose below. You can change this later in {link}.",
@@ -747,6 +748,13 @@ export const en: Record<string, string> = {
   "{shown}/{total}개 표시 · {selected}개 선택": "Showing {shown}/{total} · {selected} selected",
   "표시된 것 모두 해제": "Deselect all shown",
   "표시된 것 모두 선택": "Select all shown",
+  "저장소 목록을 불러오지 못했습니다": "Couldn't load the repository list",
+  "어느 GitHub 연결의 저장소인지 알 수 없습니다. 연결 관리에서 다시 들어와 주세요.":
+    "We can't tell which GitHub connection this is for. Open it again from Connections.",
+  "아직 허용한 저장소가 없습니다": "No repositories allowed yet",
+  "다시 확인": "Check again",
+  'GitHub 연결은 됐지만 읽을 수 있는 저장소가 없습니다. 연결 관리의 "다른 저장소 연결"에서 저장소를 허용해 주세요.':
+    'GitHub is connected, but there are no repositories to read. Allow some under "Connect another repository" in Connections.',
   "조건에 맞는 저장소가 없습니다. 기간을 넓히거나 필터를 풀어보세요.": "No repositories match. Widen the time range or loosen the filters.",
   비공개: "Private",
   아카이브: "Archived",
@@ -850,6 +858,10 @@ export const en: Record<string, string> = {
   "API 키": "API key",
   "(비우면 서버 키)": "(leave empty to use server key)",
   "(필수)": "(required)",
+  "저장하면 지금 저장된 키(…{hint})는 지워집니다. 키는 공급자와 주소마다 따로 필요합니다.":
+    "Saving removes the key stored now (…{hint}). Each provider and address needs its own key.",
+  "이 공급자의 API 키를 넣으면 저장할 수 있습니다.": "Enter an API key for this provider to save.",
+  "가중치를 모두 0으로 둘 수는 없습니다. 하나 이상은 0보다 커야 합니다.": "Not every weight can be 0. At least one must be above 0.",
   "저장됨 — 바꾸려면 입력": "Saved — type to replace",
   "Base URL (선택)": "Base URL (optional)",
   "저장된 키 삭제": "Delete saved key",
