@@ -83,7 +83,8 @@ export default function Products() {
           <p className="tiny muted">{t("스타와 주소는 가장 최근 글감을 수집할 때의 값입니다.")}</p>
           <div className="rows">{main.map(row)}</div>
           {rest.length > 0 && (
-            <details className="raw mt-8">
+            // 위에 보일 제품이 하나도 없으면 접어 두지 않는다. 막 연결한 사람에게 빈 화면으로 보인다.
+            <details className="raw mt-8" open={main.length === 0}>
               <summary>{t("그 밖의 저장소 {n}개 (글감 없음·보관)", { n: rest.length })}</summary>
               <div className="rows">{rest.map(row)}</div>
             </details>
