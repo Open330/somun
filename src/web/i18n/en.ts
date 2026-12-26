@@ -1599,4 +1599,39 @@ export const en: Record<string, string> = {
   "블로그 글": "Blog post",
   "원자료 · 피드에서 가져온 글": "Source material · text from the feed",
   "블로그 글 소개": "Blog post",
+  // 기본 채널의 정체성(core/channels.ts). "해요체"는 말투 검사가 읽는 낱말이라 그대로 둔다.
+  "빠르게 훑어보는 사용자와 개발자": "Users and developers who skim",
+  "한 가지 변화와 실제로 할 수 있는 일을 짧게 알리기": "Briefly share one change and what people can do with it",
+  "직접적이고 간결한 평서문": "Direct, concise statements",
+  "독자가 할 수 있는 변화 한 문장 → 필요할 때만 같은 과업의 설명 한 문장 → 링크":
+    "One sentence on what readers can now do → one more on the same task only if needed → link",
+  "경험과 관점에 반응하는 대화 상대": "People who respond to experiences and points of view",
+  "구체적인 변화나 관점을 편하게 나누기": "Casually share a specific change or point of view",
+  "편안한 대화체, 한국어는 해요체. 과장 없이": "Relaxed and conversational; in Korean, use 해요체. No exaggeration",
+  "한두 문장으로 변화 또는 관점. 질문은 같은 과업에 관해 물을 내용이 있을 때만. 링크는 첫 답글":
+    "A change or point of view in one or two sentences. Ask a question only when there is something to ask about the same task. Link in the first reply",
+  "직무와 업무 맥락을 중시하는 동료": "Peers who care about roles and work context",
+  "업무에서 달라진 점과 근거 있는 경험 공유": "Share what changed at work and experience backed by evidence",
+  "차분하고 구체적인 업무 설명": "Calm, specific explanation of the work",
+  "짧은 훅 → 사실과 업무 맥락 → 근거 있는 시사점 → 링크": "Short hook → facts and work context → takeaway backed by evidence → link",
+  "직접 써 보고 기술적 선택을 논의하는 개발자": "Developers who try things and discuss technical choices",
+  "실행 가능한 제품과 구현 내용을 소개": "Introduce a product people can run and how it is built",
+  "사실 중심, 기술적이고 솔직하게": "Factual, technical and candid",
+  "제목 + 첫 댓글: 기능 → 근거 있는 동작/설계 → 한계 → 열린 질문":
+    "Title + first comment: feature → behavior/design backed by evidence → limits → open question",
+  "기술 뉴스와 직접 쓸 도구를 찾는 한국어 독자": "Korean readers looking for tech news and tools to use",
+  "핵심 기능이나 변화를 사실 중심으로 설명": "Explain the main feature or change with facts",
+  "간결한 한국어, 홍보 어휘 없이": "Concise Korean, no promotional wording",
+  "제목 → 무엇인가/변경 내용 → 근거 있는 한계. 댓글/추천 요청 없이":
+    "Title → what it is/what changed → limits backed by evidence. No asking for comments or votes",
+  "직접 만들고 써 보는 한국어 메이커·1인 창업자": "Korean makers and solo founders who build and try things",
+  "제품이 무엇을 해 주는지 사실 중심으로 소개": "Introduce what the product does with facts",
+  "담백한 한국어, 한 가지 높임말로 통일, 홍보 어휘 없이": "Plain Korean in one consistent polite style, no promotional wording",
+  "제목 → 제품이 하는 일 한 문장(만든 사람이라는 근거가 있을 때만 그렇게 밝힘) → 써 보는 방법 → 근거 있는 조건 → 링크(선택: 사용에 관한 질문 하나)":
+    "Title → one sentence on what the product does (say you made it only when there is evidence) → how to try it → conditions backed by evidence → link (optional: one question about using it)",
+  "배경과 과정을 자세히 이해하려는 독자": "Readers who want the background and process in detail",
+  "근거를 배치한 긴 글의 개요 준비": "Prepare an outline for a long post, with evidence placed in it",
+  "설명 중심의 차분한 문장": "Calm, explanatory sentences",
+  "제목 후보 3개 → 4~6개 절과 넣을 근거 → 실제 독자 질문":
+    "3 title options → 4–6 sections with the evidence to include → real reader questions",
 };

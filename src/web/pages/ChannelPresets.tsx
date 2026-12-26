@@ -10,6 +10,22 @@ type Props = { settings: SettingsView; onSave: (patch: Record<string, unknown>) 
 const newChannelId = () =>
   `custom_${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")}` as const;
 
+/** 기본 채널에서 시작하는 내 채널. 안내 글은 화면 언어로 옮겨 넣어 바로 읽고 고칠 수 있게 한다. */
+const startFrom = (preset: BuiltinChannel, id: CustomChannel["id"], label: string): CustomChannel => {
+  const spec = channelSpec(preset);
+  const { audience, purpose, tone, structure } = spec.identity!;
+  return {
+    ...spec,
+    id,
+    label,
+    fixedLang: undefined,
+    identity: { audience: t(audience), purpose: t(purpose), tone: t(tone), structure: t(structure) },
+    mediaHint: t(spec.mediaHint),
+    runbook: spec.runbook.map((line) => t(line)),
+    defaultLangs: startingLangs({ defaultLangs: spec.defaultLangs }),
+  };
+};
+
 export default function ChannelPresets({ settings, onSave, onDirty }: Props) {
   const [form, setForm] = useState<CustomChannel | null>(null);
   const [original, setOriginal] = useState<string>("");
@@ -21,15 +37,7 @@ export default function ChannelPresets({ settings, onSave, onDirty }: Props) {
     return () => onDirty(false);
   }, [dirty, onDirty]);
   const begin = (preset: BuiltinChannel, existing?: CustomChannel) => {
-    const spec = channelSpec(preset);
-    const next: CustomChannel = existing ?? {
-      ...spec,
-      id: newChannelId(),
-      label: "",
-      fixedLang: undefined,
-      identity: spec.identity!,
-      defaultLangs: startingLangs({ defaultLangs: spec.defaultLangs }),
-    };
+    const next = existing ?? startFrom(preset, newChannelId(), "");
     setBase(preset);
     setForm(next);
     setOriginal(JSON.stringify(next));
@@ -58,7 +66,7 @@ export default function ChannelPresets({ settings, onSave, onDirty }: Props) {
               ].map(([label, value]) => (
                 <div key={label}>
                   <dt className="small muted">{t(label)}</dt>
-                  <dd className="m-0 small">{value}</dd>
+                  <dd className="m-0 small">{spec.id.startsWith("custom_") ? value : t(value)}</dd>
                 </div>
               ))}
             </dl>
@@ -110,16 +118,8 @@ export default function ChannelPresets({ settings, onSave, onDirty }: Props) {
                 value={base}
                 onChange={(e) => {
                   const chosen = e.target.value as BuiltinChannel;
-                  const spec = channelSpec(chosen);
                   setBase(chosen);
-                  setForm({
-                    ...spec,
-                    id: form.id,
-                    label: form.label,
-                    fixedLang: undefined,
-                    identity: spec.identity!,
-                    defaultLangs: startingLangs({ defaultLangs: spec.defaultLangs }),
-                  });
+                  setForm(startFrom(chosen, form.id, form.label));
                 }}
               >
                 {ALL_CHANNELS.map((id) => (

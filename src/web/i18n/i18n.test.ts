@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { CHANNELS } from "../../core/channels";
+import { CHANNEL_IDENTITIES, CHANNELS } from "../../core/channels";
 import { SAMPLE_WORK, VOICE_PRESETS } from "../../core/voice";
 import { en } from "./en";
 import { loadCatalog, setLocale, t } from "./index";
@@ -37,6 +37,7 @@ describe("English catalog", () => {
   it("covers channel guides and voice presets shown in the web", () => {
     const shown = [
       ...Object.values(CHANNELS).flatMap((c) => [c.label, c.mediaHint, ...c.runbook]),
+      ...Object.values(CHANNEL_IDENTITIES).flatMap((i) => Object.values(i)),
       ...VOICE_PRESETS.flatMap((p) => [p.name, p.description]),
       SAMPLE_WORK.what,
       ...SAMPLE_WORK.facts,
