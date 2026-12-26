@@ -4,8 +4,19 @@ import type { JobProgress } from "@shared/types";
 import { sourceLabel } from "@shared/blog";
 import { post, useResource } from "../lib/api";
 import { channelLabel } from "./ui";
-import { t } from "../i18n";
+import { dateLocale, t } from "../i18n";
 import { JOB_LABELS, openWorkspaceStatus } from "./WorkspaceStatus";
+
+/** 서버는 다시 시도할 시각을 UTC로 저장한다. 보는 사람의 시간대로 바꿔 보여 준다. */
+export const jobError = (error?: string): string =>
+  error
+    ? t(error).replace(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC/g, (raw, day: string, time: string) => {
+        const at = new Date(`${day}T${time}:00Z`);
+        return Number.isNaN(at.getTime())
+          ? raw
+          : at.toLocaleString(dateLocale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      })
+    : t("작업을 완료하지 못했습니다.");
 
 export function GenerationStatus({
   candidateId,
@@ -52,12 +63,13 @@ export function GenerationStatus({
   const jobs = (data ?? []).filter((job) => job.status !== "done");
   if (!jobs.length) return null;
   const active = jobs.some((job) => job.status === "pending" || job.status === "claimed");
+  const failed = jobs.find((job) => job.status === "failed");
   if (compact)
     return (
-      <div className="inline-notice" role="status">
+      <div className={`inline-notice${failed ? " is-error" : ""}`} role="status">
         <span>
-          {jobs.some((job) => job.status === "failed")
-            ? t("생성 상태를 확인해 주세요")
+          {failed
+            ? `${t(JOB_LABELS[failed.kind])}${candidateId === undefined && failed.repo ? ` · ${sourceLabel(failed.repo)}` : ""} · ${t("실패")}: ${jobError(failed.error)}`
             : candidateId === undefined
               ? t("진행 중인 작업 {n}건", { n: jobs.length })
               : jobs
@@ -109,7 +121,7 @@ export function GenerationStatus({
             )}
             {job.status === "failed" && (
               <div className="row wrap">
-                <span className="small">{job.error ? t(job.error) : t("작업을 완료하지 못했습니다.")}</span>
+                <span className="small">{jobError(job.error)}</span>
                 <button
                   className="sm"
                   disabled={retrying !== null}

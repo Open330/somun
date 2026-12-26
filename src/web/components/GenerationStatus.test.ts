@@ -58,3 +58,25 @@ it("explains when a local worker must be started", () => {
   expect(screen.getByText("로컬 워커 대기")).toBeTruthy();
   expect(screen.getByRole("link", { name: "실행 방법" }).getAttribute("href")).toBe("/settings?tab=model");
 });
+it("shows why a job failed in the list itself, with the retry time in the reader's time zone", () => {
+  resource.data = [
+    {
+      ...job,
+      kind: "digest",
+      channel: undefined,
+      repo: "a/b",
+      status: "failed",
+      error: "한도입니다. 2026-12-26 04:19 UTC 이후 다시 시도해 주세요.",
+    },
+  ];
+  render(createElement(MemoryRouter, null, createElement(GenerationStatus, { onChange: vi.fn(), compact: true })));
+  const text = screen.getByRole("status").textContent!;
+  const local = new Date("2026-12-26T04:19:00Z").toLocaleString("ko-KR", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  expect(text).toContain(`변경 내용 정리 · a/b · 실패: 한도입니다. ${local} 이후 다시 시도해 주세요.`);
+  expect(text).not.toContain("UTC");
+});
