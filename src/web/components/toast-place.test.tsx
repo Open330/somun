@@ -97,3 +97,35 @@ test("떠 있는 동안 새로 생긴 버튼을 덮으면 옮기고, 직접 스�
   act(() => vi.advanceTimersByTime(500));
   expect(toast.style.top).toBe("24px");
 });
+
+test("접혀서 보이지 않는 버튼은 자리를 막지 않는다", () => {
+  const proto = Element.prototype as Partial<Element>;
+  const original = proto.checkVisibility;
+  proto.checkVisibility = function (this: Element) {
+    return !this.closest("details:not([open])");
+  };
+  try {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const b =
+        this.className === "toast"
+          ? box(400, window.innerHeight - 70, 400, 46)
+          : this.textContent === "접힌 버튼"
+            ? box(400, 0, 200, window.innerHeight)
+            : box(400, window.innerHeight - 80, 200, 36);
+      return { ...b, width: b.right - b.left, height: b.bottom - b.top } as DOMRect;
+    });
+    render(
+      <>
+        <details>
+          <button>접힌 버튼</button>
+        </details>
+        <button>게시했어요</button>
+        <Toast msg="복사했습니다." />
+      </>,
+    );
+    expect(screen.getByRole("status").style.top).toBe("24px");
+  } finally {
+    if (original) proto.checkVisibility = original;
+    else delete proto.checkVisibility;
+  }
+});

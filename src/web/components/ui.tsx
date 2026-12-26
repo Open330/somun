@@ -504,6 +504,8 @@ export function Toast({ msg }: { msg: string | null }) {
     if (!el) return;
     const place = (first: boolean) => {
       const taken = [...document.querySelectorAll("button, a[href], input, select, textarea, summary, label, [role=alert]")]
+        // 접힌 <details> 안의 버튼도 자리값이 있다. 보이지 않는 것까지 세면 빈 곳이 없는 줄 안다.
+        .filter((x) => x.checkVisibility?.() ?? true)
         .map((x) => x.getBoundingClientRect())
         .filter((r) => r.width > 0 && r.height > 0);
       const now = el.getBoundingClientRect();
@@ -518,7 +520,13 @@ export function Toast({ msg }: { msg: string | null }) {
     place(true);
     // 저장 결과가 화면에 늦게 나타나면 처음 고른 자리가 다시 막힌다. 사람이 직접 스크롤하면 따라다니지 않는다.
     const timer = setInterval(() => place(false), TOAST_CHECK_MS);
-    const stop = () => clearInterval(timer);
+    // 화면 길이가 바뀌면 그려지기 전에 바로 비킨다. 길이가 그대로인 변화는 위의 간격으로 잡는다.
+    const grown = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => place(false));
+    grown?.observe(document.body);
+    const stop = () => {
+      clearInterval(timer);
+      grown?.disconnect();
+    };
     window.addEventListener("wheel", stop, { passive: true });
     window.addEventListener("touchmove", stop, { passive: true });
     return () => {
