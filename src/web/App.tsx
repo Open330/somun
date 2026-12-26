@@ -113,6 +113,13 @@ export default function App() {
   );
 }
 
+/** 가로로 미는 메뉴에서 이 항목을 가운데로 옮긴다. 양 끝에 고정된 버튼 뒤에 숨지 않게 한다. */
+function centerInMenu(bar: Element, item: Element) {
+  const outer = bar.getBoundingClientRect();
+  const inner = item.getBoundingClientRect();
+  bar.scrollLeft += inner.left + inner.width / 2 - (outer.left + outer.width / 2);
+}
+
 function Shell({ onSignOut, who, account }: { account: AccountWorkspaces; onSignOut: () => void | Promise<void>; who: string }) {
   const location = useLocation();
   const work = useWorkspaceStatus();
@@ -138,9 +145,8 @@ function Shell({ onSignOut, who, account }: { account: AccountWorkspaces; onSign
   const menuBar = useRef<HTMLDivElement>(null);
   const locale = useLocale();
   useLayoutEffect(() => {
-    const bar = menuBar.current;
-    const current = bar?.querySelector<HTMLElement>("a.active");
-    if (bar && current) bar.scrollLeft = current.offsetLeft + current.offsetWidth / 2 - bar.clientWidth / 2;
+    const current = menuBar.current?.querySelector("a.active");
+    if (current) centerInMenu(menuBar.current!, current);
   }, [location.pathname, locale]);
   const review = (rows ?? []).filter((c) => stageOf(c).key === "review").length;
   const pending = suggestions?.length ?? 0;
@@ -185,7 +191,14 @@ function Shell({ onSignOut, who, account }: { account: AccountWorkspaces; onSign
         </div>
       </aside>
       <div>
-        <div className="topbar" ref={menuBar}>
+        <div
+          className="topbar"
+          ref={menuBar}
+          onFocus={(e) => {
+            // 키보드로 옮길 때만 민다. 누르는 중에 움직이면 다른 곳이 눌린다.
+            if (e.target.matches("a:focus-visible, select:focus-visible")) centerInMenu(e.currentTarget, e.target);
+          }}
+        >
           <div className="brand">
             <Mark size={26} />
           </div>
