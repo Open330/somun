@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { post, clearResourceCache, endSession, REFETCH_DEBOUNCE_MS, useResource } from "./api";
+import { api, post, readableError, clearResourceCache, endSession, REFETCH_DEBOUNCE_MS, useResource } from "./api";
 import { resetEvents } from "./events";
 
 const { listeners } = vi.hoisted(() => ({ listeners: new Set<(ev: { resource: string }) => void>() }));
@@ -195,4 +195,23 @@ it("classifies a dropped service POST without automatically retrying it", async 
     message: "서비스 서버에 연결하지 못했습니다. 네트워크 상태를 확인해 주세요.",
   });
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  [undefined, 502, "서비스에 문제가 생겼습니다(HTTP 502). 잠시 뒤 다시 시도해 주세요."],
+  ["internal server error", 500, "서비스에 문제가 생겼습니다(HTTP 500). 잠시 뒤 다시 시도해 주세요."],
+  ["candidate not found", 404, "찾을 수 없습니다. 이미 지워졌을 수 있으니 새로고침해 주세요."],
+  ["invalid request", 400, "입력한 내용을 처리하지 못했습니다. 빈 칸이나 형식을 확인해 주세요."],
+  ["payload too large", 413, "내용이 너무 길어 보내지 못했습니다. 줄인 뒤 다시 시도해 주세요."],
+  ["unsafe URL: host does not resolve", 400, "이 주소는 쓸 수 없습니다. 인터넷에서 열리는 http(s) 주소인지 확인해 주세요."],
+  [undefined, 418, "요청을 처리하지 못했습니다(HTTP 418)."],
+  ["보류 기준은 초안 기준보다 클 수 없습니다.", 400, "보류 기준은 초안 기준보다 클 수 없습니다."],
+  ["영상 서버에 연결하지 못했습니다.", 503, "영상 서버에 연결하지 못했습니다."],
+])("turns %j with status %i into words a person can act on", (raw, status, shown) => {
+  expect(readableError(raw, status)).toBe(shown);
+});
+
+it("explains a gateway page that is not JSON and keeps its status", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>Bad gateway</html>", { status: 502 })));
+  await expect(api("/candidates")).rejects.toMatchObject({ status: 502, message: expect.stringContaining("잠시 뒤 다시 시도해 주세요") });
 });
