@@ -9,7 +9,7 @@ it.each(["Open330/somun", " https://github.com/Open330/somun/ ", "https://github
 ])("normalizes %s to the same repository", (input) => {
   expect(normalizeGithubTarget(input)).toBe("Open330/somun");
 });
-it.each(["https://github.com.evil.test/a/b", "github.com.evil.test/a/b", "https://gist.github.com/a/b", "https://github.com:8443/a/b", "https://github.com/", "https://github.com//b", "a/b/tree/main", "a/b?x=1", "a/..", "owner//repo", "", "https://user:pass@github.com/a/b"])("rejects unsupported GitHub input %s", (input) => {
+it.each(["https://github.com.evil.test/a/b", "github.com.evil.test/a/b", "https://gist.github.com/a/b", "https://github.com:8443/a/b", "https://github.com/", "https://github.com//b", "https://github.com/a//b", "https://github.com/search?q=x", "https://github.com/users/me/projects/1", "a/b/tree/main", "a/b?x=1", "a/..", "owner//repo", "", "https://user:pass@github.com/a/b"])("rejects unsupported GitHub input %s", (input) => {
   expect(normalizeGithubTarget(input)).toBeNull();
 });
 it.each(["Open330", "https://github.com/Open330", "https://github.com/Open330?tab=repositories", "https://github.com/orgs/Open330/repositories"])("preserves owner-wide collection for %s", (input) => expect(normalizeGithubTarget(input)).toBe("Open330"));

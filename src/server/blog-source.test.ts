@@ -3,6 +3,7 @@ import pino from "pino";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AppContext } from "../app/context.js";
 import { openDb, schema } from "../infra/db/index.js";
+import { shareableUrl } from "../app/collect-blog.js";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 
@@ -145,7 +146,7 @@ it("does not connect a blog that does not exist, or a service's own pages", asyn
   pages["https://m.blog.naver.com/typo"] = page();
   pages["https://rss.blog.naver.com/typo.xml"] = `<rss version="2.0"><channel><title/><link/></channel></rss>`;
   expect((await connect("https://m.blog.naver.com/typo")).status).toBe(400);
-  for (const address of ["https://m.blog.naver.com/Recommendation.naver", "https://www.tistory.com/category", "https://medium.com/tag/design"]) {
+  for (const address of ["https://m.blog.naver.com/Recommendation.naver", "https://www.tistory.com/category", "https://medium.com/tag/design", "https://medium.com/membership", "https://medium.com/u/12ab"]) {
     pages[address] = page();
     asked = [];
     expect((await connect(address)).status).toBe(400);
@@ -163,6 +164,16 @@ it("puts the post's own address in the draft material, without what the feed add
   expect(links()).toEqual(["https://blog.naver.com/me/1", "https://blog.test/?p=3", "https://blog.test/?source=book&id=4", "https://medium.com/p/2"]);
   // 수집한 글을 가리는 주소는 그대로라 이미 모은 글이 다시 들어오지 않는다.
   expect(ctx.db.select().from(schema.signals).all().map((s) => s.ref)).toContain("blog:https://medium.com/p/2?source=rss----26b42e---4");
+});
+
+it("leaves the rest of a post address as the feed wrote it", () => {
+  expect(shareableUrl("https://b.test/글?p&q=a%20b&amp;utm_source=rss#top")).toBe("https://b.test/글?p&q=a%20b#top");
+  expect(shareableUrl("https://b.test/?source=rss-1")).toBe("https://b.test/");
+  expect(shareableUrl("/relative?utm_source=rss")).toBe("/relative?utm_source=rss");
+});
+
+it("answers an address that is not a URL with guidance instead of a server error", async () => {
+  expect((await connect("someone.tistory.com")).status).toBe(400);
 });
 
 it("keeps a feed address as entered", async () => {
