@@ -703,7 +703,7 @@ function ChannelLangRow({ spec, langs, onChange }: { spec: ChannelSpec; langs: s
               </button>
             ))}
           <input
-            aria-label={t("{channel} 언어 코드 추가", { channel: spec.label })}
+            aria-label={t("{channel} 언어 코드 추가", { channel: spec.id.startsWith("custom_") ? spec.label : channelLabel(spec.id) })}
             className="sm lang-code-input"
             placeholder={t("코드 추가")}
             value={custom}
