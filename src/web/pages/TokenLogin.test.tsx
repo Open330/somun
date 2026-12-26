@@ -25,9 +25,10 @@ const status =
 
 it.each([
   ["a wrong token", status(401), /토큰이 맞지 않습니다/],
-  ["an address the server does not know", status(403), /SOMUN_PUBLIC_URL/],
-  ["a server error", status(502), /서버가 응답하지 않아/],
-  ["no connection", () => Promise.reject(new TypeError("failed")), /서버가 응답하지 않아/],
+  ["an address the server does not know", async () => new Response('{"error":"origin mismatch"}', { status: 403 }), /SOMUN_PUBLIC_URL/],
+  ["a firewall in front", async () => new Response("blocked", { status: 403 }), /방화벽이나 프록시/],
+  ["a server error", status(502), /서버가 제대로 응답하지 않아/],
+  ["no connection", () => Promise.reject(new TypeError("failed")), /서버가 제대로 응답하지 않아/],
   ["a dropped cookie", status(200, 401), /로그인 쿠키를 저장하지 않았습니다/],
 ])("names the reason after %s and lets the person try again", async (_name, answer, message) => {
   const { onDone } = submit(answer);

@@ -87,6 +87,8 @@ describe("browser sessions and SSE tickets", () => {
 
     const app = at({ SOMUN_PUBLIC_URL: "https://somun.example.com/" });
     expect((await app.request("/api/session", proxied("https://somun.example.com", "wrong"))).status).toBe(401);
+    // 스킴을 빠뜨리면 출처를 비교할 수 없으므로 시작할 때 알린다.
+    expect(() => at({ SOMUN_PUBLIC_URL: "somun.example.com:8443" })).toThrow();
     const res = await app.request("/api/session", proxied("https://somun.example.com", "operator-token-123"));
     expect(res.status).toBe(200);
     const session = res.headers.get("set-cookie")!.split(";")[0];
