@@ -108,8 +108,14 @@ export function useLocale(): Locale {
 
 export type Vars = Record<string, string | number | undefined | null>;
 
+/** {변수|단수|복수}: 값이 1이면 단수, 그 밖이거나 값을 모르면(문장에 입력칸이 끼는 경우) 복수. 영어 사전에만 쓴다. */
+const PLURAL = /\{(\w+)\|([^|{}]*)\|([^|{}]*)\}/g;
+
 export function t(ko: string, vars?: Vars): string {
-  const template = current === "en" ? (catalog?.[ko] ?? ko) : ko;
+  const template =
+    current === "en"
+      ? (catalog?.[ko] ?? ko).replace(PLURAL, (_, k: string, one: string, many: string) => (String(vars?.[k]) === "1" ? one : many))
+      : ko;
   return vars
     ? template.replace(/\{(\w+)\}/g, (m, k: string) => (vars[k] === undefined || vars[k] === null ? m : String(vars[k])))
     : template;

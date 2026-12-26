@@ -1,5 +1,6 @@
 /**
  * 한국어 원문 → 영어. 키는 코드의 t("…")·tr("…") 문자열과 정확히 같아야 한다(i18n.test.ts가 확인).
+ * 수에 따라 바뀌는 낱말은 {변수|단수|복수}로 적는다: "{n} {n|draft|drafts}".
  * 라벨 표(CHANNEL_LABEL 등), 채널 안내(core/channels), 문체 프리셋(core/voice), 서버가 저장한 예전 한국어 문장도 여기 있다.
  */
 export const en: Record<string, string> = {
@@ -122,9 +123,9 @@ export const en: Record<string, string> = {
   "실제 게시 시각": "Actual publication time",
   "게시했어요 · 링크는 나중에": "Published · add link later",
   "게시 확인됨 · 링크 미등록": "Publication confirmed · no link yet",
-  "관측 완료 {n}건": "{n} completed observations",
-  "관측 중 {n}건": "{n} observations in progress",
-  "기여 구분 불가 {n}건": "{n} posts with unattributed gains",
+  "관측 완료 {n}건": "{n} completed {n|observation|observations}",
+  "관측 중 {n}건": "{n} {n|observation|observations} in progress",
+  "기여 구분 불가 {n}건": "{n} {n|post|posts} with unattributed gains",
   "7일 관측 중 · 추천 성과에서 제외": "7-day observation in progress · excluded from recommendation results",
   "7일 관측 자료 부족 · 추천 성과에서 제외": "Insufficient 7-day data · excluded from recommendation results",
   "동시 게시 · 채널별 스타 기여 구분 불가": "Overlapping posts · star gains cannot be attributed to individual channels",
@@ -173,7 +174,7 @@ export const en: Record<string, string> = {
   "근거에서 찾지 못한 최상급·최초 주장: {phrases}. 원문에 있는 사실로 바꾸거나 빼 주세요.":
     'Superlative or "first" claims not found in the evidence: {phrases}. Replace them with sourced facts or remove them.',
   "테스트 계정 · 일일 한도 없음 · 오늘 {used}회 · 대기·실행 최대 {pending}개":
-    "Test account · No daily limit · {used} runs today · Up to {pending} queued or running jobs",
+    "Test account · No daily limit · {used} {used|run|runs} today · Up to {pending} queued or running {pending|job|jobs}",
   "오늘 공유 모델 실행 {used}/{limit}회 · 대기·실행 최대 {pending}개 · 초기화 {reset}":
     "Shared model executions today: {used}/{limit} · Up to {pending} queued/running jobs · Resets {reset}",
   "로그인을 완료하지 못했습니다. 로그인 화면에서 다시 시작해 주세요.": "Sign-in could not be completed. Start again from the sign-in page.",
@@ -374,7 +375,7 @@ export const en: Record<string, string> = {
   방금: "Just now",
   "{n}분 전": "{n} min ago",
   "{n}시간 전": "{n} hr ago",
-  "{n}일 전": "{n} days ago",
+  "{n}일 전": "{n} {n|day|days} ago",
   버림: "Dropped",
   발행됨: "Published",
   "검수 대기": "Ready for review",
@@ -515,11 +516,13 @@ export const en: Record<string, string> = {
   "다이제스트를 만드는 중입니다.": "Building the digest.",
   "초안 만들기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.":
     "When you create drafts, the changes in this candidate are summarized first.",
-  "원자료에서 확인하지 못해 뺀 요약 {n}개": "{n} summaries dropped because they couldn't be verified in the raw material",
+  "원자료에서 확인하지 못해 뺀 요약 {n}개":
+    "{n} {n|summary|summaries} dropped because {n|it|they} couldn't be verified in the raw material",
   "요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다. 맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적은 뒤 다시 분석해 주세요.":
     "The summary had numbers not found in the raw material, so it wasn't passed to judgment or drafting. If it's correct, add the numbers to the raw material (release notes, etc.) and analyze again.",
   "에이전트 세션 요약": "Agent session summary",
-  "이 저장소에서 이미 다룬 변경 {n}개 · 발행 {published}개": "{n} changes already covered in this repository · {published} published",
+  "이 저장소에서 이미 다룬 변경 {n}개 · 발행 {published}개":
+    "{n} {n|change|changes} already covered in this repository · {published} published",
   "{channel} 발행": "Published to {channel}",
   사실: "Facts",
   스타: "Stars",
@@ -555,7 +558,7 @@ export const en: Record<string, string> = {
     "Brings in what changed in your project as evidence for posts. Connecting the app only requests read access.",
   "다른 저장소 연결": "Connect another repository",
   "GitHub 연결하기 →": "Connect GitHub →",
-  "{n}개 저장소 선택됨": "{n} repositories selected",
+  "{n}개 저장소 선택됨": "{n} {n|repository|repositories} selected",
   "저장소 변경": "Change repositories",
   "저장소 선택": "Select repositories",
   "저장소 직접 지정": "Enter repository manually",
@@ -596,25 +599,25 @@ export const en: Record<string, string> = {
   "소문 프로젝트 폴더에서 실행": "Run in the somun project folder",
   "접근-토큰": "access-token",
   "전송 전 확인:": "Check before sending:",
-  "최근 14일 세션 {n}개": "{n} sessions in the last 14 days",
+  "최근 14일 세션 {n}개": "{n} {n|session|sessions} in the last 14 days",
   "마지막 업로드 {when}": "Last uploaded {when}",
   "GitHub 설치를 기록하는 중…": "Recording GitHub installation…",
   "installation_id가 없습니다.": "Missing installation_id.",
   "{account}의 저장소 {n}개에 접근할 수 있습니다. 무엇을 지켜볼지 고르러 갑니다.":
-    "You have access to {n} repositories in {account}. Next, choose what to watch.",
+    "You have access to {n} {n|repository|repositories} in {account}. Next, choose what to watch.",
   "연결 실패: {message}": "Connection failed: {message}",
   "일부 소스를 확인하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.":
     "Some sources couldn't be checked. Check the connection status and try again.",
   "새 변경 {n}건을 가져왔습니다.": "New changes collected: {n}.",
-  "새 변경 {n}건을 가져왔습니다. 아래에서 글감을 골라보세요.": "Collected {n} new changes. Pick candidates below.",
+  "새 변경 {n}건을 가져왔습니다. 아래에서 글감을 골라보세요.": "Collected {n} new {n|change|changes}. Pick candidates below.",
   "확인을 마쳤습니다. 새로 가져올 변경은 없습니다.": "Check complete. No new changes to collect.",
   "변경을 가져오지 못했습니다.": "Couldn't collect changes.",
   "초안 준비를 요청했습니다. 결과가 도착하면 목록이 갱신됩니다. 오래 기다리면 글감을 열어 상태를 확인해 주세요.":
     "Draft requested. The list will update when the result arrives. If it takes a while, open the candidate to check its status.",
   "글감을 불러오지 못했습니다": "Couldn't load candidates",
   "작은 변화도, 전할 이야기가 됩니다.": "Small changes are stories worth telling, too.",
-  "검토할 초안 {n}개가 준비되어 있어요.": "{n} drafts ready for review.",
-  "새 글감 {n}개 중 알리고 싶은 변화를 골라보세요.": "Pick the changes you want to announce from {n} new candidates.",
+  "검토할 초안 {n}개가 준비되어 있어요.": "{n} {n|draft|drafts} ready for review.",
+  "새 글감 {n}개 중 알리고 싶은 변화를 골라보세요.": "Pick the changes you want to announce from {n} new {n|candidate|candidates}.",
   "모아둔 이야기를 살펴보고 다음 게시글을 준비하세요.": "Look over what you've collected and prepare your next post.",
   "변경 가져오는 중…": "Collecting changes…",
   "새 변경 가져오기": "Collect new changes",
@@ -636,7 +639,7 @@ export const en: Record<string, string> = {
   "제목 또는 저장소 검색": "Search title or repository",
   "{repo}: 최근 7일에 병합된 PR {n}개. 7일 안에 {m}개가 더 쌓이면 글감이 생깁니다.":
     "{repo}: PRs merged in the last 7 days: {n}. Reach 3 within 7 days ({m} more) to get a candidate.",
-  "{n}개 글감": "{n} candidates",
+  "{n}개 글감": "{n} {n|candidate|candidates}",
   "자동 준비 켜짐": "Auto-prepare on",
   "선택한 글감만 초안 준비": "Prepare drafts for selected only",
   "검색 결과가 없어요": "No results",
@@ -742,11 +745,11 @@ export const en: Record<string, string> = {
   "{n}개 지켜보기": "Watch {n}",
   "글감 처리": "Candidate handling",
   "모아두고 내가 고른 것만 판단": "Collect, and judge only what I pick",
-  "자동: 최근 {n}일 안에 생긴 글감은 바로 판단·초안": "Auto: judge and draft candidates from the last {n} days right away",
+  "자동: 최근 {n}일 안에 생긴 글감은 바로 판단·초안": "Auto: judge and draft candidates from the last {n} {n|day|days} right away",
   "자동은 모델 호출이 많아집니다. 처음엔 수동으로 두고 어떤 글감이 오는지 본 뒤 켜는 편이 낫습니다.":
     "Auto uses more model calls. It's better to start with manual, see what candidates come in, then turn it on.",
   검색: "Search",
-  "최근 {n}일 갱신": "Updated in the last {n} days",
+  "최근 {n}일 갱신": "Updated in the last {n} {n|day|days}",
   "스타 ≥": "Stars ≥",
   "포크 제외": "Exclude forks",
   "아카이브 제외": "Exclude archived",
@@ -784,9 +787,9 @@ export const en: Record<string, string> = {
   "추세 대비 {excess} (7일 {observed}, 기대 {expected})": "{excess} vs. trend (7 days {observed}, expected {expected})",
   "방문자 14일 {n}": "Visitors (14 days): {n}",
   "자동 수집": "Auto-collected",
-  "점수 {score} · 댓글 {comments}": "Score {score} · {comments} comments",
-  "답글 {n}": "{n} replies",
-  "조회 {n}": "{n} views",
+  "점수 {score} · 댓글 {comments}": "Score {score} · {comments} {comments|comment|comments}",
+  "답글 {n}": "{n} {n|reply|replies}",
+  "조회 {n}": "{n} {n|view|views}",
   자동: "Auto",
   반응: "Reactions",
   "반응 입력": "Enter reactions",
@@ -810,7 +813,7 @@ export const en: Record<string, string> = {
   "수동은 글감을 모아만 두고 사용자가 고른 것만 판단합니다. 자동은 최근 N일 안에 생긴 글감을 매시간 판단하고 임계를 넘으면 초안까지 씁니다. 자동은 모델 호출이 많습니다.":
     "Manual only collects candidates and judges the ones you pick. Auto judges candidates from the last N days every hour and writes drafts when they pass the threshold. Auto uses many model calls.",
   "수동: 내가 고른 것만": "Manual: only what I pick",
-  "최근 {days}일 안에 생긴 글감만": "Only candidates from the last {days} days",
+  "최근 {days}일 안에 생긴 글감만": "Only candidates from the last {days} {days|day|days}",
   "일 수": "Days",
   임계: "Thresholds",
   "다섯 항목(각 0~2, 가중치 적용)을 10점 만점으로 환산한 합이 초안 임계 이상이면 채널별 초안을 씁니다. 보류 임계 미만이면 묻기만 합니다.":
@@ -872,11 +875,11 @@ export const en: Record<string, string> = {
   "저장된 키 삭제": "Delete saved key",
   "서버 키 풀": "Server key pool",
   "무료 키를 가장 오래 안 쓴 것부터 돌립니다. 키별 오늘 상한 {cap} 요청(태평양 자정 초기화).":
-    "Rotates free keys, least recently used first. Daily limit per key: {cap} requests (resets at midnight Pacific).",
+    "Rotates free keys, least recently used first. Daily limit per key: {cap} {cap|request|requests} (resets at midnight Pacific).",
   오늘: "Today",
   "{when}까지": "Until {when}",
   "사용 가능": "Available",
-  "{n}자": "{n} chars",
+  "{n}자": "{n} {n|char|chars}",
   "길이 제한 없음": "No length limit",
   "{lang} 고정": "Fixed to {lang}",
   "{channel} 언어 코드 추가": "Add language code for {channel}",
@@ -935,7 +938,7 @@ export const en: Record<string, string> = {
   "내가 복사한 글을 문체 예시로 프롬프트에 붙이기": "Add drafts I copied to the prompt as voice examples",
   "지침 저장": "Save guide",
   "수정과 버림에서 배운 것 · 승인하면 내 지침에 붙습니다": "Learned from your edits and drops · approve to add to my guide",
-  "{n}번 관찰 · 마지막 {when}": "Seen {n} times · last {when}",
+  "{n}번 관찰 · 마지막 {when}": "Seen {n} {n|time|times} · last {when}",
   "지침에 추가했습니다.": "Added to guide.",
   "지침에 추가": "Add to guide",
   무시: "Ignore",
@@ -943,7 +946,7 @@ export const en: Record<string, string> = {
   "프롬프트에 참고로 들어감": "Included in the prompt as reference",
   "지금은 프롬프트에 들어가지 않음": "Not included in the prompt right now",
   "내 예시 {own}개 · 참고 예시 {seed}개. 복사한 초안이 내 예시가 됩니다(금지 표현·이모지 글머리·빈칸 표시·원자료에 없는 수치나 주장·저장소 이름·용어 섞임 같은 점검 경고가 남은 글은 제외). 채널마다 내 예시가 2개 이상이면 그것만 쓰고, 최근 8개까지 남깁니다.":
-    "{own} of my examples · {seed} reference examples. Drafts you copy become your examples, unless a check warning remains (banned phrases, emoji bullets, placeholders, numbers or claims not in the source, repo name, mixed terms). When a channel has 2 or more of your examples, only those are used, keeping up to the latest 8.",
+    "{own} of my examples · {seed} reference {seed|example|examples}. Drafts you copy become your examples, unless a check warning remains (banned phrases, emoji bullets, placeholders, numbers or claims not in the source, repo name, mixed terms). When a channel has 2 or more of your examples, only those are used, keeping up to the latest 8.",
   닫기: "Close",
   "예시 직접 추가": "Add example manually",
   제목: "Title",
@@ -957,9 +960,10 @@ export const en: Record<string, string> = {
   비활성: "Inactive",
   끄기: "Turn off",
   켜기: "Turn on",
-  "그대로 {unchanged} · 고친 글 평균 수정량 {edited} · {n}건": "Unchanged {unchanged} · avg. rewrite of edited {edited} · {n} drafts",
+  "그대로 {unchanged} · 고친 글 평균 수정량 {edited} · {n}건":
+    "Unchanged {unchanged} · avg. rewrite of edited {edited} · {n} {n|draft|drafts}",
   "학습 효과": "Learning effect",
-  "복사한 초안 {n}건 기준": "Based on {n} copied drafts",
+  "복사한 초안 {n}건 기준": "Based on {n} copied {n|draft|drafts}",
   "초안을 고치지 않고 그대로 쓴 비율과, 고친 글만 놓고 원문 대비 바꾼 단어 비율의 평균입니다. 지침·예시가 쌓일수록 그대로 쓴 비율은 늘고 수정량은 줄어야 합니다.":
     "The share of drafts used unchanged, and the average share of words changed across edited drafts only. As guides and examples build up, the unchanged share should rise and the rewrite should shrink.",
   주별: "Weekly",
@@ -967,7 +971,7 @@ export const en: Record<string, string> = {
   "기록 전": "Not recorded",
   "설정 {n}": "Version {n}",
   "{when}부터": "Since {when}",
-  "지침 {lines}줄 · 활성 내 예시 {examples}개": "{lines} guide lines · {examples} active examples of mine",
+  "지침 {lines}줄 · 활성 내 예시 {examples}개": "{lines} guide {lines|line|lines} · {examples} active {examples|example|examples} of mine",
   말투: "Tone",
   구성: "Structure",
   형식: "Format",
@@ -1023,7 +1027,7 @@ export const en: Record<string, string> = {
   "서비스 소개": "Service introduction",
   "변경사항 소개": "Update post",
   "서비스 처음 소개하기": "Introduce the service",
-  "최대 {sentences}문장 · {characters}자": "Up to {sentences} sentences · {characters} characters",
+  "최대 {sentences}문장 · {characters}자": "Up to {sentences} {sentences|sentence|sentences} · {characters} characters",
   "변경사항 대신 서비스의 목적과 주요 기능을 소개하는 새 초안을 씁니다.":
     "Write a new draft introducing the service’s purpose and main features.",
   "다시 쓰기": "Rewrite",
@@ -1289,7 +1293,7 @@ export const en: Record<string, string> = {
     "Returns HTML. Check whether your SPA serves index.html for every path.",
   "모든 크롤러를 막고 있습니다.": "Blocks every crawler.",
   "응답 {status}": "Status {status}",
-  "URL {n}개": "{n} URLs",
+  "URL {n}개": "{n} {n|URL|URLs}",
   "없습니다. 페이지가 여럿이면 만들어 두세요.": "Missing. Add one if the site has more than one page.",
   "<title>이 없습니다.": "No <title>.",
   "{value} · 10~70자가 좋습니다.": "{value} · 10–70 characters works best.",
@@ -1323,7 +1327,7 @@ export const en: Record<string, string> = {
   "사이트맵이나 하위 페이지 일부를 읽지 못해 다 보지 못했습니다. 몇 분 뒤 다시 점검합니다.":
     "Part of the sitemap or some pages could not be read, so not every page was checked. It will be checked again in a few minutes.",
   "하위 사이트맵 {n}개를 열지 못해 그 안의 페이지는 세지 못했습니다.":
-    "{n} child sitemaps could not be opened, so their pages are not counted.",
+    "{n} child {n|sitemap|sitemaps} could not be opened, so {n|its|their} pages are not counted.",
   "사이트맵 형식(urlset·sitemapindex)이 아닙니다.": "Not a sitemap (no urlset or sitemapindex).",
   "문구 일관성": "Copy consistency",
   "저장소 설명·홈페이지·승인한 한 줄에서 README와 어긋난 이름을 찾지 못했습니다.":
@@ -1379,7 +1383,7 @@ export const en: Record<string, string> = {
   "제공사 한도": "Provider quota",
   "로컬 워커": "Local worker",
   "연결 필요": "Setup needed",
-  "진행 중인 작업 {n}건": "{n} work items in progress",
+  "진행 중인 작업 {n}건": "{n} work {n|item|items} in progress",
   "모델 설정에서 API 키를 등록하거나 로컬 에이전트를 선택해 주세요.": "Add an API key or select a local agent in model settings.",
   "대기 {n}": "Queued {n}",
   "알릴 내용만,{br}{explain}.": "Say what matters.{br}{explain}.",
@@ -1538,13 +1542,13 @@ export const en: Record<string, string> = {
   "고르는 중…": "Picking…",
   "글감 열기": "Open story",
   "복사한 글 {n}개를 게시했나요? 게시했다면 링크를 남겨야 반응과 성과를 볼 수 있어요.":
-    "Did you post the {n} copied drafts? Leave the link so reactions and results can be tracked.",
+    "Did you post the {n} copied {n|draft|drafts}? Leave the link so reactions and results can be tracked.",
   "매주 월요일 '이번 주 한 편'과 게시 확인을 Discord로 받아볼 수 있어요.":
     "Get this week's pick and posting reminders on Discord every Monday.",
   "알림 설정": "Notification settings",
-  "이전 주 {n}개": "{n} earlier weeks",
+  "이전 주 {n}개": "{n} earlier {n|week|weeks}",
   "이전 주 접기": "Hide earlier weeks",
-  "점수가 낮은 글감 {n}개 · 추가 근거가 생기면 다시 판단합니다": "{n} low-score stories · judged again when new evidence arrives",
+  "점수가 낮은 글감 {n}개 · 추가 근거가 생기면 다시 판단합니다": "{n} low-score {n|story|stories} · judged again when new evidence arrives",
   "이번 주 한 편을 게시했어요. 다음 주 월요일에 새로 고릅니다.": "You posted this week's pick. A new one is picked next Monday.",
   "복사했어요. 게시했다면 글감에서 링크를 남겨 주세요.": "Copied. If you posted it, leave the link on the story.",
   "커스텀 채널": "Custom channel",
