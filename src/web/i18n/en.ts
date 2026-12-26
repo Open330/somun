@@ -733,6 +733,13 @@ export const en: Record<string, string> = {
   "{shown}/{total}개 표시 · {selected}개 선택": "Showing {shown}/{total} · {selected} selected",
   "표시된 것 모두 해제": "Deselect all shown",
   "표시된 것 모두 선택": "Select all shown",
+  "저장소 목록을 불러오지 못했습니다": "Couldn't load the repository list",
+  "어느 GitHub 연결의 저장소인지 알 수 없습니다. 연결 관리에서 다시 들어와 주세요.":
+    "We can't tell which GitHub connection this is for. Open it again from Connections.",
+  "아직 허용한 저장소가 없습니다": "No repositories allowed yet",
+  "다시 확인": "Check again",
+  'GitHub 연결은 됐지만 읽을 수 있는 저장소가 없습니다. 연결 관리의 "다른 저장소 연결"에서 저장소를 허용해 주세요.':
+    'GitHub is connected, but there are no repositories to read. Allow some under "Connect another repository" in Connections.',
   "조건에 맞는 저장소가 없습니다. 기간을 넓히거나 필터를 풀어보세요.": "No repositories match. Widen the time range or loosen the filters.",
   비공개: "Private",
   아카이브: "Archived",
