@@ -159,6 +159,20 @@ it("excludes overlapping same-repository posts from channel star attribution", (
   expect(channelResultsForJudge(ctx, "me")).toEqual([]);
 });
 
+it("does not observe stars for blog posts, and keeps their reactions in the average", () => {
+  const day = 86_400_000, at = Date.now() - 9 * day;
+  const blog = (key: string) => Number(ctx.db.insert(schema.candidates).values({ ownerId: "me", type: "release", title: key, repo: "blog:blog.example.com", key: `blog:${key}`, evidence: { repo: "blog:blog.example.com", repoUrl: "https://blog.example.com/" }, status: "drafted", createdAt: at, updatedAt: at }).run().lastInsertRowid);
+  const add = (id: number, publishedAt: number, likes: number) => ctx.db.insert(schema.publications).values({ ownerId: "me", candidateId: id, channel: "threads", url: "", publishedAt, manualStats: { likes } }).run();
+  add(blog("one"), at, 4);
+  add(blog("two"), at + day, 8);
+  add(blog("three"), Date.now() - day, 100);
+  const rows = listPublicationsWithMetrics(ctx, "me");
+  expect(rows).toHaveLength(3);
+  for (const row of rows) { expect(row.observationStatus).toBeUndefined(); expect(row.sharedWith).toBeUndefined(); }
+  // 올린 지 7일이 안 된 글의 반응은 아직 늘고 있어 평균에 넣지 않는다.
+  expect(performanceSummary(ctx, "me").byChannel[0]).toMatchObject({ key: "threads", count: 3, measured: 0, pending: 0, unattributed: 0, avgLikes: 6 });
+});
+
 it("preserves the actual posting time when registered late and keeps URL-less confirmation editable", () => {
   const posted = Date.now() - 3 * 86400e3;
   const id = registerPublication(ctx, "me", { candidateId, draftId: purposeDraft("update"), channel: "x", publishedAt: posted });

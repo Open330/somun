@@ -107,6 +107,8 @@ export const en: Record<string, string> = {
   "수정량은 실제 복사한 초안만 집계합니다. 링크만 등록한 글과 외부에서의 수정은 포함하지 않습니다.":
     "Editing statistics include only drafts actually copied. Link-only registrations and edits outside Somun are excluded.",
   "채널 선택": "Select a channel",
+  채널별: "By channel",
+  문체별: "By style",
   "채널별 · 7일 스타 관측": "By channel · 7-day star observations",
   "문체별 · 7일 스타 관측": "By style · 7-day star observations",
   "누적 반응 평균 {n}": "Average cumulative reactions {n}",

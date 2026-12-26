@@ -339,6 +339,37 @@ it("records conversions alongside automatic reactions without inventing zero for
   expect(screen.queryByText(/게시글 가입 수 0/)).toBeNull();
 });
 
+it("does not talk about stars for a published blog post", () => {
+  const post = {
+    id: 7,
+    candidateId: 1,
+    repo: "blog:blog.example.com",
+    candidateTitle: "Blog post",
+    channel: "threads",
+    url: "",
+    publishedAt: Date.now(),
+    series: [],
+  };
+  set("/publications", [post]);
+  set("/publications/summary", {
+    byChannel: [
+      { key: "threads", label: "threads", count: 1, measured: 0 },
+      { key: "x", label: "x", count: 1, measured: 0, avgLikes: 5 },
+    ],
+    byVoice: [{ key: "unknown", count: 2, avgLikes: 5 }],
+  });
+  const { container, unmount } = render(wrap(createElement(Published)));
+  expect(screen.getByText("Blog post")).toBeTruthy();
+  expect(container.textContent).toContain("누적 반응 평균 5");
+  expect(container.textContent).not.toMatch(/스타|GitHub|지표 2개|관측/);
+  unmount();
+  // 저장소 글이 함께 있으면 그 글의 스타는 그대로 보인다.
+  set("/publications", [post, { ...post, id: 8, repo: "a/b", candidateTitle: "Release", baselineStars: 3, latestStars: 5 }]);
+  const mixed = render(wrap(createElement(Published)));
+  expect(mixed.container.textContent).toContain("스타 3 → 5");
+  expect(mixed.container.textContent).not.toContain("?");
+});
+
 it("discards cancelled stats and adopts fresh server values after a local save", async () => {
   const publication = {
     id: 7,

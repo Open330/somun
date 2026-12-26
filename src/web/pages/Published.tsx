@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { PerformanceSummary, PublicationStats, PublicationWithMetrics, SettingsView } from "@shared/types";
+import { blogHost } from "@shared/blog";
 import { VOICE_PRESETS } from "@core/voice";
 import { channelLabel, ErrorState, MetricChart, mustHide, Skeleton, StaleNotice, fmtDate } from "../components/ui";
 import { post, useResource } from "../lib/api";
@@ -12,6 +13,8 @@ export default function Published() {
   const { data: summary } = useResource<PerformanceSummary>("/publications/summary", ["publications", "candidates"]);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  // 블로그 글에는 저장소가 없어 스타·방문자를 잴 수 없다. 그런 글만 있으면 스타 이야기를 하지 않는다.
+  const hasRepo = Boolean(rows?.some((p) => blogHost(p.repo) === undefined));
   if (error && mustHide({ data: rows, error, status }))
     return <ErrorState title={t("발행 기록을 불러오지 못했습니다")} message={error} onRetry={reload} />;
   return (
@@ -64,17 +67,17 @@ export default function Published() {
           {summary && (summary.byChannel.length > 1 || summary.byVoice.length > 1 || (summary.byAccount?.length ?? 0) > 1) && (
             <div className="perf">
               <div className="perf-col">
-                <div className="tiny muted mb-6">{t("채널별 · 7일 스타 관측")}</div>
+                <div className="tiny muted mb-6">{hasRepo ? t("채널별 · 7일 스타 관측") : t("채널별")}</div>
                 {summary.byChannel.map((g) => (
                   <div key={g.key} className="stack gap-4 mb-10">
                     <div className="perf-row">
                       <span>
                         {channelLabel(g.key, settings?.customChannels)} <span className="muted">{g.count}</span>
                       </span>
-                      <span className="mono">{starText(g)}</span>
+                      {hasRepo && <span className="mono">{starText(g)}</span>}
                     </div>
                     <div className="row wrap gap-6 tiny muted">
-                      <span className="badge outline">{t("관측 완료 {n}건", { n: g.measured ?? 0 })}</span>
+                      {hasRepo && <span className="badge outline">{t("관측 완료 {n}건", { n: g.measured ?? 0 })}</span>}
                       {Boolean(g.pending) && <span className="badge outline">{t("관측 중 {n}건", { n: g.pending ?? 0 })}</span>}
                       {Boolean(g.unattributed) && (
                         <span className="badge outline">{t("기여 구분 불가 {n}건", { n: g.unattributed ?? 0 })}</span>
@@ -85,17 +88,14 @@ export default function Published() {
                 ))}
               </div>
               <div className="perf-col">
-                <div className="tiny muted mb-6">{t("문체별 · 7일 스타 관측")}</div>
+                <div className="tiny muted mb-6">{hasRepo ? t("문체별 · 7일 스타 관측") : t("문체별")}</div>
                 {summary.byVoice.map((g) => (
                   <div key={g.key} className="perf-row">
                     <span>
                       {g.key === "unknown" ? t("문체 미기록") : t(VOICE_PRESETS.find((v) => v.id === g.key)?.name ?? g.key)}{" "}
                       <span className="muted">{g.count}</span>
                     </span>
-                    <span className="mono">
-                      {starText(g)}
-                      {g.avgLikes !== undefined ? ` · ${t("누적 반응 평균 {n}", { n: g.avgLikes })}` : ""}
-                    </span>
+                    <span className="mono">{resultText(g, hasRepo)}</span>
                   </div>
                 ))}
               </div>
@@ -107,26 +107,25 @@ export default function Published() {
                       <span>
                         {g.key} <span className="muted">{g.count}</span>
                       </span>
-                      <span className="mono">
-                        {starText(g)}
-                        {g.avgLikes !== undefined ? ` · ${t("누적 반응 평균 {n}", { n: g.avgLikes })}` : ""}
-                      </span>
+                      <span className="mono">{resultText(g, hasRepo)}</span>
                     </div>
                   ))}
                 </div>
               )}
             </div>
           )}
-          {rows.length > 0 && !rows.some((p) => p.series.some((s) => s.uniques !== undefined)) && (
+          {hasRepo && !rows.some((p) => p.series.some((s) => s.uniques !== undefined)) && (
             <p className="tiny muted">
               {t(
                 "방문자 수는 GitHub 트래픽 API에서 가져옵니다. 저장소 관리 권한이 있는 토큰으로 수집할 때만 표시되며, 소문 GitHub App에는 이 권한을 요청하지 않습니다.",
               )}
             </p>
           )}
-          <p className="tiny muted">
-            {t("통계는 관측 결과이며 홍보의 인과 효과를 입증하지 않습니다. 같은 저장소의 동시 게시물은 채널별 스타 평균에서 제외합니다.")}
-          </p>
+          {hasRepo && (
+            <p className="tiny muted">
+              {t("통계는 관측 결과이며 홍보의 인과 효과를 입증하지 않습니다. 같은 저장소의 동시 게시물은 채널별 스타 평균에서 제외합니다.")}
+            </p>
+          )}
           <div className="rows">
             {rows.map((p) => {
               const delta = p.latestStars !== undefined && p.baselineStars !== undefined ? p.latestStars - p.baselineStars : undefined;
@@ -149,35 +148,37 @@ export default function Published() {
                       )}
                     </div>
                   </div>
-                  <div className="row gap-10">
-                    <div className="small muted pub-stars">
-                      {p.observationStatus === "pending" && <div>{t("7일 관측 중 · 추천 성과에서 제외")}</div>}
-                      {p.observationStatus === "insufficient" && <div>{t("7일 관측 자료 부족 · 추천 성과에서 제외")}</div>}
-                      {Boolean(p.sharedWith) && <div>{t("동시 게시 · 채널별 스타 기여 구분 불가")}</div>}
-                      <div>
-                        {t("스타")} {p.baselineStars ?? "?"} → {p.latestStars ?? "?"}{" "}
-                        {delta !== undefined && (
-                          <span className={`delta ${delta > 0 ? "up" : ""}`} title={t("발행 직전부터 지금까지 늘어난 스타")}>
-                            ({t("변화 {n}", { n: delta > 0 ? `+${delta}` : String(delta) })})
-                          </span>
-                        )}
-                      </div>
-                      {p.excessStars7d !== undefined && (
-                        <div
-                          className="tiny muted"
-                          title={t("발행 후 7일 증가에서, 발행 전 7일 추세가 이어졌다면 늘었을 만큼을 뺀 값입니다.")}
-                        >
-                          {t("추세 대비 {excess} (7일 {observed}, 기대 {expected})", {
-                            excess: signed(p.excessStars7d),
-                            observed: signed(p.starDelta7d ?? 0),
-                            expected: signed(p.expectedStarDelta7d ?? 0),
-                          })}
+                  {blogHost(p.repo) === undefined && (
+                    <div className="row gap-10">
+                      <div className="small muted pub-stars">
+                        {p.observationStatus === "pending" && <div>{t("7일 관측 중 · 추천 성과에서 제외")}</div>}
+                        {p.observationStatus === "insufficient" && <div>{t("7일 관측 자료 부족 · 추천 성과에서 제외")}</div>}
+                        {Boolean(p.sharedWith) && <div>{t("동시 게시 · 채널별 스타 기여 구분 불가")}</div>}
+                        <div>
+                          {t("스타")} {p.baselineStars ?? "?"} → {p.latestStars ?? "?"}{" "}
+                          {delta !== undefined && (
+                            <span className={`delta ${delta > 0 ? "up" : ""}`} title={t("발행 직전부터 지금까지 늘어난 스타")}>
+                              ({t("변화 {n}", { n: delta > 0 ? `+${delta}` : String(delta) })})
+                            </span>
+                          )}
                         </div>
-                      )}
-                      {p.series.at(-1)?.uniques !== undefined && <div>{t("방문자 14일 {n}", { n: p.series.at(-1)?.uniques })}</div>}
+                        {p.excessStars7d !== undefined && (
+                          <div
+                            className="tiny muted"
+                            title={t("발행 후 7일 증가에서, 발행 전 7일 추세가 이어졌다면 늘었을 만큼을 뺀 값입니다.")}
+                          >
+                            {t("추세 대비 {excess} (7일 {observed}, 기대 {expected})", {
+                              excess: signed(p.excessStars7d),
+                              observed: signed(p.starDelta7d ?? 0),
+                              expected: signed(p.expectedStarDelta7d ?? 0),
+                            })}
+                          </div>
+                        )}
+                        {p.series.at(-1)?.uniques !== undefined && <div>{t("방문자 14일 {n}", { n: p.series.at(-1)?.uniques })}</div>}
+                      </div>
+                      <MetricChart series={p.series} publishedAt={p.publishedAt} baseline={p.baselineStars} />
                     </div>
-                    <MetricChart series={p.series} publishedAt={p.publishedAt} baseline={p.baselineStars} />
-                  </div>
+                  )}
                   {p.autoStats ? (
                     <span
                       className="small muted"
@@ -304,6 +305,10 @@ function ManualStats({ id, stats }: { id: number; stats?: PublicationStats }) {
 }
 
 const signed = (n: number) => `${n > 0 ? "+" : ""}${n}`;
+/** 문체·계정 줄의 결과. 저장소 글이 없으면 반응만 적는다. */
+function resultText(g: { avgStarDelta?: number; avgExcessStars?: number; avgLikes?: number }, stars: boolean): string {
+  return [stars ? starText(g) : "", g.avgLikes !== undefined ? t("누적 반응 평균 {n}", { n: g.avgLikes }) : ""].filter(Boolean).join(" · ");
+}
 /** 추세를 알면 발행 효과(추세 대비), 모르면 7일 증가만. */
 function starText(g: { avgStarDelta?: number; avgExcessStars?: number }): string {
   if (g.avgExcessStars !== undefined) return t("추세 대비 스타 {n}", { n: signed(g.avgExcessStars) });

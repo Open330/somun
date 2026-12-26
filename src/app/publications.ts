@@ -3,6 +3,7 @@ import { publicationEffect } from "../core/metrics.js";
 import { unmarkPublished } from "./ledger.js";
 import { refreshPublicationReactions, refreshReactions } from "./reactions.js";
 import { schema } from "../infra/db/index.js";
+import { blogHost } from "../shared/blog.js";
 import type { PerformanceSummary, Channel, PublicationStats, PublicationWithMetrics } from "../shared/types.js";
 import { getCandidateRow, toPublication } from "./candidates.js";
 import { emit, InvalidInputError, NotFoundError, type AppContext } from "./context.js";
@@ -189,9 +190,11 @@ export function listPublicationsWithMetrics(ctx: AppContext, ownerId: string): P
     const day = 86400e3;
     const end = p.publishedAt + 7 * day;
     const final = snaps.find((s) => s.at <= end && s.at >= end - day);
-    const observationStatus = Date.now() < end ? "pending" as const : effect.baseline && p.publishedAt - effect.baseline.at <= 2 * day && final ? "complete" as const : "insufficient" as const;
-    const sharedWith = related.filter((o) => o.id !== p.id && o.repo === c.repo && Math.abs(o.at - p.publishedAt) < 7 * 86400e3).length;
-    out.push({ ...toPublication(p), observationStatus, ...(sharedWith ? { sharedWith } : {}), candidateTitle: c.title, repo: c.repo, voice, baselineStars: before[0]?.stars, latestStars: after[0]?.stars ?? snaps[0]?.stars, ...(observationStatus === "complete" ? { starDelta7d: effect.observed, expectedStarDelta7d: effect.expected, excessStars7d: effect.excess } : {}), series: snaps.slice(0, 30).reverse().map((s) => ({ at: s.at, stars: s.stars, uniques: s.viewsUniques14d ?? undefined, downloads: s.npmDownloadsMonth ?? undefined })) });
+    // 블로그 글에는 스타가 없다. 관측 상태를 붙이면 7일 뒤 영원히 "자료 부족"으로 남고, 같은 블로그의 다른 글이 동시 게시로 묶인다.
+    const isBlog = blogHost(c.repo) !== undefined;
+    const observationStatus = isBlog ? undefined : Date.now() < end ? "pending" as const : effect.baseline && p.publishedAt - effect.baseline.at <= 2 * day && final ? "complete" as const : "insufficient" as const;
+    const sharedWith = isBlog ? 0 : related.filter((o) => o.id !== p.id && o.repo === c.repo && Math.abs(o.at - p.publishedAt) < 7 * 86400e3).length;
+    out.push({ ...toPublication(p), ...(observationStatus ? { observationStatus } : {}), ...(sharedWith ? { sharedWith } : {}), candidateTitle: c.title, repo: c.repo, voice, baselineStars: before[0]?.stars, latestStars: after[0]?.stars ?? snaps[0]?.stars, ...(observationStatus === "complete" ? { starDelta7d: effect.observed, expectedStarDelta7d: effect.expected, excessStars7d: effect.excess } : {}), series: snaps.slice(0, 30).reverse().map((s) => ({ at: s.at, stars: s.stars, uniques: s.viewsUniques14d ?? undefined, downloads: s.npmDownloadsMonth ?? undefined })) });
   }
   return out;
 }
@@ -221,12 +224,14 @@ export function performanceSummary(ctx: AppContext, ownerId: string): Performanc
   const attributable = (p: PublicationWithMetrics) => p.observationStatus === "complete" && !p.sharedWith;
   const delta = (p: PublicationWithMetrics) => attributable(p) ? p.starDelta7d : undefined;
   const excess = (p: PublicationWithMetrics) => attributable(p) ? p.excessStars7d : undefined;
+  // 반응은 글마다 따로 센다. 스타를 관측하지 않는 블로그 글도 올린 지 7일이 지났으면 반응 평균에 넣는다.
+  const settled = (p: PublicationWithMetrics) => p.observationStatus === "complete" || (blogHost(p.repo) !== undefined && Date.now() - p.publishedAt >= 7 * 86400e3);
   const likes = (p: PublicationWithMetrics) => p.autoStats?.likes ?? p.manualStats?.likes;
   const avg = (xs: (number | undefined)[]) => { const v = xs.filter((x): x is number => x !== undefined); return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : undefined; };
   const group = <K extends string>(key: (p: PublicationWithMetrics) => K | undefined) => {
     const m = new Map<K, PublicationWithMetrics[]>();
     for (const p of pubs) { const k = key(p); if (k) m.set(k, [...(m.get(k) ?? []), p]); }
-    return [...m.entries()].map(([k, ps]) => ({ key: k, count: ps.length, measured: ps.filter((p) => delta(p) !== undefined).length, pending: ps.filter((p) => p.observationStatus === "pending").length, unattributed: ps.filter((p) => Boolean(p.sharedWith)).length, avgStarDelta: avg(ps.map(delta)), avgExcessStars: avg(ps.map(excess)), avgLikes: avg(ps.filter((p) => p.observationStatus === "complete").map(likes)) })).sort((a, b) => b.count - a.count);
+    return [...m.entries()].map(([k, ps]) => ({ key: k, count: ps.length, measured: ps.filter((p) => delta(p) !== undefined).length, pending: ps.filter((p) => p.observationStatus === "pending").length, unattributed: ps.filter((p) => Boolean(p.sharedWith)).length, avgStarDelta: avg(ps.map(delta)), avgExcessStars: avg(ps.map(excess)), avgLikes: avg(ps.filter(settled).map(likes)) })).sort((a, b) => b.count - a.count);
   };
   return {
     byChannel: group((p) => p.channel).map((g) => ({ ...g, label: g.key })),
