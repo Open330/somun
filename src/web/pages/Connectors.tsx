@@ -10,7 +10,17 @@ import { tr } from "../i18n/rich";
 import { sourceErrors } from "@shared/source-error";
 import { dateLocale } from "../i18n";
 
-function SourceFailure({ error, canInstall, onInstall }: { error: string; canInstall: boolean; onInstall: () => void }) {
+function SourceFailure({
+  error,
+  blog,
+  canInstall,
+  onInstall,
+}: {
+  error: string;
+  blog: boolean;
+  canInstall: boolean;
+  onInstall: () => void;
+}) {
   const issues = sourceErrors(error);
   const retryAt = issues.find((issue) => issue.retryAt)?.retryAt;
   const retry = retryAt ? new Date(retryAt) : undefined;
@@ -44,7 +54,11 @@ function SourceFailure({ error, canInstall, onInstall }: { error: string; canIns
                       ? t("GitHub 저장소 주소 형식을 확인해 주세요. 연결을 해제한 뒤 올바른 소유자/저장소로 다시 연결할 수 있습니다.")
                       : issue.kind === "rate"
                         ? t("GitHub 요청 한도에 도달했습니다. 잠시 후 다시 수집해 주세요.")
-                        : t("최근 수집에 실패했습니다. 주소와 접근 권한을 확인한 뒤 다시 수집해 주세요.")}
+                        : blog
+                          ? t(
+                              "블로그 글 목록을 읽지 못했습니다. 블로그가 열리는지 확인한 뒤 다시 가져와 주세요. 주소가 바뀌었다면 연결을 해제하고 새 주소로 연결해 주세요.",
+                            )
+                          : t("최근 수집에 실패했습니다. 주소와 접근 권한을 확인한 뒤 다시 수집해 주세요.")}
         </p>
       ))}
       {retry && Number.isFinite(retry.getTime()) && (
@@ -266,7 +280,12 @@ export default function Connectors() {
                     {source.lastPolledAt ? t("마지막 수집 {when}", { when: relTime(source.lastPolledAt) }) : t("아직 수집하지 않았어요")}
                   </p>
                   {source.lastError && (
-                    <SourceFailure error={source.lastError} canInstall={Boolean(app?.installUrl)} onInstall={() => void startInstall()} />
+                    <SourceFailure
+                      error={source.lastError}
+                      blog={source.kind === "blog"}
+                      canInstall={Boolean(app?.installUrl)}
+                      onInstall={() => void startInstall()}
+                    />
                   )}
                 </div>
                 <div className="toolbar">

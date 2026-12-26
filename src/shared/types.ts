@@ -130,7 +130,7 @@ export type GuideSuggestion = { id: number; rule: string; category: "voice" | "s
 
 /** 발행 성과 요약. 채널·문체별 평균. */
 /** avgStarDelta: 발행 후 7일 스타 증가 평균. avgExcessStars: 그중 발행 전 추세를 뺀 증가 평균. 인과 효과는 아니다. */
-export type PerformanceSummary = { byChannel: { key: string; label: string; count: number; /** 관측 완료, 동시 게시 없는 스타 표본 수. */ measured?: number; pending?: number; unattributed?: number; avgStarDelta?: number; avgExcessStars?: number; avgUniques?: number; avgLikes?: number }[]; byVoice: { key: string; count: number; avgStarDelta?: number; avgExcessStars?: number; avgLikes?: number }[] ; /** 계정을 기록한 발행만. key는 "채널 @계정". */ byAccount?: { key: string; count: number; measured?: number; avgStarDelta?: number; avgExcessStars?: number; avgLikes?: number }[] };
+export type PerformanceSummary = { byChannel: { key: string; label: string; count: number; /** 스타를 잴 수 있는(블로그 글이 아닌) 게시 수. */ repoPosts?: number; /** 관측 완료, 동시 게시 없는 스타 표본 수. */ measured?: number; pending?: number; unattributed?: number; avgStarDelta?: number; avgExcessStars?: number; avgUniques?: number; avgLikes?: number }[]; byVoice: { key: string; count: number; /** 스타를 잴 수 있는(블로그 글이 아닌) 게시 수. */ repoPosts?: number; avgStarDelta?: number; avgExcessStars?: number; avgLikes?: number }[] ; /** 계정을 기록한 발행만. key는 "채널 @계정". */ byAccount?: { key: string; count: number; /** 스타를 잴 수 있는(블로그 글이 아닌) 게시 수. */ repoPosts?: number; measured?: number; avgStarDelta?: number; avgExcessStars?: number; avgLikes?: number }[] };
 
 export type Candidate = { id: number; type: CandidateType; title: string; repo: string; key: string; evidence: Evidence; status: CandidateStatus; latestJudgmentId?: number; createdAt: number; updatedAt: number };
 

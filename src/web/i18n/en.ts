@@ -110,6 +110,10 @@ export const en: Record<string, string> = {
   "저장했지만 브라우저가 이 주소에서 복사를 막았습니다. 글을 직접 선택해 복사하거나 https 주소로 접속해 주세요.":
     "Saved, but the browser blocked copying at this address. Select the text and copy it yourself, or open somun over https.",
   "복사하지 못했습니다. 명령을 직접 선택해 복사해 주세요.": "Couldn't copy. Select the command and copy it yourself.",
+  채널별: "By channel",
+  문체별: "By style",
+  "블로그 글 목록을 읽지 못했습니다. 블로그가 열리는지 확인한 뒤 다시 가져와 주세요. 주소가 바뀌었다면 연결을 해제하고 새 주소로 연결해 주세요.":
+    "Couldn't read the blog's post list. Check that the blog opens, then fetch again. If its address changed, disconnect it and connect the new one.",
   "채널별 · 7일 스타 관측": "By channel · 7-day star observations",
   "문체별 · 7일 스타 관측": "By style · 7-day star observations",
   "누적 반응 평균 {n}": "Average cumulative reactions {n}",
