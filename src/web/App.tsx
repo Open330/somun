@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import type { CandidateListItem, SettingsView } from "@shared/types";
-import { api, endSession, legacyToken, startSession, UNAUTHORIZED_EVENT, useResource } from "./lib/api";
+import { api, ApiError, endSession, legacyToken, startSession, UNAUTHORIZED_EVENT, useResource } from "./lib/api";
 import { useAuth } from "./lib/auth/context";
 import { AppToastProvider, Skeleton, stageOf } from "./components/ui";
 import { ChunkBoundary } from "./components/ChunkBoundary";
@@ -47,7 +47,8 @@ const NAV = [
 
 export default function App() {
   const auth = useAuth();
-  const [tokenState, setTokenState] = useState<"checking" | "ok" | "need" | "form">("checking");
+  const [tokenState, setTokenState] = useState<"checking" | "ok" | "need" | "form" | "down">("checking");
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (auth.enabled) return;
     // 예전 버전이 localStorage에 둔 토큰이 있으면 세션 쿠키로 바꾼다(한 번).
@@ -55,8 +56,9 @@ export default function App() {
     (legacy ? startSession(legacy) : Promise.resolve())
       .then(() => api("/me"))
       .then(() => setTokenState("ok"))
-      .catch(() => setTokenState("need"));
-  }, [auth.enabled]);
+      // 서버가 답하지 못한 것은 로그아웃이 아니다. 로그인한 사람에게 소개 화면을 보이지 않고 다시 시도하게 한다.
+      .catch((e: unknown) => setTokenState(e instanceof ApiError && (e.status === 0 || e.status >= 500) ? "down" : "need"));
+  }, [auth.enabled, attempt]);
   // 세션이 끝나면 멈춘 화면 대신 로그인으로 돌아간다.
   useEffect(() => {
     const onUnauthorized = () => {
@@ -67,6 +69,20 @@ export default function App() {
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, [auth]);
   if (!auth.enabled && tokenState === "checking") return <Booting />;
+  if (!auth.enabled && tokenState === "down")
+    return (
+      <div className="booting" role="alert">
+        <p>{t("서비스 서버에 연결하지 못했습니다. 네트워크 상태를 확인해 주세요.")}</p>
+        <button
+          onClick={() => {
+            setTokenState("checking");
+            setAttempt((n) => n + 1);
+          }}
+        >
+          {t("다시 시도")}
+        </button>
+      </div>
+    );
   if (!auth.enabled && tokenState === "need") return <Landing onToken={() => setTokenState("form")} />;
   if (!auth.enabled && tokenState === "form") return <TokenLogin onDone={() => setTokenState("ok")} />;
   if (auth.enabled && auth.isLoading) return <Booting />;
