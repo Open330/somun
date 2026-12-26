@@ -13,7 +13,7 @@ const schema = z.object({
   SOMUN_TOKEN_OWNER_ID: z.string().optional(),
   SOMUN_ADMIN_OWNER_ID: z.string().trim().optional(),
   /** 알림 링크에 쓰는 공개 주소. */
-  SOMUN_PUBLIC_URL: z.string().url().optional(),
+  SOMUN_PUBLIC_URL: z.string().url().regex(/^https?:\/\//i, "http:// 또는 https://로 시작하는 주소여야 합니다").optional(),
   /** 검색 콘솔 소유 확인 태그 값(Google Search Console, 네이버 서치어드바이저). 첫 화면 HTML에 공개되는 값이다. */
   SOMUN_GOOGLE_SITE_VERIFICATION: z.string().trim().optional(),
   SOMUN_NAVER_SITE_VERIFICATION: z.string().trim().optional(),

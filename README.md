@@ -162,7 +162,7 @@ npm run lint && npm run typecheck && npm test && npm run build
 
 <br />
 
-To register a GitHub App through the UI, set `SOMUN_ADMIN_OWNER_ID` to the administrator’s `ownerId` from `/api/me` (`local` by default for shared-token auth). Anonymous sessions cannot register apps. Behind a reverse proxy, set `SOMUN_PUBLIC_URL` to the public HTTPS URL. Existing app installations do not require these settings.
+To register a GitHub App through the UI, set `SOMUN_ADMIN_OWNER_ID` to the administrator’s `ownerId` from `/api/me` (`local` by default for shared-token auth). Anonymous sessions cannot register apps. Behind a reverse proxy, set `SOMUN_PUBLIC_URL` to the public HTTPS URL; token sign-in also needs it when the proxy does not forward the original `Host`. Existing app installations do not require these settings.
 
 Update and restart local workers together with the server: completion now requires a claim token. Claims expire after 10 minutes; abandoned jobs are reclaimed on the next poll, up to 3 attempts. Invalid results and explicit worker failures are not automatically retried. SQL migrations run on server startup, or manually with `npm run db:migrate`.
 

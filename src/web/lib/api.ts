@@ -9,7 +9,8 @@ import { resetEvents, subscribeEvents } from "./events";
  * 토큰 모드: 토큰을 한 번 보내 HttpOnly 세션 쿠키를 받는다. 예전 버전이 localStorage에 둔 토큰은 이때 지운다.
  * OAuth 모드는 쿠키 대신 Authorization 헤더(메모리의 액세스 토큰)를 쓴다.
  */
-export async function startSession(token: string): Promise<boolean> {
+export type SessionStart = "ok" | "wrong-token" | "wrong-origin" | "refused" | "no-cookie" | "unavailable";
+export async function startSession(token: string): Promise<SessionStart> {
   // 예전 버전이 저장한 토큰은 교환에 성공하든 실패하든 지운다(실패하면 다시 로그인하면 된다).
   forgetLegacyToken();
   const res = await fetch("/api/session", {
@@ -17,11 +18,20 @@ export async function startSession(token: string): Promise<boolean> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: token.trim() }),
   }).catch(() => null);
-  if (res?.ok) {
-    clearResourceCache();
-    resetEvents();
+  if (res?.status === 401) return "wrong-token";
+  // 앞단 방화벽의 403은 주소 설정과 상관없다. 서버가 보낸 이유가 있을 때만 주소 문제로 본다.
+  if (res?.status === 403) {
+    const data = (await res.json().catch(() => null)) as { error?: string } | null;
+    return data?.error === "origin mismatch" ? "wrong-origin" : "refused";
   }
-  return Boolean(res?.ok);
+  if (!res?.ok) return "unavailable";
+  // https 전용 쿠키를 http 주소에서 받으면 브라우저가 버린다. 들어가자마자 첫 화면으로 돌아가는 대신 여기서 알린다.
+  const me = await fetch("/api/me").catch(() => null);
+  if (me?.status === 401) return "no-cookie";
+  if (!me?.ok) return "unavailable";
+  clearResourceCache();
+  resetEvents();
+  return "ok";
 }
 export async function endSession(): Promise<void> {
   const res = await fetch("/api/session", { method: "DELETE" });

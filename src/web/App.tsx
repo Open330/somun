@@ -52,7 +52,7 @@ export default function App() {
     if (auth.enabled) return;
     // 예전 버전이 localStorage에 둔 토큰이 있으면 세션 쿠키로 바꾼다(한 번).
     const legacy = legacyToken();
-    (legacy ? startSession(legacy).catch(() => false) : Promise.resolve(false))
+    (legacy ? startSession(legacy) : Promise.resolve())
       .then(() => api("/me"))
       .then(() => setTokenState("ok"))
       .catch(() => setTokenState("need"));

@@ -875,6 +875,15 @@ export const en: Record<string, string> = {
   "소문낼 줄 모르는 개발자를 위한 PR 도우미. 접근 토큰을 넣으면 시작합니다.":
     "A PR helper for developers who don't know how to spread the word. Enter an access token to start.",
   "토큰이 맞지 않습니다.": "The token is incorrect.",
+  "접근 토큰": "Access token",
+  "서버가 이 주소를 자기 주소로 알지 못해 로그인을 막았습니다. 리버스 프록시가 원래 Host를 넘기게 하거나, SOMUN_PUBLIC_URL에 공개 주소를 적고 서버를 다시 시작해 주세요.":
+    "The server does not recognize this address as its own, so it blocked the sign-in. Have the reverse proxy pass the original Host, or set SOMUN_PUBLIC_URL to the public address and restart the server.",
+  "토큰은 맞지만 브라우저가 로그인 쿠키를 저장하지 않았습니다. https 주소로 접속했는지, 쿠키를 막아 두지 않았는지 확인해 주세요.":
+    "The token is correct, but your browser did not keep the sign-in cookie. Check that you opened the https address and that cookies are not blocked.",
+  "서버가 제대로 응답하지 않아 로그인을 마치지 못했습니다. 잠시 뒤 다시 시도해 주세요.":
+    "The server did not respond properly, so sign-in could not finish. Try again in a moment.",
+  "서버 앞의 방화벽이나 프록시가 로그인 요청을 막았습니다. 접근 제한 설정을 확인해 주세요.":
+    "A firewall or proxy in front of the server blocked the sign-in request. Check its access rules.",
   "문체를 저장했습니다. 다음 초안부터 적용됩니다.": "Voice saved. It applies from the next draft.",
   "초안이 어떤 말투로 쓰일지 정합니다. 프리셋 하나를 고르고, 필요하면 내 지침을 덧붙입니다. 예시 문장은 선택입니다.":
     "Sets the tone drafts are written in. Pick a preset and add your own guide if needed. Example sentences are optional.",

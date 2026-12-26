@@ -63,12 +63,18 @@ export function verifySession(token: string, value: string, now = Date.now()): b
   return sameSecret(sig, expected) && Number(exp) * 1000 >= now;
 }
 
-/** 쿠키로 인증한 변경 요청은 같은 출처에서 온 것만 받는다(SameSite=Strict에 더한 한 겹). */
-function sameOrigin(c: Context): boolean {
+/**
+ * 쿠키로 인증한 변경 요청은 같은 출처에서 온 것만 받는다(SameSite=Strict에 더한 한 겹).
+ * 리버스 프록시가 Host를 내부 주소로 바꾸면(nginx 기본값) Host로는 알 수 없으므로 운영자가 적은 공개 주소도 같은 출처로 본다.
+ */
+function sameOrigin(c: Context, config: Config): boolean {
   const origin = c.req.header("origin");
   if (!origin) return true;
   const host = c.req.header("x-forwarded-host") ?? c.req.header("host");
-  try { return new URL(origin).host === host; } catch { return false; }
+  try {
+    const from = new URL(origin);
+    return from.host === host || Boolean(config.SOMUN_PUBLIC_URL && from.origin === new URL(config.SOMUN_PUBLIC_URL).origin);
+  } catch { return false; }
 }
 
 const secureRequest = (c: Context, config: Config) => c.req.header("x-forwarded-proto") === "https" || new URL(c.req.url).protocol === "https:" || Boolean(config.SOMUN_PUBLIC_URL?.startsWith("https:"));
@@ -109,7 +115,7 @@ export function authMiddleware(config: Config, tickets?: TicketStore, resolveOwn
     }
     const session = config.SOMUN_TOKEN ? getCookie(c, SESSION_COOKIE) : undefined;
     if (session && config.SOMUN_TOKEN) {
-      if (verifySession(config.SOMUN_TOKEN, session) && (["GET", "HEAD"].includes(c.req.method) || sameOrigin(c))) return pass(tokenOwner, "token");
+      if (verifySession(config.SOMUN_TOKEN, session) && (["GET", "HEAD"].includes(c.req.method) || sameOrigin(c, config))) return pass(tokenOwner, "token");
     }
     if (config.anonymous) return pass("local", "anonymous");
     return c.json({ error: "unauthorized" }, 401);
@@ -120,8 +126,10 @@ export function authMiddleware(config: Config, tickets?: TicketStore, resolveOwn
 export function sessionRoutes(config: Config) {
   const app = new Hono();
   app.post("/", async (c) => {
+    // 토큰을 보기 전에 답한다. 주소 설정 문제를 "토큰이 틀림"과 구분하되, 토큰이 맞는지는 알려 주지 않는다.
+    if (!sameOrigin(c, config)) return c.json({ error: "origin mismatch" }, 403);
     const { token } = (await c.req.json().catch(() => ({}))) as { token?: unknown };
-    if (!config.SOMUN_TOKEN || typeof token !== "string" || !sameSecret(token.trim(), config.SOMUN_TOKEN) || !sameOrigin(c)) return c.json({ error: "unauthorized" }, 401);
+    if (!config.SOMUN_TOKEN || typeof token !== "string" || !sameSecret(token.trim(), config.SOMUN_TOKEN)) return c.json({ error: "unauthorized" }, 401);
     const ownerId = config.SOMUN_TOKEN_OWNER_ID || "local";
     setCookie(c, SESSION_COOKIE, signSession(config.SOMUN_TOKEN), { httpOnly: true, sameSite: "Strict", secure: secureRequest(c, config), path: "/", maxAge: SESSION_TTL_S });
     return c.json({ ownerId });
