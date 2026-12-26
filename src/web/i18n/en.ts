@@ -836,9 +836,9 @@ export const en: Record<string, string> = {
   "API 키": "API key",
   "(비우면 서버 키)": "(leave empty to use server key)",
   "(필수)": "(required)",
-  "저장하면 지금 저장된 키(…{hint})는 지워집니다. 키는 공급자마다 따로 필요합니다.":
-    "Saving removes the key stored now (…{hint}). Each provider needs its own key.",
-  "이 공급자의 API 키를 넣으면 저장할 수 있습니다.": "Enter this provider's API key to save.",
+  "저장하면 지금 저장된 키(…{hint})는 지워집니다. 키는 공급자와 주소마다 따로 필요합니다.":
+    "Saving removes the key stored now (…{hint}). Each provider and address needs its own key.",
+  "이 공급자의 API 키를 넣으면 저장할 수 있습니다.": "Enter an API key for this provider to save.",
   "가중치를 모두 0으로 둘 수는 없습니다. 하나 이상은 0보다 커야 합니다.": "Not every weight can be 0. At least one must be above 0.",
   "저장됨 — 바꾸려면 입력": "Saved — type to replace",
   "Base URL (선택)": "Base URL (optional)",

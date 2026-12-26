@@ -244,3 +244,52 @@ it("restores the saved model when switching back", () => {
   expect(value("분석 모델 (다이제스트·판단)")).toBe("saved-model");
   expect((screen.getByRole("button", { name: "저장" }) as HTMLButtonElement).disabled).toBe(false);
 });
+
+it("asks for a new key when the address changes, and keeps typed values while looking at other providers", async () => {
+  const llm = {
+    ...initial().llm,
+    provider: "openai" as const,
+    model: "m",
+    baseUrl: "https://one.example.com/v1",
+    apiKeySet: true,
+    apiKeyHint: "1111",
+  };
+  resource.data = { ...initial(), llm };
+  setup();
+  const save = () => (screen.getByRole("button", { name: "저장" }) as HTMLButtonElement).disabled;
+  expect(save()).toBe(false);
+  fireEvent.change(screen.getByLabelText("Base URL (선택)"), { target: { value: "https://two.example.com/v1" } });
+  expect(save()).toBe(true);
+  expect(screen.getByText(/지금 저장된 키\(…1111\)는 지워집니다/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Anthropic" }));
+  expect(screen.queryByLabelText("Base URL (선택)")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "OpenAI 호환" }));
+  expect(value("Base URL (선택)")).toBe("https://two.example.com/v1");
+});
+
+it("deletes only the key, keeping the saved address and unsaved edits", async () => {
+  const llm = { ...initial().llm, provider: "openai" as const, model: "m", baseUrl: "https://one.example.com/v1", apiKeySet: true };
+  resource.data = { ...initial(), llm };
+  patch.mockResolvedValue({ ...initial(), llm: { ...llm, apiKeySet: false } });
+  setup();
+  fireEvent.change(screen.getByLabelText("분석 모델 (다이제스트·판단)"), { target: { value: "typed" } });
+  fireEvent.click(screen.getByRole("button", { name: "저장된 키 삭제" }));
+  await screen.findByText("저장된 키를 삭제했습니다.");
+  expect(patch.mock.calls[0][1]).toMatchObject({
+    llm: { provider: "openai", model: "m", baseUrl: "https://one.example.com/v1" },
+    keepApiKey: false,
+  });
+  expect(value("분석 모델 (다이제스트·판단)")).toBe("typed");
+});
+
+it("applies typed days when switching to auto, and keeps thresholds left empty", async () => {
+  setup("judge");
+  fireEvent.change(screen.getByLabelText("일 수"), { target: { value: "3" } });
+  fireEvent.click(screen.getByRole("radio", { name: "자동" }));
+  await waitFor(() => expect(patch).toHaveBeenCalledWith("/settings", { watch: { mode: "auto", recentDays: 3 } }));
+  await waitFor(() => expect((screen.getByLabelText("보류 임계") as HTMLInputElement).closest("fieldset")!.disabled).toBe(false));
+  fireEvent.change(screen.getByLabelText("보류 임계"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+  expect(patch.mock.calls[1][1].deferThreshold).toBe(initial().deferThreshold);
+});

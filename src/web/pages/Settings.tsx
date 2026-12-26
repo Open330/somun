@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { channelCatalog, LANGS, type ChannelSpec } from "@core/channels";
-import { DEFAULT_MODEL } from "@core/models";
+import { DEFAULT_MODEL, sameKeyTarget } from "@core/models";
 import type { KeyStatus, SettingsView } from "@shared/types";
 import { CRITERIA, ErrorState, Skeleton, Toast, fmtDate, useLateNotice, useToast, langLabel } from "../components/ui";
 import { api, patch, post, useResource } from "../lib/api";
@@ -28,13 +28,10 @@ const modelForm = (settings: SettingsView): ModelForm => ({
   agentCli: settings.llm.agentCli ?? "claude",
 });
 
-/** 모델 이름과 키는 공급자마다 다르다. 공급자를 바꾸면 비워서 그 공급자의 기본 모델을 쓰고, 저장된 공급자로 돌아오면 저장된 값을 보인다. */
-const switchProvider = (settings: SettingsView, form: ModelForm, provider: ModelForm["provider"]): ModelForm =>
-  provider === form.provider
-    ? form
-    : provider === settings.llm.provider
-      ? modelForm(settings)
-      : { ...form, provider, model: "", draftModel: "", apiKey: "", baseUrl: "" };
+type Provider = ModelForm["provider"];
+/** 모델 이름·키·주소는 공급자마다 다르다. 저장된 공급자는 저장된 값으로, 다른 공급자는 빈 칸(그 공급자의 기본 모델)으로 시작한다. */
+const providerForm = (settings: SettingsView, form: ModelForm, provider: Provider): ModelForm =>
+  provider === settings.llm.provider ? modelForm(settings) : { ...form, provider, model: "", draftModel: "", apiKey: "", baseUrl: "" };
 
 type Tab = "judge" | "channels" | "model" | "notify" | "account";
 
@@ -94,11 +91,13 @@ export default function Settings() {
   const [toast, showPageToast] = useToast();
   const showToast = (message: string) => void (late(message) || showPageToast(message));
   const [bannedEdit, setBanned] = useState<string | null>(null);
-  const [thresholdsEdit, setThresholds] = useState<{ draft: number; defer: number } | null>(null);
+  const [thresholdsEdit, setThresholds] = useState<{ draft: string; defer: string } | null>(null);
   // 일 수와 가중치는 글자마다 저장하지 않는다. 저장하는 동안 칸이 잠겨 "14"가 1로, "1.5"가 1로 저장됐다.
   const [daysEdit, setDays] = useState<string | null>(null);
   const [weightsEdit, setWeights] = useState<Partial<Record<keyof SettingsView["rubricWeights"], string>>>({});
   const [llmEdit, setLlm] = useState<ModelForm | null>(null);
+  // 다른 공급자를 눌러 봐도 적던 키·모델이 사라지지 않게 공급자마다 적던 값을 둔다. 저장하면 비운다.
+  const [llmDrafts, setLlmDrafts] = useState<Partial<Record<Provider, ModelForm>>>({});
   const [channelDirty, setChannelDirty] = useState(false);
   const dirty =
     channelDirty ||
@@ -106,7 +105,8 @@ export default function Settings() {
       settings &&
       ((llmEdit && JSON.stringify(llmEdit) !== JSON.stringify(modelForm(settings))) ||
         (bannedEdit !== null && bannedEdit !== settings.bannedPhrases.join("\n")) ||
-        (thresholdsEdit && (thresholdsEdit.draft !== settings.draftThreshold || thresholdsEdit.defer !== settings.deferThreshold)) ||
+        (thresholdsEdit &&
+          (thresholdsEdit.draft !== String(settings.draftThreshold) || thresholdsEdit.defer !== String(settings.deferThreshold))) ||
         (daysEdit !== null && daysEdit !== String(settings.watch.recentDays)) ||
         CRITERIA.some(([k]) => weightsEdit[k] !== undefined && weightsEdit[k] !== String(settings.rubricWeights[k])) ||
         webhook),
@@ -132,10 +132,20 @@ export default function Settings() {
   if (!settings) return <Skeleton rows={4} />;
 
   const banned = bannedEdit ?? settings.bannedPhrases.join("\n");
-  const thresholds = thresholdsEdit ?? { draft: settings.draftThreshold, defer: settings.deferThreshold };
+  const thresholds = thresholdsEdit ?? { draft: String(settings.draftThreshold), defer: String(settings.deferThreshold) };
+  const recentDays = Math.max(1, Math.min(365, Math.round(Number(daysEdit)) || settings.watch.recentDays));
+  // 방식을 바꾸는 순간 적용되므로, 적어 둔 일 수도 함께 저장한다. 예전 일 수로 자동 처리가 시작되지 않게 한다.
+  const setMode = async (mode: "manual" | "auto") => {
+    if (await update({ watch: { mode, recentDays } })) setDays(null);
+  };
   const llm = llmEdit ?? modelForm(settings);
 
-  const keySaved = settings.llm.apiKeySet && llm.provider === settings.llm.provider;
+  const pickProvider = (provider: Provider) => {
+    if (provider === llm.provider) return;
+    setLlmDrafts({ ...llmDrafts, [llm.provider]: llm });
+    setLlm(llmDrafts[provider] ?? providerForm(settings, llm, provider));
+  };
+  const keySaved = settings.llm.apiKeySet && sameKeyTarget(llm, settings.llm);
   const keyMissing = (llm.provider === "anthropic" || llm.provider === "openai") && !keySaved && !llm.apiKey.trim();
 
   const setLangs = (ch: ChannelSpec["id"], langs: string[]) => void update({ channelLangs: { ...settings.channelLangs, [ch]: langs } });
@@ -198,21 +208,11 @@ export default function Settings() {
               </p>
               <div className="row wrap gap-14">
                 <label className="row small gap-6">
-                  <input
-                    type="radio"
-                    name="watch"
-                    checked={settings.watch.mode === "manual"}
-                    onChange={() => void update({ watch: { ...settings.watch, mode: "manual" } })}
-                  />{" "}
+                  <input type="radio" name="watch" checked={settings.watch.mode === "manual"} onChange={() => void setMode("manual")} />{" "}
                   {t("수동: 내가 고른 것만")}
                 </label>
                 <label className="row small gap-6">
-                  <input
-                    type="radio"
-                    name="watch"
-                    checked={settings.watch.mode === "auto"}
-                    onChange={() => void update({ watch: { ...settings.watch, mode: "auto" } })}
-                  />{" "}
+                  <input type="radio" name="watch" checked={settings.watch.mode === "auto"} onChange={() => void setMode("auto")} />{" "}
                   {t("자동")}
                 </label>
                 <label className="row small gap-6">
@@ -245,7 +245,7 @@ export default function Settings() {
                   <input
                     type="number"
                     value={thresholds.draft}
-                    onChange={(ev) => setThresholds({ ...thresholds, draft: Number(ev.target.value) })}
+                    onChange={(ev) => setThresholds({ ...thresholds, draft: ev.target.value })}
                   />
                 </label>
                 <label className="field">
@@ -253,7 +253,7 @@ export default function Settings() {
                   <input
                     type="number"
                     value={thresholds.defer}
-                    onChange={(ev) => setThresholds({ ...thresholds, defer: Number(ev.target.value) })}
+                    onChange={(ev) => setThresholds({ ...thresholds, defer: ev.target.value })}
                   />
                 </label>
               </div>
@@ -290,7 +290,6 @@ export default function Settings() {
                 className="primary"
                 onClick={async () => {
                   // 비워 둔 칸은 저장된 값을 그대로 둔다.
-                  const recentDays = Math.max(1, Math.min(365, Math.round(Number(daysEdit)) || settings.watch.recentDays));
                   const rubricWeights = { ...settings.rubricWeights };
                   for (const [k] of CRITERIA)
                     if (weightsEdit[k]?.trim()) rubricWeights[k] = Math.max(0, Math.min(5, Number(weightsEdit[k])));
@@ -302,8 +301,8 @@ export default function Settings() {
                     !(await update({
                       ...(daysEdit !== null ? { watch: { ...settings.watch, recentDays } } : {}),
                       ...(Object.keys(weightsEdit).length ? { rubricWeights } : {}),
-                      draftThreshold: thresholds.draft,
-                      deferThreshold: thresholds.defer,
+                      draftThreshold: thresholds.draft.trim() ? Number(thresholds.draft) : settings.draftThreshold,
+                      deferThreshold: thresholds.defer.trim() ? Number(thresholds.defer) : settings.deferThreshold,
                       bannedPhrases: banned
                         .split("\n")
                         .map((s) => s.trim())
@@ -491,7 +490,7 @@ export default function Settings() {
                     ["local-agent", t("로컬 에이전트")],
                   ] as const
                 ).map(([k, l]) => (
-                  <button key={k} className={llm.provider === k ? "active" : ""} onClick={() => setLlm(switchProvider(settings, llm, k))}>
+                  <button key={k} className={llm.provider === k ? "active" : ""} onClick={() => pickProvider(k)}>
                     {l}
                   </button>
                 ))}
@@ -562,7 +561,9 @@ export default function Settings() {
               )}
               {settings.llm.apiKeySet && !keySaved && (
                 <p className="small">
-                  {t("저장하면 지금 저장된 키(…{hint})는 지워집니다. 키는 공급자마다 따로 필요합니다.", { hint: settings.llm.apiKeyHint })}
+                  {t("저장하면 지금 저장된 키(…{hint})는 지워집니다. 키는 공급자와 주소마다 따로 필요합니다.", {
+                    hint: settings.llm.apiKeyHint,
+                  })}
                 </p>
               )}
               {keyMissing && <p className="small muted">{t("이 공급자의 API 키를 넣으면 저장할 수 있습니다.")}</p>}
@@ -586,6 +587,7 @@ export default function Settings() {
                     )
                       return;
                     setLlm(null);
+                    setLlmDrafts({});
                     showToast(t("저장했습니다"));
                   }}
                 >
@@ -597,16 +599,17 @@ export default function Settings() {
                     onClick={async () => {
                       if (
                         await update({
+                          // 키만 지운다. 저장된 주소와 모델은 남기고, 고치던 값은 저장하지 않고 화면에 둔다.
                           llm: {
-                            provider: llm.provider,
-                            model: llm.model || undefined,
-                            draftModel: llm.draftModel || undefined,
-                            agentCli: llm.agentCli,
+                            provider: settings.llm.provider,
+                            model: settings.llm.model,
+                            draftModel: settings.llm.draftModel,
+                            baseUrl: settings.llm.baseUrl,
+                            agentCli: settings.llm.agentCli,
                           },
                           keepApiKey: false,
                         })
                       ) {
-                        setLlm(null);
                         showToast(t("저장된 키를 삭제했습니다."));
                       }
                     }}
