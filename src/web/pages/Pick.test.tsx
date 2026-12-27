@@ -161,3 +161,34 @@ it("folds the filters on a phone but still names the active ones", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("nudges the scroll once after the keyboard closes, not when the address bar moves", async () => {
+  const view = Object.assign(new EventTarget(), { height: 714, scale: 1 });
+  const by = vi.fn();
+  vi.stubGlobal("visualViewport", view);
+  vi.stubGlobal("innerHeight", 714);
+  vi.stubGlobal("scrollBy", by);
+  try {
+    mocks.api.mockResolvedValue([repo("me/new", 1)]);
+    const { unmount } = mount();
+    await screen.findByRole("checkbox", { name: /me\/new/ });
+    const resize = (height: number) => {
+      view.height = height;
+      view.dispatchEvent(new Event("resize"));
+    };
+    resize(674);
+    resize(714);
+    resize(411);
+    expect(by).not.toHaveBeenCalled();
+    resize(714);
+    await vi.waitFor(() => expect(by).toHaveBeenCalledTimes(2));
+    expect(by.mock.calls.reduce((sum, [to]) => sum + to.top, 0)).toBe(0);
+    resize(714);
+    unmount();
+    resize(411);
+    resize(714);
+    expect(by).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

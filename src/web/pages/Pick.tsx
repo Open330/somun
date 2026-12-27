@@ -47,6 +47,25 @@ export default function Pick() {
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // 저장 뒤 스스로 다른 화면으로 갔으면 첫 화면으로 끌고 오지 않는다.
   useEffect(() => () => clearTimeout(leaving.current), []);
+  // iOS Safari는 키보드가 닫힌 뒤 아래에 붙인 저장 줄을 제자리에 그리면서도, 누르면 그 뒤의 목록이 눌린 것으로 본다.
+  // 스크롤이 조금이라도 움직이면 누르는 자리도 맞춰지므로 1px 움직였다 되돌린다.
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    let keyboard = false;
+    const onResize = () => {
+      const share = (view.height * view.scale) / window.innerHeight;
+      if (share < 0.75) keyboard = true;
+      else if (keyboard && share > 0.9) {
+        keyboard = false;
+        const step = window.scrollY > 0 ? -1 : 1;
+        window.scrollBy({ top: step, behavior: "instant" });
+        setTimeout(() => window.scrollBy({ top: -step, behavior: "instant" }), 60);
+      }
+    };
+    view.addEventListener("resize", onResize);
+    return () => view.removeEventListener("resize", onResize);
+  }, []);
 
   const load = useCallback(() => {
     if (!instId) return;
