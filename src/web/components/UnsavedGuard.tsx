@@ -25,7 +25,7 @@ export function useUnsavedGuard(dirty: boolean, anyMove = false): ReactNode {
       window.removeEventListener("beforeunload", beforeLeave);
     };
   }, [dirty]);
-  // 긴 화면 아래쪽에서 이동을 눌러도 물음이 보이게, 막을 때마다 초점을 옮긴다.
+  // 막을 때마다 초점을 옮긴다. 뒤로 가기를 막으면 브라우저가 스크롤을 되돌리므로, 물음은 스크롤과 상관없이 위에 붙어 보인다(.leave-notice).
   const stay = useRef<HTMLButtonElement>(null);
   useEffect(() => stay.current?.focus(), [blocker.location]);
   // 묻는 사이 저장이 끝났으면 물음을 거둔다.
@@ -34,7 +34,7 @@ export function useUnsavedGuard(dirty: boolean, anyMove = false): ReactNode {
   }, [dirty, blocker]);
   if (!dirty || blocker.state !== "blocked") return null;
   return (
-    <div className="inline-notice" role="alert">
+    <div className="inline-notice leave-notice" role="alert">
       <p>{t("저장하지 않은 수정 내용이 있습니다. 내용을 버리고 이동할까요?")}</p>
       <button ref={stay} onClick={() => blocker.reset()}>
         {t("계속 수정")}

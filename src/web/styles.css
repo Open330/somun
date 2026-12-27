@@ -470,6 +470,9 @@ details.low-score summary { cursor: pointer; color: var(--muted); font-size: 13p
 .story-meta button.ghost.sm { padding: 0 6px; font-size: 12px; }
 .inline-notice { scroll-margin: 72px 0 24px; margin: 0 0 20px; padding: 14px 18px; display: flex; align-items: center; gap: 14px; border: 1px solid var(--line); background: var(--accent-soft); border-radius: 10px; font-size: 13px; }
 .inline-notice > span { flex: 1; }
+/* 화면을 떠날지 묻는 말은 어디까지 내려가 있든 보이게 위에 붙인다. 860px 이하에서는 위쪽 메뉴 아래. */
+.leave-notice { position: sticky; top: 12px; z-index: 20; box-shadow: var(--shadow); }
+@media (max-width: 860px) { .leave-notice { top: 64px; } }
 .inline-notice.is-error { background: var(--danger-soft); }
 .inline-notice a { white-space: nowrap; }
 .state-panel { padding: 48px 24px; text-align: center; border: 1px solid var(--line); background: var(--surface); border-radius: 14px; }
