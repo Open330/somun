@@ -779,7 +779,9 @@ button.chip { min-height: 28px; }
 .profile-empty { margin: 8px 0 0; }
 .profile-reverts { margin: 8px 0; }
 .profile-reverts ul { list-style: none; margin: 8px 0 0; padding: 0; }
-.profile-reverts li { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.profile-reverts li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+/* 좁은 옆 칸과 휴대폰에서는 버튼이 글 아래로 내려가 두 값을 온전한 폭으로 읽게 한다. */
+.profile-reverts li > div { flex: 1 1 220px; }
 .profile-reverts li button { flex: none; }
 .profile-revert-error { color: var(--danger); }
 .profile-what { margin: 0; line-height: 1.55; }

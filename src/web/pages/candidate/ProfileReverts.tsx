@@ -5,8 +5,8 @@ import { t } from "../../i18n";
 import { FIELD_LABEL, STAGE_LABEL } from "./profile-labels";
 
 type Field = keyof RepoProfile;
-/** 모델이 채우지 않는 칸. 되돌리면 비워진다. */
-const OWN_ONLY: Field[] = ["unreleased", "oneLinerKo", "oneLinerEn", "authored"];
+/** 모델이 채우지 않아 되돌리면 비워지는 칸. 켜고 끄는 authored는 두 값만으로 뜻이 보여 뺀다. */
+const OWN_ONLY: Field[] = ["unreleased", "oneLinerKo", "oneLinerEn"];
 
 function shown(field: Field, value: unknown): string {
   if (typeof value === "boolean") return value ? t("켜짐") : t("꺼짐");
