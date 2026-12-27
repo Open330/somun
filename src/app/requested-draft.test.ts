@@ -1,0 +1,106 @@
+import { EventEmitter } from "node:events";
+import { eq } from "drizzle-orm";
+import pino from "pino";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { openDb, schema } from "../infra/db/index.js";
+import { runLlm, type LlmResult } from "../infra/llm/providers.js";
+import { createApp } from "../server/app.js";
+import { loadConfig } from "../server/config.js";
+import type { AppContext } from "./context.js";
+import { processServerJob } from "./generation-worker.js";
+import { retryGeneration } from "./jobs.js";
+import { queueStep } from "./pipeline.js";
+import { updateSettings } from "./settings.js";
+
+/** 사용자가 직접 누른 "초안 준비"는 판단 점수가 기준보다 낮아도 초안 하나를 만든다. 자동 처리와 "다시 분석하기"의 기준은 그대로다. */
+vi.mock("../infra/llm/providers.js", async (original) => ({ ...await original<typeof import("../infra/llm/providers.js")>(), runLlm: vi.fn() }));
+let ctx: AppContext, app: ReturnType<typeof createApp>, cid: number, score: number, highlights: string[];
+const output = (json: unknown): LlmResult => ({ json, provider: "gemini", model: "test", latencyMs: 1 });
+const request = (path: string, body: unknown = {}) => app.request(path, { method: "POST", headers: { Authorization: "Bearer test", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const prepare = () => request("/api/candidates/judge", { ids: [cid], draft: true });
+const run = async () => { while (await processServerJob(ctx)); };
+const candidate = () => ctx.db.select().from(schema.candidates).where(eq(schema.candidates.id, cid)).get()!;
+const drafts = () => ctx.db.select().from(schema.drafts).all().map((d) => `${d.channel}:${d.lang}`);
+const decision = () => ctx.db.select().from(schema.judgments).get()?.decision;
+
+beforeEach(() => {
+  score = 0;
+  highlights = ["Fixes CRLF positions."];
+  ctx = { db: openDb(":memory:"), log: pino({ level: "silent" }), env: { introductionEditor: false }, bus: new EventEmitter(), usage: { record: vi.fn() } as unknown as AppContext["usage"] };
+  app = createApp(ctx, loadConfig({ SOMUN_TOKEN: "test" }));
+  updateSettings(ctx, "local", { channelLangs: { x: ["ko"], linkedin: [], show_hn: [], show_gn: [] } });
+  cid = Number(ctx.db.insert(schema.candidates).values({ ownerId: "local", repo: "a/b", title: "Fix", type: "release", key: "test", evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", releaseNotes: "Fixes CRLF positions." }, status: "new", createdAt: 1, updatedAt: 1 }).run().lastInsertRowid);
+  vi.mocked(runLlm).mockImplementation(async (_config, _prompt, kind) => output(
+    kind === "digest" ? { highlights, limitations: [] }
+      : kind === "judge" ? { scores: { runnable: score, numbers: score, lesson: score, novelty: score, audience: score }, reasoning: "읽을 사람이 분명하지 않습니다.", suggestedChannels: [], angle: "" }
+        : { title: "b", body: "b fixes CRLF positions. https://github.com/a/b" }));
+});
+afterEach(() => { vi.resetAllMocks(); ctx.db.$client.close(); });
+
+it.each([[0, "ask"], [1, "defer"]])("writes one draft when the user asked for it although the score %i is below the bar (%s)", async (value, expected) => {
+  score = value;
+  expect((await prepare()).status).toBe(202);
+  await run();
+  expect(decision()).toBe(expected);
+  expect(drafts()).toEqual(["x:ko"]);
+  expect(candidate().status).toBe("drafted");
+  // 사용자가 판단을 뒤집은 것으로 기록하지 않는다(판단 학습에 쓰인다).
+  expect(ctx.db.select().from(schema.judgments).get()!.overriddenDecision).toBeNull();
+});
+
+it("does not move the story to deferred while the requested draft is still being written", async () => {
+  score = 1;
+  await prepare();
+  await processServerJob(ctx); // digest
+  await processServerJob(ctx); // judge
+  expect(decision()).toBe("defer");
+  expect(candidate().status).toBe("judged");
+});
+
+it("writes the draft even if the only enabled channel is a launch channel the judge did not suggest", async () => {
+  updateSettings(ctx, "local", { channelLangs: { x: [], show_gn: ["ko"] } });
+  score = 2;
+  await prepare();
+  await run();
+  expect(drafts()).toEqual(["show_gn:ko"]);
+});
+
+it("keeps the score bar for judging without a draft request, re-analysis and automatic processing", async () => {
+  score = 1;
+  await request("/api/candidates/judge", { ids: [cid] });
+  await run();
+  expect([drafts(), candidate().status]).toEqual([[], "deferred"]);
+  await request(`/api/candidates/${cid}/rejudge`);
+  await run();
+  queueStep(ctx, "local", "digest", cid, undefined, undefined, { background: true });
+  await run();
+  expect(drafts()).toEqual([]);
+});
+
+it("remembers the request when automatic analysis of the same story is already waiting", async () => {
+  queueStep(ctx, "local", "digest", cid, undefined, undefined, { background: true });
+  expect((await prepare()).status).toBe(202);
+  expect(ctx.db.select().from(schema.llmJobs).all()).toHaveLength(1);
+  await run();
+  expect(drafts()).toEqual(["x:ko"]);
+});
+
+it("remembers the request when a failed step is retried", async () => {
+  await prepare();
+  await processServerJob(ctx);
+  const judge = ctx.db.select().from(schema.llmJobs).where(eq(schema.llmJobs.kind, "judge")).get()!;
+  ctx.db.update(schema.llmJobs).set({ status: "failed", error: "x", finishedAt: 1 }).where(eq(schema.llmJobs.id, judge.id)).run();
+  retryGeneration(ctx, "local", judge.id);
+  await run();
+  expect(drafts()).toEqual(["x:ko"]);
+});
+
+it("still refuses to write when the digest found nothing to announce", async () => {
+  // 이미 알린 저장소의 업데이트인데 변경 근거가 없다. 소개 글로도 쓸 수 없다.
+  const other = Number(ctx.db.insert(schema.candidates).values({ ownerId: "local", repo: "a/b", title: "Old", type: "release", key: "old", evidence: {}, status: "published", createdAt: 1, updatedAt: 1 }).run().lastInsertRowid);
+  ctx.db.insert(schema.publications).values({ ownerId: "local", candidateId: other, channel: "x", lang: "ko", url: "https://x.com/a/status/1", publishedAt: 2, createdAt: 2 } as typeof schema.publications.$inferInsert).run();
+  highlights = [];
+  await prepare();
+  await run();
+  expect([decision(), drafts()]).toEqual(["ask", []]);
+});

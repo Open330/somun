@@ -71,17 +71,27 @@ export default function Inbox() {
     channels?: boolean;
     collected?: number;
     awaits?: number;
+    /** 준비가 끝난 글감. 초안 없이 끝났으면 이유를 그 자리에서 알린다. */
+    settled?: number;
   } | null>(null);
-  // 요청한 준비가 끝나면 "요청했습니다" 안내를 지운다. 목록에 뜨는 실패나 완성된 초안과 어긋난다.
+  // 요청한 준비가 끝나면 "요청했습니다" 안내를 거둔다. 목록에 뜨는 실패나 완성된 초안과 어긋난다.
   const awaits = message?.awaits;
   const started = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (awaits === undefined) return;
     if (running.has(awaits)) started.current = awaits;
-    else if (started.current === awaits) setMessage(null);
+    else if (started.current === awaits) setMessage({ text: "", settled: awaits });
   }, [awaits, running]);
+  const settled = message?.settled;
+  // 재료가 없으면 초안 없이 끝난다. 글감이 말없이 다른 칸으로 옮겨 가면 눌러도 아무 일이 없던 것처럼 보인다.
+  const unwritten = useMemo(() => {
+    if (settled === undefined || (jobs ?? []).some((j) => j.candidateId === settled && (j.kind === "draft" || j.status === "failed")))
+      return null;
+    const c = (rows ?? []).find((r) => r.id === settled);
+    return c?.judgment && !c.unpublishedDraftCount ? { id: c.id, reason: c.judgment.reasoning.split("\n")[0] } : null;
+  }, [settled, jobs, rows]);
   // 준비 요청이 되면 그 글감에 상태가 보이니 화면을 옮기지 않는다.
-  const notice = useShowNotice(awaits === undefined ? message : null);
+  const notice = useShowNotice(settled !== undefined ? unwritten : awaits === undefined ? message : null);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [requested, setRequested] = useState<number[]>([]);
@@ -183,7 +193,8 @@ export default function Inbox() {
     setMessage(null);
     started.current = undefined;
     try {
-      await post("/candidates/judge", { ids: [id] });
+      // 누른 사람은 초안을 기다린다. 점수가 기준보다 낮아도 하나는 쓰게 한다.
+      await post("/candidates/judge", { ids: [id], draft: true });
       setMessage({
         text: t("초안 준비를 요청했습니다. 결과가 도착하면 목록이 갱신됩니다. 오래 기다리면 글감을 열어 상태를 확인해 주세요."),
         awaits: id,
@@ -357,7 +368,18 @@ export default function Inbox() {
           </div>
         )}
       </header>
-      {message && (
+      {unwritten && (
+        <div className="inline-notice" role="status" ref={notice}>
+          <span>
+            {t("초안을 쓰지 않았습니다.")} {unwritten.reason}
+          </span>
+          <Link to={`/c/${unwritten.id}`}>{t("글감 열기")}</Link>
+          <button className="ghost sm" aria-label={t("알림 닫기")} onClick={() => setMessage(null)}>
+            ×
+          </button>
+        </div>
+      )}
+      {message && settled === undefined && (
         <div className={`inline-notice ${message.error ? "is-error" : ""}`} role={message.error ? "alert" : "status"} ref={notice}>
           {/* 가져온 변경이 아직 글감이 되지 않았으면 고르라고 하지 않는다. */}
           <span>{message.collected && firstUse ? t("새 변경 {n}건을 가져왔습니다.", { n: message.collected }) : message.text}</span>

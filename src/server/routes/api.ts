@@ -153,9 +153,10 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
   app.get("/weekly-pick", (c) => c.json(weeklyPickView(ctx, c.get("ownerId"))));
   app.post("/weekly-pick", async (c) => c.json(pickWeekly(ctx, c.get("ownerId"), { again: (await body(c, z.object({ again: z.boolean().optional() }))).again })));
   app.post("/candidates/judge", async (c) => {
-    const { ids } = await body(c, z.object({ ids: z.array(z.number().int()).min(1).max(50) }));
+    // draft: 사용자가 초안을 달라고 했다. 점수가 기준보다 낮아도 초안 하나를 쓴다. 없으면 판단만 하고 기준을 넘을 때만 쓴다.
+    const { ids, draft } = await body(c, z.object({ ids: z.array(z.number().int()).min(1).max(50), draft: z.boolean().optional() }));
     if (!enabledTargets(getSettings(ctx, c.get("ownerId")).channelLangs, getSettings(ctx, c.get("ownerId")).customChannels).length) throw new InvalidInputError(say(localeOf(ctx, c.get("ownerId")), "초안을 만들 채널과 언어를 먼저 선택해 주세요.", "Choose a channel and language before preparing drafts."));
-    const jobs = ctx.db.$client.transaction(() => [...new Set(ids)].map((cid) => queueStep(ctx, c.get("ownerId"), "digest", cid))).immediate();
+    const jobs = ctx.db.$client.transaction(() => [...new Set(ids)].map((cid) => queueStep(ctx, c.get("ownerId"), "digest", cid, undefined, undefined, { requested: draft }))).immediate();
     c.header("Location", "/api/jobs/status"); c.header("Retry-After", "5");
     return c.json({ started: jobs.length, jobs }, 202);
   });

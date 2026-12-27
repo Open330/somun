@@ -1,0 +1,107 @@
+// @vitest-environment jsdom
+import { createElement } from "react";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DEFAULT_SETTINGS } from "../../app/settings";
+import Candidate from "./Candidate";
+import Inbox from "./Inbox";
+
+/** "초안 준비"를 누른 뒤: 초안을 달라고 요청하고, 초안 없이 끝났으면 이유를 알린다. */
+const { resources, post, listeners } = vi.hoisted(() => ({
+  resources: new Map<string, unknown>(),
+  post: vi.fn(),
+  listeners: new Set<() => void>(),
+}));
+vi.mock("../lib/api", async (original) => {
+  const { useReducer, useEffect } = await import("react");
+  return {
+    ...(await original<object>()),
+    post,
+    useResource: (path: string) => {
+      const [, again] = useReducer((n: number) => n + 1, 0);
+      useEffect(() => {
+        listeners.add(again);
+        return () => void listeners.delete(again);
+      }, []);
+      return { data: resources.get(path), reload: () => undefined };
+    },
+  };
+});
+vi.mock("../lib/auth/context", () => ({ useAuth: () => ({ user: null }) }));
+const set = (path: string, value: unknown) =>
+  act(() => {
+    resources.set(path, value);
+    for (const again of listeners) again();
+  });
+const evidence = { repo: "a/b", repoUrl: "https://example.test/a/b" };
+const candidate = { id: 1, repo: "a/b", title: "Fix", type: "release", status: "new", evidence, updatedAt: 1 };
+const low = { decision: "ask", total: 2, scores: {}, reasoning: "알릴 만한 근거가 없습니다.\n자세히", model: "m", createdAt: 1 };
+const job = (kind: string, status: string) => ({ id: 1, kind, candidateId: 1, status, createdAt: 1 });
+beforeEach(() => {
+  resources.clear();
+  post.mockReset().mockResolvedValue({});
+  resources.set("/candidates", [candidate]);
+  resources.set("/sources", []);
+  resources.set("/settings", DEFAULT_SETTINGS);
+  resources.set("/jobs/status", []);
+});
+afterEach(cleanup);
+const show = (component: Parameters<typeof createElement>[0], path = "/", route = "*") =>
+  render(
+    createElement(RouterProvider, {
+      router: createMemoryRouter([{ path: route, element: createElement(component) }], { initialEntries: [path] }),
+    }),
+  );
+const prepare = async () => {
+  show(Inbox);
+  fireEvent.click(screen.getByRole("button", { name: "초안 준비" }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith("/candidates/judge", { ids: [1], draft: true }));
+  await screen.findByText(/초안 준비를 요청했습니다/);
+  set("/jobs/status", [job("digest", "claimed")]);
+};
+
+it("asks for a draft and says why when the analysis ended without one", async () => {
+  await prepare();
+  set("/jobs/status", [job("digest", "done"), job("judge", "done")]);
+  expect(screen.queryByText(/초안을 쓰지 않았습니다/)).toBeNull();
+  set("/candidates", [
+    { ...candidate, status: "judged", latestJudgmentId: 1, evidence: { ...evidence, highlightsAt: 1, highlights: [] }, judgment: low },
+  ]);
+  const notice = screen.getByText(/초안을 쓰지 않았습니다/).closest(".inline-notice")!;
+  expect(notice.textContent).toContain("알릴 만한 근거가 없습니다.");
+  expect(notice.querySelector("a")!.getAttribute("href")).toBe("/c/1");
+  expect(screen.queryByText(/초안 준비를 요청했습니다/)).toBeNull();
+  fireEvent.click(notice.querySelector("button")!);
+  expect(screen.queryByText(/초안을 쓰지 않았습니다/)).toBeNull();
+});
+
+it.each([
+  ["written", "done"],
+  ["failed", "failed"],
+])("does not claim that no draft was written when the draft job was %s", async (_name, status) => {
+  await prepare();
+  set("/candidates", [{ ...candidate, status: "judged", judgment: low, evidence: { ...evidence, highlightsAt: 1 } }]);
+  set("/jobs/status", [job("judge", "done"), { ...job("draft", status), id: 2, channel: "x", lang: "ko" }]);
+  expect(screen.queryByText(/초안을 쓰지 않았습니다|초안 준비를 요청했습니다/)).toBeNull();
+});
+
+it.each([
+  ["a requested draft", undefined, 1, false],
+  ["no draft", undefined, 0, true],
+  ["an archived story", "drop", 1, true],
+])("offers to write anyway only when needed: low score with %s", (_name, overriddenDecision, count, offered) => {
+  resources.set("/candidates/1", {
+    candidate: { ...candidate, status: "drafted" },
+    judgments: [{ ...low, overriddenDecision }],
+    consistency: [],
+    told: [],
+    publications: [],
+    drafts: count
+      ? [{ id: 9, candidateId: 1, channel: "x", lang: "ko", version: 1, body: "초안", lint: [], status: "proposed", model: "m" }]
+      : [],
+  });
+  show(Candidate, "/c/1", "/c/:id");
+  expect(Boolean(screen.queryByRole("button", { name: "그래도 초안 쓰기" }))).toBe(offered);
+  expect(Boolean(screen.queryByText(/추천 기준보다 점수가 낮은 글감입니다/))).toBe(!offered);
+});

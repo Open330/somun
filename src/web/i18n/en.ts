@@ -495,6 +495,9 @@ export const en: Record<string, string> = {
   "요청하지 못했습니다.": "Couldn't send the request.",
   "쓰는 중…": "Writing…",
   "그래도 초안 쓰기": "Write draft anyway",
+  "초안을 쓰지 않았습니다.": "No draft was written.",
+  "추천 기준보다 점수가 낮은 글감입니다. 초안을 올리기 전에 판단 이유를 확인해 보세요.":
+    "This story scored below your recommendation bar. Check the reasoning before you post the draft.",
   "판단 중…": "Judging…",
   "다시 분석하기": "Analyze again",
   "분석을 접수했습니다. 생성 진행 상태를 확인해 주세요.": "Analysis submitted. Check generation progress.",
