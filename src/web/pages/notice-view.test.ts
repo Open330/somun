@@ -26,9 +26,10 @@ beforeEach(() => {
   post.mockReset();
   patch.mockReset().mockResolvedValue(undefined);
   seen.mockReset();
-  // jsdom에는 없는 함수. 무엇을 화면으로 불러왔는지만 본다.
+  // jsdom에는 없는 함수. 무엇을 화면으로 불러왔는지만 본다. 최신 Chromium처럼 Promise를 돌려준다.
   Element.prototype.scrollIntoView = function (this: Element) {
     seen(this.textContent);
+    return Promise.resolve() as unknown as void;
   };
   resources.set("/settings", { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm, credentialsConfigured: true } });
   resources.set("/connectors", { github: { installations: [] }, sessions: { sessionCount14d: 0 } });
@@ -66,7 +67,7 @@ it("brings a connection result into view unless the source itself shows it", asy
   await waitFor(() => expect(seen).toHaveBeenCalledWith(expect.stringContaining("연결을 변경하지 못했습니다.")));
 });
 
-it("brings the reason for a failed save into view next to the button", async () => {
+it("brings the reason for a failed save into view, then removes it when the next try works", async () => {
   resources.set("/examples", []);
   render(createElement(RouterProvider, { router: createMemoryRouter([{ path: "/", element: createElement(Voice) }]) }));
   fireEvent.click(screen.getByRole("button", { name: "예시 직접 추가" }));
@@ -75,4 +76,8 @@ it("brings the reason for a failed save into view next to the button", async () 
   fireEvent.click(screen.getByRole("button", { name: "추가" }));
   expect((await screen.findByRole("alert")).textContent).toContain("저장하지 못했습니다.");
   await waitFor(() => expect(seen).toHaveBeenCalledWith(expect.stringContaining("저장하지 못했습니다.")));
+  post.mockResolvedValueOnce({});
+  fireEvent.click(screen.getByRole("button", { name: "추가" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(screen.getByRole("button", { name: "예시 직접 추가" })).toBeTruthy();
 });
