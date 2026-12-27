@@ -174,7 +174,6 @@ export default function Pick() {
           </div>
 
           <div className="row wrap gap-8 mb-10">
-            <input placeholder={t("검색")} value={q} onChange={(ev) => setQ(ev.target.value)} className="inline-input" />
             <div className="tabs m-0">
               {([7, 30, 90, 0] as Recent[]).map((d) => (
                 <button key={d} className={`sm ${recent === d ? "active" : ""}`} onClick={() => setRecent(d)}>
@@ -218,31 +217,49 @@ export default function Pick() {
             </button>
           </div>
 
-          <div className="rows">
-            {visible.length === 0 && (
-              <div className="empty small">{t("조건에 맞는 저장소가 없습니다. 기간을 넓히거나 필터를 풀어보세요.")}</div>
-            )}
-            {visible.map((r) => (
-              <label key={r.fullName} className="pick-row">
-                <input type="checkbox" checked={sel.has(r.fullName)} onChange={() => toggle(r.fullName)} />
-                <div className="min-w-0">
-                  <div className="row baseline gap-8">
-                    <b className="ellipsis">{r.fullName}</b>
-                    {r.isPrivate && <span className="badge outline">{t("비공개")}</span>}
-                    {r.fork && <span className="badge outline">{t("포크")}</span>}
-                    {r.archived && <span className="badge outline">{t("아카이브")}</span>}
+          {/* 휴대폰은 키보드가 화면 절반을 가린다. 찾은 저장소가 바로 아래 보이도록 검색칸을 목록에 붙이고, Enter로 키보드를 닫는다. */}
+          <input
+            type="search"
+            enterKeyHint="search"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-label={t("검색")}
+            placeholder={t("검색")}
+            value={q}
+            onChange={(ev) => setQ(ev.target.value)}
+            onKeyDown={(ev) => {
+              if (ev.key === "Enter" && !ev.nativeEvent.isComposing) ev.currentTarget.blur();
+            }}
+            className="pick-search"
+          />
+          <div className={q.trim() ? "pick-found" : undefined}>
+            <div className="rows">
+              {visible.length === 0 && (
+                <div className="empty small">{t("조건에 맞는 저장소가 없습니다. 기간을 넓히거나 필터를 풀어보세요.")}</div>
+              )}
+              {visible.map((r) => (
+                <label key={r.fullName} className="pick-row">
+                  <input type="checkbox" checked={sel.has(r.fullName)} onChange={() => toggle(r.fullName)} />
+                  <div className="min-w-0">
+                    <div className="row baseline gap-8">
+                      <b className="ellipsis">{r.fullName}</b>
+                      {r.isPrivate && <span className="badge outline">{t("비공개")}</span>}
+                      {r.fork && <span className="badge outline">{t("포크")}</span>}
+                      {r.archived && <span className="badge outline">{t("아카이브")}</span>}
+                    </div>
+                    {r.description && <div className="small muted ellipsis">{r.description}</div>}
                   </div>
-                  {r.description && <div className="small muted ellipsis">{r.description}</div>}
-                </div>
-                <div className="tiny muted pick-meta">
-                  <div>
-                    ★ {r.stars}
-                    {r.language ? ` · ${r.language}` : ""}
+                  <div className="tiny muted pick-meta">
+                    <div>
+                      ★ {r.stars}
+                      {r.language ? ` · ${r.language}` : ""}
+                    </div>
+                    <div>{r.pushedAt ? t("갱신 {when}", { when: relTime(r.pushedAt) }) : t("갱신 기록 없음")}</div>
                   </div>
-                  <div>{r.pushedAt ? t("갱신 {when}", { when: relTime(r.pushedAt) }) : t("갱신 기록 없음")}</div>
-                </div>
-              </label>
-            ))}
+                </label>
+              ))}
+            </div>
           </div>
           {/* 저장소가 많으면 고른 자리에서 화면 맨 위 버튼이 보이지 않았다. 목록 어디서든 누를 수 있게 아래에 붙인다. */}
           <div className="pick-save">

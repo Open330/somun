@@ -761,6 +761,9 @@ button.chip { min-height: 28px; }
 .setup-card { max-width: 640px; }
 .pick-row > .pick-meta { text-align: right; white-space: nowrap; }
 @media (max-width: 640px) { .pick-row { row-gap: 4px; } .pick-row > .pick-meta { display: flex; gap: 10px; text-align: left; } }
+.pick-search { display: block; width: 100%; max-width: 420px; margin-bottom: 10px; scroll-margin-top: 72px; }
+/* 찾은 것이 적어도 목록 높이를 남긴다. 줄어들면 저장 줄이 따라 올라와 휴대폰 키보드 도구줄 뒤에 가린다. */
+.pick-found { min-height: 70vh; }
 .pick-save { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
 .pick-save button { flex: none; }
 .pick-save-error { color: var(--danger); overflow-wrap: anywhere; }

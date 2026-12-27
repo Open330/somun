@@ -129,3 +129,20 @@ it("does not pull the user back after they moved on by themselves", async () => 
   await new Promise((r) => setTimeout(r, 1000));
   expect(screen.getByRole("status").textContent).toBe("/settings");
 });
+
+it("puts the search field right above the list, holds the list height while searching, and closes the keyboard on Enter", async () => {
+  mocks.api.mockResolvedValue([repo("me/one", 1), repo("me/two", 1)]);
+  mount();
+  const search = (await screen.findByRole("searchbox", { name: "검색" })) as HTMLInputElement;
+  const list = search.nextElementSibling!;
+  expect(list.querySelectorAll(".pick-row")).toHaveLength(2);
+  expect(list.className).toBe("");
+  search.focus();
+  fireEvent.change(search, { target: { value: "two" } });
+  expect(list.querySelectorAll(".pick-row")).toHaveLength(1);
+  expect(list.className).toBe("pick-found");
+  fireEvent.keyDown(search, { key: "Enter", isComposing: true });
+  expect(document.activeElement).toBe(search);
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(document.activeElement).not.toBe(search);
+});
