@@ -753,6 +753,8 @@ export const en: Record<string, string> = {
   연결: "Connections",
   "저장 중…": "Saving…",
   "{n}개 지켜보기": "Watch {n}",
+  "{n}개 선택": "{n} selected",
+  "지켜볼 저장소를 골라 주세요.": "Choose a repository to watch.",
   "글감 처리": "Candidate handling",
   "모아두고 내가 고른 것만 판단": "Collect, and judge only what I pick",
   "자동: 최근 {n}일 안에 생긴 글감은 바로 판단·초안": "Auto: judge and draft candidates from the last {n} {n|day|days} right away",

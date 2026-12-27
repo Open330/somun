@@ -759,6 +759,11 @@ button.chip { min-height: 28px; }
 .setup-status { margin: 40px; }
 .setup-card { max-width: 640px; }
 .pick-row > .pick-meta { text-align: right; white-space: nowrap; }
+.pick-save { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.pick-save button { flex: none; }
+.pick-save-error { color: var(--danger); overflow-wrap: anywhere; }
+/* 키보드로 옮겨 갈 때 고른 줄이 아래 저장 줄이나 위 메뉴에 가리지 않게 */
+.pick-row input { scroll-margin: 72px 0 104px; }
 /* 발행 기록 */
 .pub-title { font-weight: 600; color: var(--ink); }
 .pub-stars { text-align: right; }
