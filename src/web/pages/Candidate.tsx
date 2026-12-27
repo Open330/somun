@@ -58,7 +58,9 @@ export default function Candidate() {
   const [profileUnsaved, setProfileUnsaved] = useState(false);
   // 초안은 주소의 ?draft만 바뀌어도 사라지고, 프로필 칸은 글감을 옮길 때 사라진다.
   const leaveNotice = useUnsavedGuard(unsaved || profileUnsaved, unsaved);
-  const [generationNotice, showGenerationNotice] = useState<{ text: string; error?: boolean; channels?: boolean } | null>(null);
+  const [generationNotice, showGenerationNotice] = useState<{ text: string; error?: boolean; channels?: boolean; plain?: boolean } | null>(
+    null,
+  );
   const generationBox = useShowNotice(generationNotice?.error ? generationNotice : null);
   const preparing = jobs.some((job) => job.candidateId === cid && (job.status === "pending" || job.status === "claimed"));
   // 요청한 준비가 끝나면 "요청했습니다" 안내를 지운다. 바로 아래에 뜨는 실패나 완성된 초안과 어긋난다.
@@ -260,6 +262,7 @@ export default function Candidate() {
                 disabled={busy !== null}
                 onClick={async () => {
                   setBusy("restore");
+                  setGenerationNotice(null);
                   try {
                     await post(`/candidates/${cid}/status`, {
                       // 게시 기록이 있으면 발행됨으로 되돌린다(보류·보관 전 상태). 없으면 초안 유무로 고른다.
@@ -274,7 +277,7 @@ export default function Candidate() {
                     reload();
                     tell(t("글감 목록으로 되돌렸습니다."));
                   } catch (err) {
-                    tell(`${t("복원하지 못했습니다.")} ${(err as Error).message}`);
+                    setGenerationNotice({ text: `${t("복원하지 못했습니다.")} ${(err as Error).message}`, error: true, plain: true });
                   } finally {
                     setBusy(null);
                   }
@@ -289,11 +292,15 @@ export default function Candidate() {
                 disabled={busy !== null}
                 onClick={async () => {
                   if (!canGenerate()) return;
+                  setBusy("draft");
+                  setGenerationNotice(null);
                   try {
                     await post(`/candidates/${cid}/override`, { decision: "draft", reason: "other", note: "manual draft request" });
                     await redraftAll();
                   } catch (err) {
-                    tell(`${t("요청하지 못했습니다.")} ${(err as Error).message}`);
+                    setGenerationNotice({ text: `${t("요청하지 못했습니다.")} ${(err as Error).message}`, error: true });
+                  } finally {
+                    setBusy(null);
                   }
                 }}
               >
@@ -308,10 +315,7 @@ export default function Candidate() {
                     if (!canGenerate()) return;
                     setBusy("judge");
                     try {
-                      await post(`/candidates/${cid}/rejudge`);
-                      tell(t("분석을 접수했습니다. 생성 진행 상태를 확인해 주세요."));
-                    } catch (err) {
-                      tell(`${t("실패:")} ${(err as Error).message}`);
+                      await decide("rejudge", undefined, t("분석을 접수했습니다. 생성 진행 상태를 확인해 주세요."));
                     } finally {
                       setBusy(null);
                     }
@@ -376,9 +380,11 @@ export default function Candidate() {
           ref={generationBox}
         >
           <span>{generationNotice.text}</span>
-          <Link to={generationNotice.channels ? "/settings?tab=channels" : "/settings?tab=model"}>
-            {generationNotice.channels ? t("채널 선택하기") : t("모델 설정 확인")}
-          </Link>
+          {!generationNotice.plain && (
+            <Link to={generationNotice.channels ? "/settings?tab=channels" : "/settings?tab=model"}>
+              {generationNotice.channels ? t("채널 선택하기") : t("모델 설정 확인")}
+            </Link>
+          )}
           <button className="ghost sm" aria-label={t("안내 닫기")} onClick={() => setGenerationNotice(null)}>
             ×
           </button>

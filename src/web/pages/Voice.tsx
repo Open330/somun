@@ -297,7 +297,7 @@ export default function Voice() {
       </div>
       {adding && (
         <div className="card stack mb-16">
-          <div className="row">
+          <div className="row wrap example-target">
             <select
               value={draft.channel}
               onChange={(ev) => {

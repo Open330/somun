@@ -609,6 +609,20 @@ export function useLateNotice(page: string): (message: string) => boolean {
   };
 }
 
+/** 누른 버튼이 화면 맨 아래에 있으면 이유가 그 밑에 가려진다. 보이는 곳까지만 올린다. */
+function FailureNote({ text }: { text: string }) {
+  const note = useRef<HTMLParagraphElement>(null);
+  // 최신 Chromium의 scrollIntoView는 Promise를 돌려준다. 효과가 그 값을 돌려주면 React가 정리 함수로 알고 불러 화면이 깨진다.
+  useEffect(() => {
+    note.current?.scrollIntoView?.({ block: "nearest" });
+  }, [text]);
+  return (
+    <p ref={note} className="small error-text failure-note" role="alert">
+      {text}
+    </p>
+  );
+}
+
 /**
  * 실패 이유를 누른 버튼 옆에 남긴다. 잠깐 뜨는 알림은 읽기 전에 사라진다. 화면을 떠난 뒤의 실패만 알림으로 보낸다.
  * at은 버튼이 있는 자리 이름이다. 마지막 실패 하나만 두고, 다시 누를 때 clear로 지운다.
@@ -621,12 +635,7 @@ export function useFailure(page: string) {
     fail: (at: string, text: string) => {
       if (!late(text)) setFailure({ at, text });
     },
-    noteAt: (at: string): ReactNode =>
-      failure?.at === at ? (
-        <p className="small error-text failure-note" role="alert">
-          {failure.text}
-        </p>
-      ) : null,
+    noteAt: (at: string): ReactNode => (failure?.at === at ? <FailureNote text={failure.text} /> : null),
   };
 }
 
