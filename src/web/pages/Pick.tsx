@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { InstallationRepo, SettingsView } from "@shared/types";
 import { ErrorState, Skeleton, Toast, relTime, useToast } from "../components/ui";
@@ -42,7 +42,11 @@ export default function Pick() {
   const [q, setQ] = useState("");
   const [auto, setAuto] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [toast, showToast] = useToast();
+  const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // 저장 뒤 스스로 다른 화면으로 갔으면 첫 화면으로 끌고 오지 않는다.
+  useEffect(() => () => clearTimeout(leaving.current), []);
 
   const load = useCallback(() => {
     if (!instId) return;
@@ -90,6 +94,7 @@ export default function Pick() {
 
   async function save() {
     setBusy(true);
+    setSaveError(null);
     try {
       if (settings && auto !== null && (settings.watch.mode === "auto") !== auto)
         await patch("/settings", { watch: { mode: auto ? "auto" : "manual", recentDays: settings.watch.recentDays } });
@@ -99,10 +104,10 @@ export default function Pick() {
           ? t("{n}개를 지켜봅니다. 첫 확인을 시작했습니다.", { n: r.count })
           : t("지켜보던 저장소를 모두 뺐습니다. 새 글감을 모으지 않습니다."),
       );
-      setTimeout(() => nav("/", { replace: true }), 900);
+      // 옮겨 가기 전에 한 번 더 누르지 못하게 저장 중 상태로 둔다.
+      leaving.current = setTimeout(() => nav("/", { replace: true }), 900);
     } catch (e) {
-      showToast(`${t("저장 실패:")} ${(e as Error).message}`);
-    } finally {
+      setSaveError(`${t("저장 실패:")} ${(e as Error).message}`);
       setBusy(false);
     }
   }
@@ -145,15 +150,6 @@ export default function Pick() {
               link: <a href="/connectors">{t("연결")}</a>,
             })}
           </p>
-        </div>
-        <div className="toolbar">
-          <button
-            className="primary"
-            disabled={busy || !repos || (sel.size === 0 && !repos.some((r) => r.watched))}
-            onClick={() => void save()}
-          >
-            {busy ? t("저장 중…") : t("{n}개 지켜보기", { n: sel.size })}
-          </button>
         </div>
       </header>
 
@@ -247,6 +243,21 @@ export default function Pick() {
                 </div>
               </label>
             ))}
+          </div>
+          {/* 저장소가 많으면 고른 자리에서 화면 맨 위 버튼이 보이지 않았다. 목록 어디서든 누를 수 있게 아래에 붙인다. */}
+          <div className="pick-save">
+            <div className="min-w-0 small">
+              {saveError ? (
+                <span role="alert" className="pick-save-error">
+                  {saveError}
+                </span>
+              ) : (
+                <span className="muted">{sel.size ? t("{n}개 선택", { n: sel.size }) : t("지켜볼 저장소를 골라 주세요.")}</span>
+              )}
+            </div>
+            <button className="primary" disabled={busy || (sel.size === 0 && !repos.some((r) => r.watched))} onClick={() => void save()}>
+              {busy ? t("저장 중…") : t("{n}개 지켜보기", { n: sel.size })}
+            </button>
           </div>
         </>
       )}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { InstallationRepo } from "@shared/types";
 import Pick, { firstFilters } from "./Pick";
@@ -88,4 +88,44 @@ it("can remove the last watched repository", async () => {
   fireEvent.click(screen.getByRole("button", { name: "0개 지켜보기" }));
   expect(await screen.findByText(/모두 뺐습니다/)).toBeTruthy();
   expect(mocks.post).toHaveBeenCalledWith("/github/installations/7/watch", { repos: [] });
+});
+
+it("keeps the save button after the list and leaves a failed save on screen", async () => {
+  mocks.api.mockResolvedValue([repo("me/a", 1), repo("me/b", 1)]);
+  mocks.post.mockRejectedValueOnce(new Error("HTTP 500"));
+  mount();
+  const row = await screen.findByRole("checkbox", { name: /me\/b/ });
+  expect(screen.getByText("지켜볼 저장소를 골라 주세요.")).toBeTruthy();
+  fireEvent.click(row);
+  const save = screen.getByRole("button", { name: "1개 지켜보기" }) as HTMLButtonElement;
+  expect(row.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(save);
+  expect((await screen.findByRole("alert")).textContent).toContain("HTTP 500");
+  expect(save.disabled).toBe(false);
+  mocks.post.mockResolvedValue({ count: 1 });
+  fireEvent.click(save);
+  expect(await screen.findByText(/첫 확인을 시작했습니다/)).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(save.disabled).toBe(true);
+});
+
+it("does not pull the user back after they moved on by themselves", async () => {
+  mocks.api.mockResolvedValue([repo("me/a", 1)]);
+  mocks.post.mockResolvedValue({ count: 1 });
+  const Where = () => <output>{useLocation().pathname}</output>;
+  render(
+    <MemoryRouter initialEntries={["/github/pick"]}>
+      <Where />
+      <Link to="/settings">go</Link>
+      <Routes>
+        <Route path="/github/pick" element={<Pick />} />
+        <Route path="*" element={null} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "1개 지켜보기" }));
+  await screen.findByText(/첫 확인을 시작했습니다/);
+  fireEvent.click(screen.getByRole("link", { name: "go" }));
+  await new Promise((r) => setTimeout(r, 1000));
+  expect(screen.getByRole("status").textContent).toBe("/settings");
 });
