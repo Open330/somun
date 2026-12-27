@@ -775,7 +775,7 @@ export const en: Record<string, string> = {
   "자동은 모델 호출이 많아집니다. 처음엔 수동으로 두고 어떤 글감이 오는지 본 뒤 켜는 편이 낫습니다.":
     "Auto uses more model calls. It's better to start with manual, see what candidates come in, then turn it on.",
   검색: "Search",
-  "필터": "Filters",
+  필터: "Filters",
   "최근 {n}일 갱신": "Updated in the last {n} {n|day|days}",
   "스타 ≥": "Stars ≥",
   "포크 제외": "Exclude forks",
