@@ -9,7 +9,7 @@ import { recordLlmUsage } from "./llm-usage.js";
 import { llmCallOptions } from "./llm-gateway.js";
 import { guardsModelEndpoint } from "./net-policy.js";
 import type { JobMeta, RepoProfile, RepoProfileView } from "../shared/types.js";
-import { emit, type AppContext } from "./context.js";
+import { emit, NotFoundError, type AppContext } from "./context.js";
 import { keyPoolOps } from "./keys.js";
 import { getSettings } from "./settings.js";
 import { localeOf, say } from "./i18n.js";
@@ -44,7 +44,10 @@ function merged(row: typeof schema.repoProfiles.$inferSelect): RepoProfileView {
   const base = normalize(row.profile);
   const edits = (row.edits ?? {}) as Partial<RepoProfile>;
   const profile = { ...base, ...normalize({ ...base, ...edits }, EDIT_LIMITS) };
-  return { repo: row.repo, profile, editedFields: Object.keys(edits) as (keyof RepoProfile)[], model: row.model, updatedAt: row.updatedAt };
+  const editedFields = Object.keys(edits) as (keyof RepoProfile)[];
+  const generated: RepoProfile = { ...base, oneLinerKo: "", oneLinerEn: "", authored: false };
+  const auto = Object.fromEntries(editedFields.map((field) => [field, generated[field]])) as Partial<RepoProfile>;
+  return { repo: row.repo, profile, editedFields, auto, model: row.model, updatedAt: row.updatedAt };
 }
 
 export function getProfile(ctx: AppContext, ownerId: string, repo: string): RepoProfileView | undefined {
@@ -140,6 +143,20 @@ export function editProfile(ctx: AppContext, ownerId: string, repo: string, edit
   const clean = Object.fromEntries(Object.entries(edits).filter(([, v]) => v !== undefined));
   if (row) ctx.db.update(schema.repoProfiles).set({ edits: { ...(row.edits ?? {}), ...clean }, updatedAt: now }).where(eq(schema.repoProfiles.id, row.id)).run();
   else ctx.db.insert(schema.repoProfiles).values({ ownerId, repo, readmeHash: "", profile: EMPTY as unknown as Record<string, unknown>, edits: clean, model: "user", createdAt: now, updatedAt: now }).run();
+  emit(ctx, ownerId, { resource: "candidates" });
+  return getProfile(ctx, ownerId, repo)!;
+}
+
+export const PROFILE_FIELDS = ["what", "audience", "why", "claims", "stage", "limitations", "naming", "avoid", "unreleased", "oneLinerKo", "oneLinerEn", "authored"] as const satisfies readonly (keyof RepoProfile)[];
+
+/** 직접 수정한 칸 하나를 자동 값으로 되돌린다. 자동으로 만든 값은 그대로 있으므로 고친 값만 뺀다. 다음에 다시 만들 때 이 칸도 새로 채워진다. */
+export function resetProfileField(ctx: AppContext, ownerId: string, repo: string, field: keyof RepoProfile): RepoProfileView {
+  const row = ctx.db.select().from(schema.repoProfiles).where(and(eq(schema.repoProfiles.ownerId, ownerId), eq(schema.repoProfiles.repo, repo))).get();
+  if (!row) throw new NotFoundError("profile");
+  const edits = row.edits ?? {};
+  if (!Object.hasOwn(edits, field)) return merged(row);
+  const rest = Object.fromEntries(Object.entries(edits).filter(([key]) => key !== field));
+  ctx.db.update(schema.repoProfiles).set({ edits: Object.keys(rest).length ? rest : null, updatedAt: Date.now() }).where(eq(schema.repoProfiles.id, row.id)).run();
   emit(ctx, ownerId, { resource: "candidates" });
   return getProfile(ctx, ownerId, repo)!;
 }

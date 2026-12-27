@@ -12,7 +12,7 @@ import { getCandidateDetail, listInbox, overrideJudgment, setCandidateStatus } f
 import { resolveFeed } from "../../app/collect-blog.js";
 import { backfillStarTrend, collectAll, collectSource, profileMaterialFor } from "../../app/collect.js";
 import { checkLocalResult } from "../../app/draft-repair.js";
-import { editProfile, EDIT_LIMITS, getProfile, listProfiles, regenerateProfile } from "../../app/profiles.js";
+import { editProfile, EDIT_LIMITS, getProfile, listProfiles, PROFILE_FIELDS, regenerateProfile, resetProfileField } from "../../app/profiles.js";
 import { listProducts } from "../../app/products.js";
 import { acceptSuggestion, dismissSuggestion, GUIDE_MAX_CHARS, listSuggestions } from "../../app/learning.js";
 import { learningStats } from "../../app/learning-stats.js";
@@ -223,6 +223,11 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
   app.get("/products", (c) => c.json(listProducts(ctx, c.get("ownerId"))));
   app.get("/profiles/:owner/:name", (c) => { const p = getProfile(ctx, c.get("ownerId"), `${c.req.param("owner")}/${c.req.param("name")}`); return p ? c.json(p) : c.json({ error: "no profile" }, 404); });
   app.patch("/profiles/:owner/:name", async (c) => c.json(editProfile(ctx, c.get("ownerId"), `${c.req.param("owner")}/${c.req.param("name")}`, await body(c, z.object({ what: z.string().max(400).optional(), audience: z.string().max(400).optional(), why: z.string().max(400).optional(), claims: z.array(z.string().max(200)).max(EDIT_LIMITS.claims).optional(), stage: z.enum(["experiment", "beta", "stable", "archived", "unknown"]).optional(), limitations: z.array(z.string().max(300)).max(EDIT_LIMITS.limitations).optional(), naming: z.string().max(200).optional(), avoid: z.array(z.string().max(100)).max(EDIT_LIMITS.avoid).optional(), unreleased: z.array(z.string().max(100)).max(EDIT_LIMITS.unreleased).optional(), oneLinerKo: z.string().max(400).optional(), oneLinerEn: z.string().max(400).optional(), authored: z.boolean().optional() })))));
+  app.delete("/profiles/:owner/:name/edits/:field", (c) => {
+    const field = PROFILE_FIELDS.find((name) => name === c.req.param("field"));
+    if (!field) throw new NotFoundError("profile field");
+    return c.json(resetProfileField(ctx, c.get("ownerId"), `${c.req.param("owner")}/${c.req.param("name")}`, field));
+  });
   app.post("/profiles/:owner/:name/regenerate", async (c) => {
     const repo = `${c.req.param("owner")}/${c.req.param("name")}`;
     const r = await regenerateProfile(ctx, c.get("ownerId"), await profileMaterialFor(ctx, c.get("ownerId"), repo));

@@ -13,6 +13,7 @@ const view = (audience = "Developers"): RepoProfileView => ({
   model: "m",
   updatedAt: 1,
   editedFields: [],
+  auto: {},
   profile: {
     what: "A tool",
     audience,
