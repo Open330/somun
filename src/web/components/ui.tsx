@@ -531,12 +531,19 @@ export function Toast({ msg }: { msg: string | null }) {
     place(true);
     // 저장 결과가 화면에 늦게 나타나면 처음 고른 자리가 다시 막힌다. 사람이 직접 스크롤하면 따라다니지 않는다.
     const timer = setInterval(() => place(false), TOAST_CHECK_MS);
-    // 화면 길이가 바뀌면 그려지기 전에 바로 비킨다. 길이가 그대로인 변화는 위의 간격으로 잡는다.
+    // 화면 길이가 바뀌면 그려지기 전에 바로 비킨다. 글자 크기나 접힘처럼 여기서 못 잡는 변화는 위의 간격으로 잡는다.
     const grown = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => place(false));
     grown?.observe(document.body);
+    // 화면 길이가 그대로여도 목록이 바뀌거나 스크롤이 밀리면 버튼이 알림 밑으로 들어온다. 간격을 기다리지 않고 바로 비킨다.
+    const moved = () => place(false);
+    const changed = new MutationObserver(moved);
+    changed.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("scroll", moved, { passive: true });
     const stop = () => {
       clearInterval(timer);
       grown?.disconnect();
+      changed.disconnect();
+      window.removeEventListener("scroll", moved);
     };
     window.addEventListener("wheel", stop, { passive: true });
     window.addEventListener("touchmove", stop, { passive: true });

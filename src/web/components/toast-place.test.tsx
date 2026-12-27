@@ -156,3 +156,38 @@ test("휴대폰 키보드가 올라와 있으면 그 위에 뜨고, 나중에 �
     vi.unstubAllGlobals();
   }
 });
+
+test("목록이 바뀌거나 화면이 밀려 버튼을 덮으면 다음 확인을 기다리지 않고 비킨다", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }); // 간격 확인은 돌지 않는다.
+  let buttonTop = 300;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const b =
+      this.className === "toast"
+        ? box(400, this.style.top ? parseFloat(this.style.top) : window.innerHeight - 70, 400, 46)
+        : box(400, buttonTop, 200, 36);
+    return { ...b, width: b.right - b.left, height: b.bottom - b.top } as DOMRect;
+  });
+  const view = (names: string[], msg: string) => (
+    <>
+      {names.map((name) => (
+        <button key={name}>{name}</button>
+      ))}
+      <Toast msg={msg} />
+    </>
+  );
+  const { rerender } = render(view(["끄기"], "추가했습니다"));
+  const toast = screen.getByRole("status");
+  expect(toast.style.top).toBe("");
+  buttonTop = window.innerHeight - 80;
+  rerender(view(["끄기", "새 예시 끄기"], "추가했습니다"));
+  await Promise.resolve();
+  expect(toast.style.top).toBe("24px");
+  buttonTop = 30;
+  fireEvent.scroll(window);
+  expect(toast.style.top).toBe("");
+  // 직접 스크롤하면 따라다니지 않는다.
+  fireEvent.wheel(window);
+  buttonTop = window.innerHeight - 80;
+  fireEvent.scroll(window);
+  expect(toast.style.top).toBe("");
+});
