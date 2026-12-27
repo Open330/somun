@@ -92,6 +92,7 @@ export default function Pick() {
       else n.add(name);
       return n;
     });
+  const canSave = sel.size > 0 || Boolean(repos?.some((r) => r.watched));
   const conditions = [
     recent ? t("최근 {n}일 갱신", { n: recent }) : t("전체"),
     minStars > 0 && `${t("스타 ≥")} ${minStars}`,
@@ -187,9 +188,9 @@ export default function Pick() {
           <details className="pick-filters" open={wide}>
             <summary className="small">
               <b>{t("필터")}</b> <span className="muted">{conditions}</span>
-              <span className="tiny muted">
+              <div className="tiny muted">
                 {t("{shown}/{total}개 표시 · {selected}개 선택", { shown: visible.length, total: repos.length, selected: sel.size })}
-              </span>
+              </div>
             </summary>
             <div className="row wrap gap-8">
               <div className="tabs m-0">
@@ -284,7 +285,7 @@ export default function Pick() {
             </div>
           </div>
           {/* 저장소가 많으면 고른 자리에서 화면 맨 위 버튼이 보이지 않았다. 목록 어디서든 누를 수 있게 아래에 붙인다. */}
-          <div className="pick-save">
+          <div className={`pick-save ${canSave || busy ? "" : "is-idle"}`}>
             <div className="min-w-0 small">
               {saveError ? (
                 <span role="alert" className="pick-save-error">
@@ -294,7 +295,7 @@ export default function Pick() {
                 <span className="muted">{sel.size ? t("{n}개 선택", { n: sel.size }) : t("지켜볼 저장소를 골라 주세요.")}</span>
               )}
             </div>
-            <button className="primary" disabled={busy || (sel.size === 0 && !repos.some((r) => r.watched))} onClick={() => void save()}>
+            <button className="primary" disabled={busy || !canSave} onClick={() => void save()}>
               {busy ? t("저장 중…") : t("{n}개 지켜보기", { n: sel.size })}
             </button>
           </div>

@@ -768,6 +768,8 @@ button.chip { min-height: 28px; }
 /* 찾은 것이 적어도 목록 높이를 남긴다. 줄어들면 저장 줄이 따라 올라와 휴대폰 키보드 도구줄 뒤에 가린다. */
 .pick-found { min-height: 70vh; }
 .pick-save { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+/* 작은 휴대폰에서는 누를 것이 없는 저장 줄이 검색칸을 가리므로, 하나라도 고른 뒤에 붙인다. */
+@media (max-width: 640px) and (max-height: 600px) { .pick-save.is-idle { position: static; } }
 .pick-save button { flex: none; }
 .pick-save-error { color: var(--danger); overflow-wrap: anywhere; }
 /* 키보드로 옮겨 갈 때 고른 줄이 아래 저장 줄이나 위 메뉴에 가리지 않게 */
