@@ -606,8 +606,10 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; flex: n
 }
 .judge-details { margin-top: 14px; color: var(--muted); font-size: 12px; }
 @media (max-width: 640px) {
-  .cand-head-row { flex-wrap: nowrap; gap: 8px; }
-  .cand-head-row > .toolbar { flex: none; }
+  /* 메뉴만 있으면 제목 옆에, 버튼까지 있으면 제목 아래 줄에 둔다. 한 줄로 묶으면 제목이 한 글자 폭으로 눌린다. */
+  .cand-head-row { gap: 8px; }
+  .cand-head-row > :first-child { flex: 999 1 200px; }
+  .cand-head-row > .toolbar { flex: 1 1 auto; justify-content: flex-end; }
   .cand-head h1 { font-size: 21px; line-height: 1.5; }
   .step-post > .row.between { flex-direction: column; align-items: flex-start; gap: 10px; }
   .draft-actions > .tiny { display: none; }
