@@ -512,7 +512,8 @@ export default function Candidate() {
           {!isBlog && (
             <details className="context-details">
               <summary>{t("프로젝트 배경과 문체 참고")}</summary>
-              <ProfileBlock repo={c.repo} view={profile} showToast={tell} />
+              {/* 저장소가 바뀌면 새로 연다. 적던 내용이 다른 저장소로 저장되지 않게 한다. */}
+              <ProfileBlock key={c.repo} repo={c.repo} view={profile} showToast={tell} />
             </details>
           )}
           <section className="side-block">

@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import type { RepoProfileView } from "@shared/types";
+import { useState } from "react";
+import type { RepoProfile, RepoProfileView } from "@shared/types";
 import { fmtDate } from "../../components/ui";
 import { patch, post } from "../../lib/api";
 import { t } from "../../i18n";
@@ -20,33 +20,49 @@ const FIELD_LABEL: Record<string, string> = {
   naming: "이름",
 };
 
+const rows = (text: string) =>
+  text
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean);
+const words = (text: string) =>
+  text
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+const formOf = (p?: RepoProfile) => ({
+  what: p?.what ?? "",
+  audience: p?.audience ?? "",
+  why: p?.why ?? "",
+  claims: (p?.claims ?? []).join("\n"),
+  avoid: (p?.avoid ?? []).join(", "),
+  limitations: (p?.limitations ?? []).join("\n"),
+  unreleased: (p?.unreleased ?? []).join(", "),
+  oneLinerKo: p?.oneLinerKo ?? "",
+  oneLinerEn: p?.oneLinerEn ?? "",
+  authored: p?.authored === true,
+});
+type Form = ReturnType<typeof formOf>;
+/** 바뀐 칸만 보낸다. 손대지 않은 칸까지 보내면 모두 "직접 수정한 항목"이 되어 README가 바뀌어도 새로 만들어지지 않는다. */
+function changesOf(base: Form, form: Form): Partial<RepoProfile> {
+  const all: Partial<RepoProfile> = {
+    ...form,
+    claims: rows(form.claims),
+    limitations: rows(form.limitations),
+    avoid: words(form.avoid),
+    unreleased: words(form.unreleased),
+  };
+  return Object.fromEntries(Object.entries(all).filter(([key]) => form[key as keyof Form] !== base[key as keyof Form]));
+}
+
 /** 프로젝트 프로필: 정체성의 기준선. 여기 적힌 것은 "변경"으로 다시 알리지 않는다. 사용자가 고치면 재생성해도 유지된다. */
 export default function ProfileBlock({ repo, view, showToast }: { repo: string; view?: RepoProfileView; showToast: (m: string) => void }) {
-  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const p = view?.profile;
-  const [what, setWhat] = useState(p?.what ?? "");
-  const [audience, setAudience] = useState(p?.audience ?? "");
-  const [why, setWhy] = useState(p?.why ?? "");
-  const [claims, setClaims] = useState((p?.claims ?? []).join("\n"));
-  const [avoid, setAvoid] = useState((p?.avoid ?? []).join(", "));
-  const [limitations, setLimitations] = useState((p?.limitations ?? []).join("\n"));
-  const [unreleased, setUnreleased] = useState((p?.unreleased ?? []).join(", "));
-  const [oneLinerKo, setOneLinerKo] = useState(p?.oneLinerKo ?? "");
-  const [oneLinerEn, setOneLinerEn] = useState(p?.oneLinerEn ?? "");
-  const [authored, setAuthored] = useState(p?.authored === true);
-  useEffect(() => {
-    setWhat(p?.what ?? "");
-    setAudience(p?.audience ?? "");
-    setWhy(p?.why ?? "");
-    setClaims((p?.claims ?? []).join("\n"));
-    setAvoid((p?.avoid ?? []).join(", "));
-    setLimitations((p?.limitations ?? []).join("\n"));
-    setUnreleased((p?.unreleased ?? []).join(", "));
-    setOneLinerKo(p?.oneLinerKo ?? "");
-    setOneLinerEn(p?.oneLinerEn ?? "");
-    setAuthored(p?.authored === true);
-  }, [p?.what, p?.audience, p?.why, p?.claims, p?.avoid, p?.limitations, p?.unreleased, p?.oneLinerKo, p?.oneLinerEn, p?.authored]);
+  // 고치기를 누른 순간의 값(base)과 적는 중인 값. 초안 생성 등으로 화면을 다시 받아도 적던 내용을 덮지 않는다.
+  const [edit, setEdit] = useState<{ base: Form; form: Form } | null>(null);
+  const editing = edit !== null;
+  const set = (next: Partial<Form>) => setEdit((e) => e && { ...e, form: { ...e.form, ...next } });
   const regen = async () => {
     setBusy(true);
     try {
@@ -73,7 +89,7 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
         {!editing && (
           <span className="row gap-6">
             {view && (
-              <button className="ghost sm" onClick={() => setEditing(true)}>
+              <button className="ghost sm" onClick={() => setEdit({ base: formOf(p), form: formOf(p) })}>
                 {t("고치기")}
               </button>
             )}
@@ -144,55 +160,55 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
           </div>
         </div>
       )}
-      {editing && (
+      {edit && (
         <div className="stack gap-8 mt-8">
           <label className="field">
             <span>{t("무엇인가")}</span>
-            <textarea value={what} onChange={(ev) => setWhat(ev.target.value)} className="profile-what-input" />
+            <textarea value={edit.form.what} onChange={(ev) => set({ what: ev.target.value })} className="profile-what-input" />
           </label>
           <label className="field">
             <span>{t("누구를 위한 것인가")}</span>
-            <input value={audience} onChange={(ev) => setAudience(ev.target.value)} />
+            <input value={edit.form.audience} onChange={(ev) => set({ audience: ev.target.value })} />
           </label>
           <label className="field">
             <span>{t("왜 만들었나")}</span>
             <textarea
-              value={why}
-              onChange={(ev) => setWhy(ev.target.value)}
+              value={edit.form.why}
+              onChange={(ev) => set({ why: ev.target.value })}
               className="profile-claims-input"
               placeholder={t("직접 겪은 이유를 한두 문장으로. 비워 두면 초안은 동기를 쓰지 않습니다.")}
             />
           </label>
           <label className="field">
             <span>{t("핵심 주장 (한 줄에 하나)")}</span>
-            <textarea value={claims} onChange={(ev) => setClaims(ev.target.value)} className="profile-claims-input" />
+            <textarea value={edit.form.claims} onChange={(ev) => set({ claims: ev.target.value })} className="profile-claims-input" />
           </label>
           <label className="field">
             <span>{t("한계 (한 줄에 하나)")}</span>
             <textarea
-              value={limitations}
-              onChange={(ev) => setLimitations(ev.target.value)}
+              value={edit.form.limitations}
+              onChange={(ev) => set({ limitations: ev.target.value })}
               className="profile-claims-input"
               placeholder={t("지원하지 않는 것, 아직 되지 않는 것. 초안은 여기 있는 한계만 씁니다.")}
             />
           </label>
           <label className="field">
             <span>{t("글에 쓰지 않을 말 (쉼표로)")}</span>
-            <input value={avoid} onChange={(ev) => setAvoid(ev.target.value)} placeholder={t("회사명, 내부 호스트명…")} />
+            <input value={edit.form.avoid} onChange={(ev) => set({ avoid: ev.target.value })} placeholder={t("회사명, 내부 호스트명…")} />
           </label>
           <label className="field">
             <span>{t("공개하지 않은 기능 (쉼표로)")}</span>
             <input
-              value={unreleased}
-              onChange={(ev) => setUnreleased(ev.target.value)}
+              value={edit.form.unreleased}
+              onChange={(ev) => set({ unreleased: ev.target.value })}
               placeholder={t("운영에서 꺼 둔 기능, 아직 알리지 않을 기능. README에 있어도 초안에서 뺍니다.")}
             />
           </label>
           <label className="field">
             <span>{t("승인한 한 줄 소개(한국어)")}</span>
             <textarea
-              value={oneLinerKo}
-              onChange={(ev) => setOneLinerKo(ev.target.value)}
+              value={edit.form.oneLinerKo}
+              onChange={(ev) => set({ oneLinerKo: ev.target.value })}
               className="profile-claims-input"
               placeholder={t("첫 소개 초안이 이 문장을 첫 문장으로 그대로 씁니다. 비워 두면 원문에서 새로 씁니다.")}
             />
@@ -200,15 +216,16 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
           <label className="field">
             <span>{t("승인한 한 줄 소개(영어)")}</span>
             <textarea
-              value={oneLinerEn}
-              onChange={(ev) => setOneLinerEn(ev.target.value)}
+              value={edit.form.oneLinerEn}
+              onChange={(ev) => set({ oneLinerEn: ev.target.value })}
               className="profile-claims-input"
               placeholder={t("영어 첫 소개 초안이 이 문장을 첫 문장으로 그대로 씁니다.")}
             />
           </label>
           <label className="field">
             <span>
-              <input type="checkbox" checked={authored} onChange={(ev) => setAuthored(ev.target.checked)} /> {t("내가 만든 제품")}
+              <input type="checkbox" checked={edit.form.authored} onChange={(ev) => set({ authored: ev.target.checked })} />{" "}
+              {t("내가 만든 제품")}
             </span>
             <small>
               {t(
@@ -221,33 +238,12 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
               className="primary"
               disabled={busy}
               onClick={async () => {
+                const changes = changesOf(edit.base, edit.form);
+                if (!Object.keys(changes).length) return setEdit(null);
                 setBusy(true);
                 try {
-                  await patch(`/profiles/${repo}`, {
-                    what,
-                    audience,
-                    why,
-                    claims: claims
-                      .split("\n")
-                      .map((x) => x.trim())
-                      .filter(Boolean),
-                    limitations: limitations
-                      .split("\n")
-                      .map((x) => x.trim())
-                      .filter(Boolean),
-                    avoid: avoid
-                      .split(",")
-                      .map((x) => x.trim())
-                      .filter(Boolean),
-                    unreleased: unreleased
-                      .split(",")
-                      .map((x) => x.trim())
-                      .filter(Boolean),
-                    oneLinerKo,
-                    oneLinerEn,
-                    authored,
-                  });
-                  setEditing(false);
+                  await patch(`/profiles/${repo}`, changes);
+                  setEdit(null);
                   showToast(t("프로필을 저장했습니다. 다음에 쓰는 초안부터 반영됩니다."));
                 } catch (err) {
                   showToast(`${t("저장하지 못했습니다.")} ${(err as Error).message}`);
@@ -258,13 +254,7 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
             >
               {t("저장")}
             </button>
-            <button
-              className="ghost"
-              onClick={() => {
-                setAuthored(p?.authored === true);
-                setEditing(false);
-              }}
-            >
+            <button className="ghost" disabled={busy} onClick={() => setEdit(null)}>
               {t("취소")}
             </button>
           </div>
