@@ -295,7 +295,7 @@ export default function Connectors() {
                 <div>
                   <div className="row wrap">
                     <b>{source.targets.join(", ") || t("저장소 선택이 필요해요")}</b>
-                    <span className={`badge ${source.enabled ? "ok" : "outline"}`}>{source.enabled ? t("수집 켜짐") : t("일시 중지")}</span>
+                    <span className={`badge ${source.enabled ? "ok" : "outline"}`}>{source.enabled ? t("수집 켜짐") : t("수집 꺼짐")}</span>
                   </div>
                   <p className="tiny muted">
                     {source.kind === "blog" ? t("블로그") : "GitHub"} ·{" "}
