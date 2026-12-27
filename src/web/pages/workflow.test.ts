@@ -73,6 +73,7 @@ it("explains which profile edits survive regeneration and links back to the sour
           model: "m",
           updatedAt: 1,
           editedFields: ["limitations"],
+          auto: { limitations: [] },
           profile: {
             what: "A tool",
             audience: "Developers",

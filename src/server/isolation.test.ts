@@ -27,6 +27,7 @@ describe("per-account isolation", () => {
     ids.source = Number(db.insert(schema.sources).values({ ownerId: "alice", kind: "github", targets: ["alice/private"], options: { installationId: String(ids.installation) }, enabled: true }).run().lastInsertRowid);
     ids.suggestion = Number(db.insert(schema.guideSuggestions).values({ ownerId: "alice", rule: "alice rule", normalized: "alice rule", category: "voice", sources: [], status: "pending", createdAt: now, updatedAt: now }).run().lastInsertRowid);
     ids.job = Number(db.insert(schema.llmJobs).values({ ownerId: "alice", kind: "draft", candidateId: ids.candidate, channel: "x", lang: "en", system: "s", user: "u", schemaJson: "{}", status: "failed", executor: "local", createdAt: now }).run().lastInsertRowid);
+    db.insert(schema.repoProfiles).values({ ownerId: "alice", repo: "alice/private", readmeHash: "h", profile: { what: "generated" }, edits: { what: "alice wrote this" }, model: "m", createdAt: now, updatedAt: now }).run();
     db.insert(schema.githubInstallations).values({ installationId: ids.installation, ownerId: "alice", account: "alice", accountType: "User", repos: ["alice/private"], createdAt: now, updatedAt: now }).run();
   });
   afterEach(() => { ctx.db.$client.close(); vi.unstubAllGlobals(); });
@@ -69,6 +70,7 @@ describe("per-account isolation", () => {
       ["GET", `/jobs/status?candidateId=${ids.candidate}`],
       ["GET", `/github/installations/${ids.installation}/repos`],
       ["POST", `/github/installations/${ids.installation}/watch`, { repos: ["alice/private"] }],
+      ["DELETE", "/profiles/alice/private/edits/what"],
     ];
     for (const [method, path, body] of attempts) {
       const res = await asBob(method, path, body);
@@ -83,6 +85,17 @@ describe("per-account isolation", () => {
     expect(db.select().from(schema.sources).get()?.targets).toEqual(["alice/private"]);
     expect(db.select().from(schema.guideSuggestions).get()?.status).toBe("pending");
     expect(db.select().from(schema.llmJobs).all()).toHaveLength(1);
+    expect(db.select().from(schema.repoProfiles).get()?.edits).toEqual({ what: "alice wrote this" });
+  });
+
+  it("lets the owner return one profile field to automatic and rejects unknown fields", async () => {
+    const alice = createApp(ctx, loadConfig({ SOMUN_TOKEN: "alice-token", SOMUN_TOKEN_OWNER_ID: "alice" }));
+    const asAlice = (path: string) => call(alice, "alice-token", "DELETE", path);
+    expect((await asAlice("/profiles/alice/private/edits/owner")).status).toBe(404);
+    expect((await asAlice("/profiles/alice/private/edits/__proto__")).status).toBe(404);
+    const res = await asAlice("/profiles/alice/private/edits/what");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ editedFields: [], profile: { what: "generated" } });
   });
 
   it("claims no job of another account", async () => {

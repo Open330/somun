@@ -729,6 +729,7 @@ button.chip { min-height: 28px; }
 .row.baseline { align-items: baseline; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .error-text { color: var(--danger); }
+.failure-note { margin: 6px 0 0; overflow-wrap: anywhere; }
 /* 마크·로크업·채널 아이콘 (크기에 따라 달라지는 값만 인라인) */
 .mark { display: block; flex-shrink: 0; }
 .lockup { display: inline-flex; align-items: center; }
@@ -777,6 +778,19 @@ button.chip { min-height: 28px; }
 .profile-head h2 { margin: 0; }
 .profile-head h2 .tiny { text-transform: none; letter-spacing: 0; }
 .profile-empty { margin: 8px 0 0; }
+/* 옆 칸이 좁아 안내 두 문장은 위아래로, 제목은 글자 중간에서 꺾지 않고 버튼을 아랫줄로 보낸다. */
+.profile > .inline-notice { display: block; }
+.profile > .inline-notice p { margin: 0; }
+.profile > .inline-notice p + p { margin-top: 6px; }
+.profile-head { flex-wrap: wrap; gap: 4px 8px; }
+.profile-head h2 { white-space: nowrap; }
+.profile-reverts { margin: 8px 0; }
+.profile-reverts ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.profile-reverts li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+/* 좁은 옆 칸과 휴대폰에서는 버튼이 글 아래로 내려가 두 값을 온전한 폭으로 읽게 한다. */
+.profile-reverts li > div { flex: 1 1 220px; }
+.profile-reverts li button { flex: none; }
+.profile-revert-error { color: var(--danger); }
 .profile-what { margin: 0; line-height: 1.55; }
 .launch-check-intro { margin: 6px 0; }
 .diff-caption { margin: 8px 0 4px; }

@@ -14,6 +14,7 @@ import {
   useToast,
   langLabel,
   startingLangs,
+  useFailure,
 } from "../components/ui";
 import { api, patch, post, useResource } from "../lib/api";
 import { dateLocale, getLocale, t } from "../i18n";
@@ -79,6 +80,7 @@ export default function Settings() {
     }
   };
   const [webhook, setWebhook] = useState("");
+  const testSend = useFailure(t("설정"));
   const [confirmText, setConfirmText] = useState("");
   // 서버가 받는 확인 단어(api.ts: "삭제" 또는 "delete"). 화면 언어에 맞춰 하나를 보여준다.
   const deleteWord = getLocale() === "en" ? "delete" : "삭제";
@@ -406,11 +408,12 @@ export default function Settings() {
                 <button
                   disabled={!settings.notify?.discordWebhookSet}
                   onClick={async () => {
+                    testSend.clear();
                     try {
                       await post("/notify/test");
                       showToast(t("보냈습니다. Discord를 확인하세요."));
                     } catch (e) {
-                      showToast(`${t("실패:")} ${(e as Error).message}`);
+                      testSend.fail("test", `${t("시험 발송을 하지 못했습니다.")} ${(e as Error).message}`);
                     }
                   }}
                 >
@@ -428,6 +431,7 @@ export default function Settings() {
                   </button>
                 )}
               </div>
+              {testSend.noteAt("test")}
               {settings.notify?.lastSentAt && (
                 <div className="tiny muted mt-6">
                   {t("마지막 발송 {when}", { when: new Date(settings.notify.lastSentAt).toLocaleString(dateLocale()) })}

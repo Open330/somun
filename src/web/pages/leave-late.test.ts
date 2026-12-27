@@ -65,7 +65,7 @@ const blog = () => {
 };
 const cases = [
   ["설정", Settings, "?tab=notify", box(/월요일 10:00/), "설정을 저장하지 못했습니다. 시험 오류"],
-  ["설정", Settings, "?tab=notify", button("지금 시험 발송"), "실패: 시험 오류"],
+  ["설정", Settings, "?tab=notify", button("지금 시험 발송"), "시험 발송을 하지 못했습니다. 시험 오류"],
   ["문체", Voice, "", box(/내가 복사한 글을/), "저장하지 못했습니다. 시험 오류"],
   ["연결 관리", Connectors, "", blog, "연결을 변경하지 못했습니다. 시험 오류"],
 ] as const;

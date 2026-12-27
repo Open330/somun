@@ -609,6 +609,27 @@ export function useLateNotice(page: string): (message: string) => boolean {
   };
 }
 
+/**
+ * 실패 이유를 누른 버튼 옆에 남긴다. 잠깐 뜨는 알림은 읽기 전에 사라진다. 화면을 떠난 뒤의 실패만 알림으로 보낸다.
+ * at은 버튼이 있는 자리 이름이다. 마지막 실패 하나만 두고, 다시 누를 때 clear로 지운다.
+ */
+export function useFailure(page: string) {
+  const late = useLateNotice(page);
+  const [failure, setFailure] = useState<{ at: string; text: string } | null>(null);
+  return {
+    clear: () => setFailure(null),
+    fail: (at: string, text: string) => {
+      if (!late(text)) setFailure({ at, text });
+    },
+    noteAt: (at: string): ReactNode =>
+      failure?.at === at ? (
+        <p className="small error-text failure-note" role="alert">
+          {failure.text}
+        </p>
+      ) : null,
+  };
+}
+
 export function ErrorState({
   title = t("화면을 불러오지 못했습니다"),
   message,

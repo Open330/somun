@@ -8,7 +8,7 @@ import { learningStats } from "./learning-stats.js";
 import { acceptSuggestion, applyLesson, GUIDE_MAX_LINES, listSuggestions, tagLegacySuggestions } from "./learning.js";
 import { dropDraft, OWN_EXAMPLE_CAP, recordDraftReview, saveDraftEdit } from "./review.js";
 import { getSettingsView, updateSettings } from "./settings.js";
-import { editProfile, ensureProfile, getProfile, regenerateProfile } from "./profiles.js";
+import { editProfile, ensureProfile, getProfile, regenerateProfile, resetProfileField } from "./profiles.js";
 import { buildPrompt, examplesFor, processNewCandidates } from "./pipeline.js";
 
 let ctx: AppContext;
@@ -308,6 +308,24 @@ it("keeps every profile edit up to the limits the API accepts", () => {
   expect(view.profile.claims).toEqual(claims);
   expect(view.profile.limitations).toEqual(limitations);
   expect(view.profile.avoid).toEqual(avoid);
+});
+
+it("returns one edited field to its generated value and leaves the others and other accounts alone", () => {
+  const base = { what: "generated what", audience: "generated audience", why: "", claims: ["generated"], stage: "beta", limitations: [], naming: "tool", avoid: [] };
+  for (const ownerId of [OWNER, "other"]) ctx.db.insert(schema.repoProfiles).values({ ownerId, repo: "me/tool", readmeHash: "a", profile: base, edits: { what: "mine", claims: ["mine"], authored: true }, model: "gemini", generatedAt: 5, createdAt: 1, updatedAt: 1 }).run();
+  expect(getProfile(ctx, OWNER, "me/tool")?.auto).toEqual({ what: "generated what", claims: ["generated"], authored: false });
+  const view = resetProfileField(ctx, OWNER, "me/tool", "claims");
+  expect(view.profile).toMatchObject({ what: "mine", claims: ["generated"], authored: true });
+  expect(view.editedFields).toEqual(["what", "authored"]);
+  resetProfileField(ctx, OWNER, "me/tool", "claims"); // 두 번 눌러도 같다.
+  resetProfileField(ctx, OWNER, "me/tool", "authored");
+  expect(resetProfileField(ctx, OWNER, "me/tool", "what")).toMatchObject({ editedFields: [], auto: {}, profile: { what: "generated what", authored: false } });
+  // 취소는 고친 값을 다시 저장하는 것과 같다.
+  expect(editProfile(ctx, OWNER, "me/tool", { what: "mine" })).toMatchObject({ editedFields: ["what"], profile: { what: "mine" } });
+  expect(getProfile(ctx, "other", "me/tool")?.editedFields).toEqual(["what", "claims", "authored"]);
+  expect(() => resetProfileField(ctx, OWNER, "me/none", "what")).toThrow();
+  const row = ctx.db.select().from(schema.repoProfiles).all().find((r) => r.ownerId === OWNER);
+  expect(row).toMatchObject({ profile: base, generatedAt: 5 });
 });
 
 it("keeps unreleased features only from the editor and tells drafts not to mention them", async () => {
