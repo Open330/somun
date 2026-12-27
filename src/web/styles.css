@@ -732,7 +732,7 @@ button.chip { min-height: 28px; }
 .row.baseline { align-items: baseline; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .error-text { color: var(--danger); }
-.failure-note { margin: 6px 0 0; overflow-wrap: anywhere; }
+.failure-note { margin: 6px 0 0; overflow-wrap: anywhere; scroll-margin: 72px 0 16px; }
 /* 마크·로크업·채널 아이콘 (크기에 따라 달라지는 값만 인라인) */
 .mark { display: block; flex-shrink: 0; }
 .lockup { display: inline-flex; align-items: center; }
@@ -748,6 +748,8 @@ button.chip { min-height: 28px; }
 .banned-input { min-height: 120px; }
 .guide-input { min-height: 90px; }
 .example-input { min-height: 110px; }
+.example-target select { max-width: 100%; }
+.example-target input { flex: 1 1 220px; width: auto; min-width: 0; }
 .profile-what-input { min-height: 56px; }
 .profile-claims-input { min-height: 70px; }
 /* 설정 */

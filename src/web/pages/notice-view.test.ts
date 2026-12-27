@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { createElement } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../../app/settings";
 import Connectors from "./Connectors";
 import Inbox from "./Inbox";
+import Voice from "./Voice";
 
 const { resources, post, patch, seen } = vi.hoisted(() => ({
   resources: new Map<string, unknown>(),
@@ -63,4 +64,15 @@ it("brings a connection result into view unless the source itself shows it", asy
   fireEvent.click(screen.getByRole("button", { name: "일시 중지" }));
   await screen.findByRole("alert");
   await waitFor(() => expect(seen).toHaveBeenCalledWith(expect.stringContaining("연결을 변경하지 못했습니다.")));
+});
+
+it("brings the reason for a failed save into view next to the button", async () => {
+  resources.set("/examples", []);
+  render(createElement(RouterProvider, { router: createMemoryRouter([{ path: "/", element: createElement(Voice) }]) }));
+  fireEvent.click(screen.getByRole("button", { name: "예시 직접 추가" }));
+  fireEvent.change(screen.getByPlaceholderText("내가 실제로 올렸거나 올리고 싶은 문장"), { target: { value: "합성 예시" } });
+  post.mockRejectedValueOnce(new Error("서비스에 문제가 생겼습니다"));
+  fireEvent.click(screen.getByRole("button", { name: "추가" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("저장하지 못했습니다.");
+  await waitFor(() => expect(seen).toHaveBeenCalledWith(expect.stringContaining("저장하지 못했습니다.")));
 });
