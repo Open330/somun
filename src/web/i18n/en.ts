@@ -498,7 +498,6 @@ export const en: Record<string, string> = {
   "판단 중…": "Judging…",
   "다시 분석하기": "Analyze again",
   "분석을 접수했습니다. 생성 진행 상태를 확인해 주세요.": "Analysis submitted. Check generation progress.",
-  "실패:": "Failed:",
   "모든 채널 다시 쓰기": "Rewrite all channels",
   보류했습니다: "Deferred",
   "글감 아님으로 보관": "Archive as not a candidate",
