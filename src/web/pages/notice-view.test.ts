@@ -50,7 +50,7 @@ it("brings a failed draft request into view, but stays put when it was accepted"
   post.mockRejectedValueOnce(new Error("서비스에 문제가 생겼습니다"));
   await waitFor(() => fireEvent.click(screen.getByRole("button", { name: "초안 준비" })));
   await screen.findByRole("alert");
-  expect(seen).toHaveBeenCalledWith(expect.stringContaining("요청하지 못했습니다."));
+  await waitFor(() => expect(seen).toHaveBeenCalledWith(expect.stringContaining("요청하지 못했습니다.")));
 });
 
 it("brings a connection result into view unless the source itself shows it", async () => {
@@ -62,5 +62,5 @@ it("brings a connection result into view unless the source itself shows it", asy
   post.mockRejectedValueOnce(new Error("서비스에 문제가 생겼습니다"));
   fireEvent.click(screen.getByRole("button", { name: "일시 중지" }));
   await screen.findByRole("alert");
-  expect(seen).toHaveBeenCalledWith(expect.stringContaining("연결을 변경하지 못했습니다."));
+  await waitFor(() => expect(seen).toHaveBeenCalledWith(expect.stringContaining("연결을 변경하지 못했습니다.")));
 });

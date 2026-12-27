@@ -47,6 +47,25 @@ export default function Pick() {
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // 저장 뒤 스스로 다른 화면으로 갔으면 첫 화면으로 끌고 오지 않는다.
   useEffect(() => () => clearTimeout(leaving.current), []);
+  // iOS Safari는 키보드가 닫힌 뒤 아래에 붙인 저장 줄을 제자리에 그리면서도, 누르면 그 뒤의 목록이 눌린 것으로 본다.
+  // 스크롤이 조금이라도 움직이면 누르는 자리도 맞춰지므로 1px 움직였다 되돌린다.
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    let keyboard = false;
+    const onResize = () => {
+      const share = (view.height * view.scale) / window.innerHeight;
+      if (share < 0.75) keyboard = true;
+      else if (keyboard && share > 0.9) {
+        keyboard = false;
+        const step = window.scrollY > 0 ? -1 : 1;
+        window.scrollBy({ top: step, behavior: "instant" });
+        setTimeout(() => window.scrollBy({ top: -step, behavior: "instant" }), 60);
+      }
+    };
+    view.addEventListener("resize", onResize);
+    return () => view.removeEventListener("resize", onResize);
+  }, []);
 
   const load = useCallback(() => {
     if (!instId) return;
@@ -70,6 +89,8 @@ export default function Pick() {
     if (settings && auto === null) setAuto(settings.watch.mode === "auto");
   }, [settings, auto]);
 
+  const [wide] = useState(() => window.matchMedia?.("(min-width: 641px)").matches ?? true);
+
   const visible = useMemo(() => {
     if (!repos) return [];
     const since = recent ? Date.now() - recent * DAY : 0;
@@ -90,6 +111,15 @@ export default function Pick() {
       else n.add(name);
       return n;
     });
+  const canSave = sel.size > 0 || Boolean(repos?.some((r) => r.watched));
+  const conditions = [
+    recent ? t("최근 {n}일 갱신", { n: recent }) : t("전체"),
+    minStars > 0 && `${t("스타 ≥")} ${minStars}`,
+    hideForks && t("포크 제외"),
+    hideArchived && t("아카이브 제외"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const allVisible = visible.length > 0 && visible.every((r) => sel.has(r.fullName));
 
   async function save() {
@@ -173,79 +203,108 @@ export default function Pick() {
             </p>
           </div>
 
-          <div className="row wrap gap-8 mb-10">
-            <input placeholder={t("검색")} value={q} onChange={(ev) => setQ(ev.target.value)} className="inline-input" />
-            <div className="tabs m-0">
-              {([7, 30, 90, 0] as Recent[]).map((d) => (
-                <button key={d} className={`sm ${recent === d ? "active" : ""}`} onClick={() => setRecent(d)}>
-                  {d ? t("최근 {n}일 갱신", { n: d }) : t("전체")}
-                </button>
+          {/* 휴대폰에서는 접어 둔다. 펼쳐 두면 처음 열었을 때 검색칸이 아래 저장 줄 뒤로 밀린다. 접어도 지금 조건은 보인다. */}
+          <details className="pick-filters" open={wide}>
+            <summary className="small">
+              <b>{t("필터")}</b> <span className="muted">{conditions}</span>
+              <div className="tiny muted">
+                {t("{shown}/{total}개 표시 · {selected}개 선택", { shown: visible.length, total: repos.length, selected: sel.size })}
+              </div>
+            </summary>
+            <div className="row wrap gap-8">
+              <div className="tabs m-0">
+                {([7, 30, 90, 0] as Recent[]).map((d) => (
+                  <button key={d} className={`sm ${recent === d ? "active" : ""}`} onClick={() => setRecent(d)}>
+                    {d ? t("최근 {n}일 갱신", { n: d }) : t("전체")}
+                  </button>
+                ))}
+              </div>
+              <label className="row small gap-6">
+                {t("스타 ≥")}{" "}
+                <input
+                  type="number"
+                  min={0}
+                  value={minStars}
+                  onChange={(ev) => setMinStars(Number(ev.target.value) || 0)}
+                  className="num-input"
+                />
+              </label>
+              <label className="row small gap-6">
+                <input type="checkbox" checked={hideForks} onChange={(ev) => setHideForks(ev.target.checked)} /> {t("포크 제외")}
+              </label>
+              <label className="row small gap-6">
+                <input type="checkbox" checked={hideArchived} onChange={(ev) => setHideArchived(ev.target.checked)} /> {t("아카이브 제외")}
+              </label>
+              <button
+                className="ghost sm"
+                onClick={() =>
+                  setSel((s) => {
+                    const n = new Set(s);
+                    for (const r of visible) {
+                      if (allVisible) n.delete(r.fullName);
+                      else n.add(r.fullName);
+                    }
+                    return n;
+                  })
+                }
+              >
+                {allVisible ? t("표시된 것 모두 해제") : t("표시된 것 모두 선택")}
+              </button>
+            </div>
+          </details>
+
+          {/* 휴대폰은 키보드가 화면 절반을 가린다. 찾은 저장소가 바로 아래 보이도록 검색칸을 목록에 붙이고, Enter로 키보드를 닫는다. */}
+          <input
+            type="search"
+            enterKeyHint="search"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-label={t("검색")}
+            placeholder={t("검색")}
+            value={q}
+            onChange={(ev) => setQ(ev.target.value)}
+            onKeyDown={(ev) => {
+              if (ev.key === "Enter" && !ev.nativeEvent.isComposing) ev.currentTarget.blur();
+            }}
+            className="pick-search"
+          />
+          <div className={q.trim() ? "pick-found" : undefined}>
+            <div className="rows">
+              {visible.length === 0 && (
+                <div className="empty small">{t("조건에 맞는 저장소가 없습니다. 기간을 넓히거나 필터를 풀어보세요.")}</div>
+              )}
+              {visible.map((r) => (
+                <label key={r.fullName} className="pick-row">
+                  <input
+                    type="checkbox"
+                    checked={sel.has(r.fullName)}
+                    onChange={() => toggle(r.fullName)}
+                    // Tab으로 옮긴 줄이 저장 줄 뒤에 숨지 않게 한다. Safari는 포커스를 옮길 때 scroll-margin을 늘 지키지는 않는다.
+                    onFocus={(ev) => ev.currentTarget.matches(":focus-visible") && ev.currentTarget.scrollIntoView({ block: "nearest" })}
+                  />
+                  <div className="min-w-0">
+                    <div className="row baseline gap-8">
+                      <b className="ellipsis">{r.fullName}</b>
+                      {r.isPrivate && <span className="badge outline">{t("비공개")}</span>}
+                      {r.fork && <span className="badge outline">{t("포크")}</span>}
+                      {r.archived && <span className="badge outline">{t("아카이브")}</span>}
+                    </div>
+                    {r.description && <div className="small muted ellipsis">{r.description}</div>}
+                  </div>
+                  <div className="tiny muted pick-meta">
+                    <div>
+                      ★ {r.stars}
+                      {r.language ? ` · ${r.language}` : ""}
+                    </div>
+                    <div>{r.pushedAt ? t("갱신 {when}", { when: relTime(r.pushedAt) }) : t("갱신 기록 없음")}</div>
+                  </div>
+                </label>
               ))}
             </div>
-            <label className="row small gap-6">
-              {t("스타 ≥")}{" "}
-              <input
-                type="number"
-                min={0}
-                value={minStars}
-                onChange={(ev) => setMinStars(Number(ev.target.value) || 0)}
-                className="num-input"
-              />
-            </label>
-            <label className="row small gap-6">
-              <input type="checkbox" checked={hideForks} onChange={(ev) => setHideForks(ev.target.checked)} /> {t("포크 제외")}
-            </label>
-            <label className="row small gap-6">
-              <input type="checkbox" checked={hideArchived} onChange={(ev) => setHideArchived(ev.target.checked)} /> {t("아카이브 제외")}
-            </label>
-            <span className="tiny muted">
-              {t("{shown}/{total}개 표시 · {selected}개 선택", { shown: visible.length, total: repos.length, selected: sel.size })}
-            </span>
-            <button
-              className="ghost sm"
-              onClick={() =>
-                setSel((s) => {
-                  const n = new Set(s);
-                  for (const r of visible) {
-                    if (allVisible) n.delete(r.fullName);
-                    else n.add(r.fullName);
-                  }
-                  return n;
-                })
-              }
-            >
-              {allVisible ? t("표시된 것 모두 해제") : t("표시된 것 모두 선택")}
-            </button>
-          </div>
-
-          <div className="rows">
-            {visible.length === 0 && (
-              <div className="empty small">{t("조건에 맞는 저장소가 없습니다. 기간을 넓히거나 필터를 풀어보세요.")}</div>
-            )}
-            {visible.map((r) => (
-              <label key={r.fullName} className="pick-row">
-                <input type="checkbox" checked={sel.has(r.fullName)} onChange={() => toggle(r.fullName)} />
-                <div className="min-w-0">
-                  <div className="row baseline gap-8">
-                    <b className="ellipsis">{r.fullName}</b>
-                    {r.isPrivate && <span className="badge outline">{t("비공개")}</span>}
-                    {r.fork && <span className="badge outline">{t("포크")}</span>}
-                    {r.archived && <span className="badge outline">{t("아카이브")}</span>}
-                  </div>
-                  {r.description && <div className="small muted ellipsis">{r.description}</div>}
-                </div>
-                <div className="tiny muted pick-meta">
-                  <div>
-                    ★ {r.stars}
-                    {r.language ? ` · ${r.language}` : ""}
-                  </div>
-                  <div>{r.pushedAt ? t("갱신 {when}", { when: relTime(r.pushedAt) }) : t("갱신 기록 없음")}</div>
-                </div>
-              </label>
-            ))}
           </div>
           {/* 저장소가 많으면 고른 자리에서 화면 맨 위 버튼이 보이지 않았다. 목록 어디서든 누를 수 있게 아래에 붙인다. */}
-          <div className="pick-save">
+          <div className={`pick-save ${canSave || busy ? "" : "is-idle"}`}>
             <div className="min-w-0 small">
               {saveError ? (
                 <span role="alert" className="pick-save-error">
@@ -255,7 +314,7 @@ export default function Pick() {
                 <span className="muted">{sel.size ? t("{n}개 선택", { n: sel.size }) : t("지켜볼 저장소를 골라 주세요.")}</span>
               )}
             </div>
-            <button className="primary" disabled={busy || (sel.size === 0 && !repos.some((r) => r.watched))} onClick={() => void save()}>
+            <button className="primary" disabled={busy || !canSave} onClick={() => void save()}>
               {busy ? t("저장 중…") : t("{n}개 지켜보기", { n: sel.size })}
             </button>
           </div>

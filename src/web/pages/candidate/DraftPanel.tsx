@@ -1,6 +1,6 @@
 import { postLength } from "@core/post-length";
-import { useEffect, useRef, useState } from "react";
-import { Link, useBlocker } from "react-router-dom";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { channelSpec, composeLink, draftChannelSpec, submittedTitle, type Channel, type ChannelSpec, fitsBlogPost } from "@core/channels";
 import { trackLinksWithin } from "@core/links";
 import { blogHost } from "@shared/blog";
@@ -12,7 +12,6 @@ import { clipboardAvailable, copyText } from "../../lib/clipboard";
 import { postLink } from "../../lib/post-link";
 import { useAuth } from "../../lib/auth/context";
 import { linkTargets } from "../../lib/link-target";
-import { setUnsaved } from "../../lib/unsaved";
 import { dateLocale, t } from "../../i18n";
 import { localDateTime } from "../../lib/publication-time";
 import { useDraftReview } from "../../lib/useDraftReview";
@@ -20,7 +19,7 @@ import DraftEvidenceReview from "./DraftEvidenceReview";
 
 /**
  * 채널·언어 하나의 초안: 검토, 수정, 복사, 다시 쓰기, 버리기, 게시 링크 기록.
- * 수정 중 이탈은 SPA 이동(useBlocker)과 새로고침·외부 이동(beforeunload)에서 막는다.
+ * 수정 중인지는 onDirty로 알리고, 이탈은 글감 화면이 막는다(useUnsavedGuard).
  */
 
 type PublicationLink = Pick<Publication, "id" | "url" | "draftId"> & { publishedAt?: number };
@@ -191,24 +190,11 @@ export default function DraftPanel({
     !shownPublication && (editing || shown?.status !== "copied") ? (editing ? latest?.id : shown?.id) : undefined,
   );
   const unsaved = editing && (body !== (latest?.body ?? "") || title !== (latest?.title ?? ""));
-  const blocker = useBlocker(unsaved);
-  useEffect(() => {
+  // 화면의 이탈 보호가 같은 커밋에서 바뀌게 그리기 전에 알린다.
+  useLayoutEffect(() => {
     onDirty?.(unsaved);
-    setUnsaved(unsaved);
-    return () => {
-      onDirty?.(false);
-      setUnsaved(false);
-    };
+    return () => onDirty?.(false);
   }, [unsaved, onDirty]);
-  // 새로고침·외부 링크는 브라우저의 이탈 확인으로 막는다(별도 확인 창을 더 띄우면 두 번 묻게 된다).
-  useEffect(() => {
-    if (!unsaved) return;
-    const beforeLeave = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-    window.addEventListener("beforeunload", beforeLeave);
-    return () => window.removeEventListener("beforeunload", beforeLeave);
-  }, [unsaved]);
 
   useEffect(() => {
     if (editing) return;
@@ -528,13 +514,6 @@ export default function DraftPanel({
 
   return (
     <div className="card draft-card">
-      {blocker.state === "blocked" && (
-        <div className="inline-notice" role="alert">
-          <p>{t("저장하지 않은 수정 내용이 있습니다. 내용을 버리고 이동할까요?")}</p>
-          <button onClick={() => blocker.reset()}>{t("계속 수정")}</button>
-          <button onClick={() => blocker.proceed()}>{t("수정 내용 버리고 이동")}</button>
-        </div>
-      )}
       {actionError && (
         <div className="inline-notice is-error" role="alert" ref={errorNotice}>
           <span>{actionError}</span>

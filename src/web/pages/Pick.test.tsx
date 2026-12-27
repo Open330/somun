@@ -129,3 +129,66 @@ it("does not pull the user back after they moved on by themselves", async () => 
   await new Promise((r) => setTimeout(r, 1000));
   expect(screen.getByRole("status").textContent).toBe("/settings");
 });
+
+it("puts the search field right above the list, holds the list height while searching, and closes the keyboard on Enter", async () => {
+  mocks.api.mockResolvedValue([repo("me/one", 1), repo("me/two", 1)]);
+  mount();
+  const search = (await screen.findByRole("searchbox", { name: "검색" })) as HTMLInputElement;
+  const list = search.nextElementSibling!;
+  expect(list.querySelectorAll(".pick-row")).toHaveLength(2);
+  expect(list.className).toBe("");
+  search.focus();
+  fireEvent.change(search, { target: { value: "two" } });
+  expect(list.querySelectorAll(".pick-row")).toHaveLength(1);
+  expect(list.className).toBe("pick-found");
+  fireEvent.keyDown(search, { key: "Enter", isComposing: true });
+  expect(document.activeElement).toBe(search);
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(document.activeElement).not.toBe(search);
+});
+
+it("folds the filters on a phone but still names the active ones", async () => {
+  mocks.api.mockResolvedValue([repo("me/one", 1), repo("me/two", 1)]);
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  try {
+    mount();
+    const summary = (await screen.findByText("필터")).closest("summary")!;
+    expect(summary.closest("details")!.open).toBe(false);
+    expect(summary.textContent).toContain("최근 30일 갱신 · 포크 제외 · 아카이브 제외");
+    fireEvent.click(screen.getByRole("button", { name: "전체", hidden: true }));
+    expect(summary.textContent).toContain("전체 · 포크 제외");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("nudges the scroll once after the keyboard closes, not when the address bar moves", async () => {
+  const view = Object.assign(new EventTarget(), { height: 714, scale: 1 });
+  const by = vi.fn();
+  vi.stubGlobal("visualViewport", view);
+  vi.stubGlobal("innerHeight", 714);
+  vi.stubGlobal("scrollBy", by);
+  try {
+    mocks.api.mockResolvedValue([repo("me/new", 1)]);
+    const { unmount } = mount();
+    await screen.findByRole("checkbox", { name: /me\/new/ });
+    const resize = (height: number) => {
+      view.height = height;
+      view.dispatchEvent(new Event("resize"));
+    };
+    resize(674);
+    resize(714);
+    resize(411);
+    expect(by).not.toHaveBeenCalled();
+    resize(714);
+    await vi.waitFor(() => expect(by).toHaveBeenCalledTimes(2));
+    expect(by.mock.calls.reduce((sum, [to]) => sum + to.top, 0)).toBe(0);
+    resize(714);
+    unmount();
+    resize(411);
+    resize(714);
+    expect(by).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

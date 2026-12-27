@@ -758,43 +758,6 @@ describe("draft to publication", () => {
   });
 });
 
-it("blocks browser back navigation until unsaved edits are explicitly discarded", async () => {
-  const router = createMemoryRouter(
-    [
-      { path: "/before", element: createElement("p", null, "Previous page") },
-      {
-        path: "/edit",
-        element: createElement(DraftPanel, {
-          cid: 1,
-          channel: "x",
-          lang: "en",
-          langs: ["en"],
-          onLang: vi.fn(),
-          drafts: [draft],
-          busy: false,
-          onRedraft: async () => true,
-          showToast: vi.fn(),
-        }),
-      },
-    ],
-    { initialEntries: ["/before", "/edit"], initialIndex: 1 },
-  );
-  render(createElement(RouterProvider, { router }));
-  fireEvent.click(screen.getByRole("button", { name: "수정" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "초안 본문" }), { target: { value: "Keep this edit" } });
-  await act(async () => {
-    await router.navigate(-1);
-  });
-  fireEvent.click(screen.getByRole("button", { name: "계속 수정" }));
-  expect((screen.getByRole("textbox", { name: "초안 본문" }) as HTMLTextAreaElement).value).toBe("Keep this edit");
-  expect(router.state.location.pathname).toBe("/edit");
-  await act(async () => {
-    await router.navigate(-1);
-  });
-  fireEvent.click(screen.getByRole("button", { name: "수정 내용 버리고 이동" }));
-  await waitFor(() => expect(screen.getByText("Previous page")).toBeTruthy());
-});
-
 it("shows actionable evidence warnings without requiring hover", () => {
   render(
     panel([

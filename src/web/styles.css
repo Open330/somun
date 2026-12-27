@@ -470,6 +470,9 @@ details.low-score summary { cursor: pointer; color: var(--muted); font-size: 13p
 .story-meta button.ghost.sm { padding: 0 6px; font-size: 12px; }
 .inline-notice { scroll-margin: 72px 0 24px; margin: 0 0 20px; padding: 14px 18px; display: flex; align-items: center; gap: 14px; border: 1px solid var(--line); background: var(--accent-soft); border-radius: 10px; font-size: 13px; }
 .inline-notice > span { flex: 1; }
+/* 화면을 떠날지 묻는 말은 어디까지 내려가 있든 보이게 위에 붙인다. 860px 이하에서는 위쪽 메뉴 아래. */
+.leave-notice { position: sticky; top: 12px; z-index: 20; box-shadow: var(--shadow); }
+@media (max-width: 860px) { .leave-notice { top: 64px; } }
 .inline-notice.is-error { background: var(--danger-soft); }
 .inline-notice a { white-space: nowrap; }
 .state-panel { padding: 48px 24px; text-align: center; border: 1px solid var(--line); background: var(--surface); border-radius: 14px; }
@@ -761,7 +764,15 @@ button.chip { min-height: 28px; }
 .setup-card { max-width: 640px; }
 .pick-row > .pick-meta { text-align: right; white-space: nowrap; }
 @media (max-width: 640px) { .pick-row { row-gap: 4px; } .pick-row > .pick-meta { display: flex; gap: 10px; text-align: left; } }
+.pick-filters { margin-bottom: 10px; }
+.pick-filters > summary { padding: 6px 0; cursor: pointer; overflow-wrap: anywhere; }
+.pick-filters > .row { margin-top: 6px; }
+.pick-search { display: block; width: 100%; max-width: 420px; margin-bottom: 10px; scroll-margin-top: 72px; }
+/* 찾은 것이 적어도 목록 높이를 남긴다. 줄어들면 저장 줄이 따라 올라와 휴대폰 키보드 도구줄 뒤에 가린다. */
+.pick-found { min-height: 70vh; }
 .pick-save { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+/* 작은 휴대폰에서는 누를 것이 없는 저장 줄이 검색칸을 가리므로, 하나라도 고른 뒤에 붙인다. */
+@media (max-width: 640px) and (max-height: 600px) { .pick-save.is-idle { position: static; } }
 .pick-save button { flex: none; }
 .pick-save-error { color: var(--danger); overflow-wrap: anywhere; }
 /* 키보드로 옮겨 갈 때 고른 줄이 아래 저장 줄이나 위 메뉴에 가리지 않게 */
@@ -787,8 +798,8 @@ button.chip { min-height: 28px; }
 .profile-reverts { margin: 8px 0; }
 .profile-reverts ul { list-style: none; margin: 8px 0 0; padding: 0; }
 .profile-reverts li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-/* 좁은 옆 칸과 휴대폰에서는 버튼이 글 아래로 내려가 두 값을 온전한 폭으로 읽게 한다. */
-.profile-reverts li > div { flex: 1 1 220px; }
+/* 버튼은 늘 글 아래에 둔다. 이름 길이가 바뀌어도(되돌리기↔취소) 자리가 튀지 않고, 두 값을 온전한 폭으로 읽는다. */
+.profile-reverts li > div { flex: 1 0 100%; }
 .profile-reverts li button { flex: none; }
 .profile-revert-error { color: var(--danger); }
 .profile-what { margin: 0; line-height: 1.55; }
