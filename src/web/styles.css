@@ -729,6 +729,7 @@ button.chip { min-height: 28px; }
 .row.baseline { align-items: baseline; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .error-text { color: var(--danger); }
+.failure-note { margin: 6px 0 0; overflow-wrap: anywhere; }
 /* 마크·로크업·채널 아이콘 (크기에 따라 달라지는 값만 인라인) */
 .mark { display: block; flex-shrink: 0; }
 .lockup { display: inline-flex; align-items: center; }

@@ -1281,6 +1281,9 @@ export const en: Record<string, string> = {
   "연출 메모": "Director's note",
   "토큰을 만들지 못했습니다.": "Could not create the token.",
   "토큰을 폐기했습니다.": "Token revoked.",
+  "토큰을 폐기하지 못했습니다.": "Could not revoke the token.",
+  "시험 발송을 하지 못했습니다.": "Could not send the test message.",
+  "프로필을 만들지 못했습니다.": "Could not create the profile.",
   "폐기했습니다. 영상 서버에는 5분 안에 반영됩니다.": "Revoked. The video server picks this up within 5 minutes.",
   "영상 bridge": "Video bridge",
   "짧은 영상의 연출은 내 컴퓨터의 Claude Code가 합니다(본인 구독). 토큰을 만들고 somun 저장소에서 아래 명령을 실행하세요. 영상 서버에는 연결하지만 서버가 내 컴퓨터로 들어오지는 않습니다.":

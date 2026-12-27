@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { RepoProfile, RepoProfileView } from "@shared/types";
-import { fmtDate } from "../../components/ui";
+import { fmtDate, useFailure } from "../../components/ui";
 import { FIELD_LABEL, STAGE_LABEL } from "./profile-labels";
 import ProfileReverts from "./ProfileReverts";
 import { patch, post } from "../../lib/api";
@@ -44,12 +44,14 @@ function changesOf(base: Form, form: Form): Partial<RepoProfile> {
 /** 프로젝트 프로필: 정체성의 기준선. 여기 적힌 것은 "변경"으로 다시 알리지 않는다. 사용자가 고치면 재생성해도 유지된다. */
 export default function ProfileBlock({ repo, view, showToast }: { repo: string; view?: RepoProfileView; showToast: (m: string) => void }) {
   const [busy, setBusy] = useState(false);
+  const { clear, fail, noteAt } = useFailure(repo);
   const p = view?.profile;
   // 고치기를 누른 순간의 값(base)과 적는 중인 값. 초안 생성 등으로 화면을 다시 받아도 적던 내용을 덮지 않는다.
   const [edit, setEdit] = useState<{ base: Form; form: Form } | null>(null);
   const editing = edit !== null;
   const set = (next: Partial<Form>) => setEdit((e) => e && { ...e, form: { ...e.form, ...next } });
   const regen = async () => {
+    clear();
     setBusy(true);
     try {
       const r = await post<{ queued: boolean; busy?: boolean }>(`/profiles/${repo}/regenerate`);
@@ -61,7 +63,7 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
             : t("프로필을 다시 만들었습니다."),
       );
     } catch (e) {
-      showToast(`${t("실패:")} ${(e as Error).message}`);
+      fail("make", `${t("프로필을 만들지 못했습니다.")} ${(e as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -75,7 +77,13 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
         {!editing && (
           <span className="row gap-6">
             {view && (
-              <button className="ghost sm" onClick={() => setEdit({ base: formOf(p), form: formOf(p) })}>
+              <button
+                className="ghost sm"
+                onClick={() => {
+                  clear();
+                  setEdit({ base: formOf(p), form: formOf(p) });
+                }}
+              >
                 {t("고치기")}
               </button>
             )}
@@ -85,6 +93,7 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
           </span>
         )}
       </div>
+      {!editing && noteAt("make")}
       {view && view.editedFields.length > 0 && (
         <div className="inline-notice small" role="status">
           <p>{t("직접 수정한 항목: {fields}", { fields: view.editedFields.map((field) => t(FIELD_LABEL[field] ?? field)).join(", ") })}</p>
@@ -227,13 +236,14 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
               onClick={async () => {
                 const changes = changesOf(edit.base, edit.form);
                 if (!Object.keys(changes).length) return setEdit(null);
+                clear();
                 setBusy(true);
                 try {
                   await patch(`/profiles/${repo}`, changes);
                   setEdit(null);
                   showToast(t("프로필을 저장했습니다. 다음에 쓰는 초안부터 반영됩니다."));
                 } catch (err) {
-                  showToast(`${t("저장하지 못했습니다.")} ${(err as Error).message}`);
+                  fail("save", `${t("저장하지 못했습니다.")} ${(err as Error).message}`);
                 } finally {
                   setBusy(false);
                 }
@@ -241,10 +251,18 @@ export default function ProfileBlock({ repo, view, showToast }: { repo: string; 
             >
               {t("저장")}
             </button>
-            <button className="ghost" disabled={busy} onClick={() => setEdit(null)}>
+            <button
+              className="ghost"
+              disabled={busy}
+              onClick={() => {
+                clear();
+                setEdit(null);
+              }}
+            >
               {t("취소")}
             </button>
           </div>
+          {noteAt("save")}
         </div>
       )}
     </section>

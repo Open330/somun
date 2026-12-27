@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { BridgeTokenView, VideoConfigView } from "@shared/video";
-import { fmtDate } from "../components/ui";
+import { fmtDate, useFailure } from "../components/ui";
 import { api, post, useResource } from "../lib/api";
 import { copyText } from "../lib/clipboard";
 import { t } from "../i18n";
@@ -15,9 +15,11 @@ export default function VideoBridges({ showToast }: { showToast: (m: string) => 
   const [label, setLabel] = useState("");
   const [issued, setIssued] = useState<{ id: string; token: string; label: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const { clear, fail, noteAt } = useFailure(t("영상 bridge"));
   if (!cfg?.enabled) return null;
 
   const issue = async () => {
+    clear();
     setBusy(true);
     try {
       const r = await post<{ id: string; token: string; label: string }>("/video/bridges", { label: label || "bridge" });
@@ -25,19 +27,20 @@ export default function VideoBridges({ showToast }: { showToast: (m: string) => 
       setLabel("");
       reload();
     } catch (e) {
-      showToast(`${t("토큰을 만들지 못했습니다.")} ${(e as Error).message}`);
+      fail("new", `${t("토큰을 만들지 못했습니다.")} ${(e as Error).message}`);
     } finally {
       setBusy(false);
     }
   };
   const revoke = async (id: string) => {
+    clear();
     try {
       const r = await api<{ synced: boolean }>(`/video/bridges/${encodeURIComponent(id)}`, { method: "DELETE" });
       showToast(r.synced ? t("토큰을 폐기했습니다.") : t("폐기했습니다. 영상 서버에는 5분 안에 반영됩니다."));
       if (issued?.id === id) setIssued(null);
       reload();
     } catch (e) {
-      showToast((e as Error).message);
+      fail(id, `${t("토큰을 폐기하지 못했습니다.")} ${(e as Error).message}`);
     }
   };
   const command = (token: string) => `VIDEO_SERVER_URL=${cfg.bridgeUrl ?? ""} VIDEO_BRIDGE_TOKEN=${token} npm run video-bridge`;
@@ -82,6 +85,7 @@ export default function VideoBridges({ showToast }: { showToast: (m: string) => 
                   · {t("만듦 {when}", { when: fmtDate(b.createdAt) })}
                   {b.lastSeenAt ? ` · ${t("마지막 연결 {when}", { when: fmtDate(b.lastSeenAt) })}` : ""}
                 </span>
+                {noteAt(b.id)}
               </span>
               <button className="sm danger" onClick={() => void revoke(b.id)}>
                 {t("폐기")}
@@ -105,6 +109,7 @@ export default function VideoBridges({ showToast }: { showToast: (m: string) => 
           {t("토큰 만들기")}
         </button>
       </div>
+      {noteAt("new")}
     </div>
   );
 }

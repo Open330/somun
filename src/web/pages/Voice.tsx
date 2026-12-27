@@ -2,7 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { channelCatalog, channelSpec, LANGS, type Channel } from "@core/channels";
 import { SAMPLE_WORK, VOICE_PRESETS } from "@core/voice";
 import type { Example, GuideSuggestion, LearningBucket, LearningStats, SettingsView } from "@shared/types";
-import { channelLabel, ErrorState, Skeleton, Toast, relTime, useLateNotice, useToast, langLabel, REASONS } from "../components/ui";
+import {
+  channelLabel,
+  ErrorState,
+  useFailure,
+  Skeleton,
+  Toast,
+  relTime,
+  useLateNotice,
+  useToast,
+  langLabel,
+  REASONS,
+} from "../components/ui";
 import { useUnsavedGuard } from "../components/UnsavedGuard";
 import { api, del, patch, post, useResource } from "../lib/api";
 import { getLocale, t } from "../i18n";
@@ -58,6 +69,7 @@ export default function Voice() {
   const [toast, showPageToast] = useToast();
   const late = useLateNotice(t("문체"));
   const showToast = (message: string) => void (late(message) || showPageToast(message));
+  const { clear, fail, noteAt } = useFailure(t("문체"));
   const savedGuide = settings?.voice.guide;
   useEffect(() => {
     // 지침을 저장하는 동안에는 응답 뒤에 최신 지침을 직접 받아 맞춘다.
@@ -82,21 +94,23 @@ export default function Voice() {
   const own = examples.filter((e) => e.source !== "seed" && e.active).length;
   const seed = examples.filter((e) => e.source === "seed" && e.active).length;
   const voice = settings?.voice;
-  /** 요청 하나. 실패하면 조용히 넘어가지 않고 알린다. 성공 여부를 돌려준다. */
-  const act = async (fn: () => Promise<unknown>, done?: string) => {
+  /** 요청 하나. 실패하면 이유를 누른 자리(at) 옆에 남긴다. 성공 여부를 돌려준다. */
+  const act = async (at: string, fn: () => Promise<unknown>, done?: string) => {
+    clear();
     try {
       await fn();
       if (done) showToast(done);
       return true;
     } catch (err) {
-      showToast(`${t("저장하지 못했습니다.")} ${(err as Error).message}`);
+      fail(at, `${t("저장하지 못했습니다.")} ${(err as Error).message}`);
       return false;
     }
   };
-  const saveVoice = async (next: Partial<NonNullable<typeof voice>>) => {
+  const saveVoice = async (at: string, next: Partial<NonNullable<typeof voice>>) => {
     if (!voice) return false;
     // 바뀐 항목만 보낸다. 화면이 아직 받지 못한 지침(방금 승인한 제안)을 예전 값으로 덮지 않는다.
     return act(
+      at,
       () => patch("/settings", { voice: { ...next, chosenAt: voice.chosenAt ?? Date.now() } }),
       t("문체를 저장했습니다. 다음 초안부터 적용됩니다."),
     );
@@ -118,6 +132,7 @@ export default function Voice() {
       if (!voice || !edit) return;
       const { base, text } = edit;
       const done = await act(
+        "guide",
         () => patch("/settings", { voice: { guide: text, chosenAt: voice.chosenAt ?? Date.now() }, guideBase: base }),
         t("문체를 저장했습니다. 다음 초안부터 적용됩니다."),
       );
@@ -173,10 +188,11 @@ export default function Voice() {
             <div className="presets">
               {VOICE_PRESETS.map((p) => (
                 <div key={p.id} className={`preset ${voice.preset === p.id ? "on" : ""}`}>
-                  <button className="preset-pick" onClick={() => void saveVoice({ preset: p.id })}>
+                  <button className="preset-pick" onClick={() => void saveVoice(p.id, { preset: p.id })}>
                     <b>{t(p.name)}</b>
                     <span>{t(p.description)}</span>
                   </button>
+                  {noteAt(p.id)}
                   <div className="preset-sample">{p.sample[sampleLang]}</div>
                   <button className="ghost sm" onClick={() => setOpenSample(openSample === p.id ? null : p.id)}>
                     {openSample === p.id ? t("지침 닫기") : t("지침 보기")}
@@ -210,13 +226,18 @@ export default function Voice() {
             )}
             <div className="row between wrap gap-8 mt-8">
               <label className="row small gap-6 use-examples-toggle">
-                <input type="checkbox" checked={voice.useExamples} onChange={(ev) => void saveVoice({ useExamples: ev.target.checked })} />{" "}
+                <input
+                  type="checkbox"
+                  checked={voice.useExamples}
+                  onChange={(ev) => void saveVoice("guide", { useExamples: ev.target.checked })}
+                />{" "}
                 {t("내가 복사한 글을 문체 예시로 프롬프트에 붙이기")}
               </label>
               <button className="primary" disabled={!guideDirty || busy === "guide"} onClick={() => void saveGuide()}>
                 {t("지침 저장")}
               </button>
             </div>
+            {noteAt("guide")}
           </div>
         </div>
       )}
@@ -236,15 +257,16 @@ export default function Voice() {
                   <div className="tiny muted">
                     {t(CAT_LABEL[g.category] ?? g.category)} · {t("{n}번 관찰 · 마지막 {when}", { n: g.count, when: relTime(g.updatedAt) })}
                   </div>
+                  {noteAt(`s${g.id}`)}
                 </div>
                 <span className="toolbar">
                   <button
                     className="sm primary"
-                    onClick={() => void act(() => post(`/suggestions/${g.id}/accept`), t("지침에 추가했습니다."))}
+                    onClick={() => void act(`s${g.id}`, () => post(`/suggestions/${g.id}/accept`), t("지침에 추가했습니다."))}
                   >
                     {t("지침에 추가")}
                   </button>
-                  <button className="ghost sm" onClick={() => void act(() => post(`/suggestions/${g.id}/dismiss`))}>
+                  <button className="ghost sm" onClick={() => void act(`s${g.id}`, () => post(`/suggestions/${g.id}/dismiss`))}>
                     {t("무시")}
                   </button>
                 </span>
@@ -326,6 +348,7 @@ export default function Voice() {
                 void saving("example", async () => {
                   if (
                     await act(
+                      "add",
                       () =>
                         post("/examples", { channel: draft.channel, lang: draft.lang, title: draft.title || undefined, body: draft.body }),
                       t("추가했습니다"),
@@ -339,6 +362,7 @@ export default function Voice() {
             >
               {t("추가")}
             </button>
+            {noteAt("add")}
           </div>
         </div>
       )}
@@ -380,12 +404,16 @@ export default function Voice() {
                   {e.title ? `${e.title} — ` : ""}
                   {e.body}
                 </div>
+                {noteAt(`e${e.id}`)}
               </div>
               <div className="toolbar">
-                <button className="ghost sm" onClick={() => void act(() => post(`/examples/${e.id}/active`, { active: !e.active }))}>
+                <button
+                  className="ghost sm"
+                  onClick={() => void act(`e${e.id}`, () => post(`/examples/${e.id}/active`, { active: !e.active }))}
+                >
                   {e.active ? t("끄기") : t("켜기")}
                 </button>
-                <button className="ghost sm danger" onClick={() => void act(() => del(`/examples/${e.id}`))}>
+                <button className="ghost sm danger" onClick={() => void act(`e${e.id}`, () => del(`/examples/${e.id}`))}>
                   {t("삭제")}
                 </button>
               </div>

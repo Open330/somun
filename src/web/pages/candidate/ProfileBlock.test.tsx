@@ -4,8 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RepoProfileView } from "@shared/types";
 import ProfileBlock from "./ProfileBlock";
 
-const mocks = vi.hoisted(() => ({ patch: vi.fn() }));
-vi.mock("../../lib/api", () => ({ patch: mocks.patch, post: vi.fn() }));
+const mocks = vi.hoisted(() => ({ patch: vi.fn(), post: vi.fn() }));
+vi.mock("../../lib/api", () => ({ patch: mocks.patch, post: mocks.post }));
 
 /** 서버에서 다시 받은 것처럼 내용은 같고 객체는 새것이다. */
 const view = (audience = "Developers"): RepoProfileView => ({
@@ -72,4 +72,20 @@ it("keeps the form open with the text when saving fails", async () => {
   fireEvent.click(screen.getByRole("button", { name: "저장" }));
   await waitFor(() => expect((screen.getByRole("button", { name: "저장" }) as HTMLButtonElement).disabled).toBe(false));
   expect(field("누구를 위한 것인가").value).toBe("팀");
+});
+
+it("keeps the reason beside the button until the next try", async () => {
+  render(block());
+  mocks.post.mockRejectedValueOnce(new Error("한도를 넘었습니다."));
+  fireEvent.click(screen.getByRole("button", { name: "다시 생성" }));
+  await screen.findByText("프로필을 만들지 못했습니다. 한도를 넘었습니다.");
+  fireEvent.click(screen.getByRole("button", { name: "고치기" }));
+  expect(screen.queryByText(/만들지 못했습니다/)).toBeNull();
+  fireEvent.change(field("무엇인가"), { target: { value: "새 설명" } });
+  mocks.patch.mockRejectedValueOnce(new Error("끊겼습니다."));
+  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+  await screen.findByText("저장하지 못했습니다. 끊겼습니다.");
+  expect(field("무엇인가").value).toBe("새 설명");
+  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(screen.queryByText(/저장하지 못했습니다/)).toBeNull());
 });
