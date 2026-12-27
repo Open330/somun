@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { ConnectorsView, Source } from "@shared/types";
 import { blogAddress } from "@shared/blog";
-import { ErrorState, mustHide, Skeleton, StaleNotice, relTime, useLateNotice } from "../components/ui";
+import { ErrorState, mustHide, Skeleton, StaleNotice, relTime, useLateNotice, useShowNotice } from "../components/ui";
 import { del, post, useResource } from "../lib/api";
 import { collectError, collectOutcome, collectStarted, type CollectResponse } from "../lib/collect";
 import { t } from "../i18n";
@@ -100,9 +100,11 @@ export default function Connectors() {
   const [targets, setTargets] = useState("");
   const [feed, setFeed] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, showNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  // here: 누른 자리에서 결과가 보이는 성공. 맨 위 안내로 화면을 옮기지 않는다.
+  const [notice, showNotice] = useState<{ text: string; error?: boolean; here?: boolean } | null>(null);
+  const noticeBox = useShowNotice(notice?.here ? null : notice);
   const late = useLateNotice(t("연결 관리"));
-  const setNotice = (next: { text: string; error?: boolean } | null) => {
+  const setNotice = (next: typeof notice) => {
     if (!next || !late(next.text)) showNotice(next);
   };
   const refresh = () => {
@@ -115,7 +117,7 @@ export default function Connectors() {
     try {
       await action();
       refresh();
-      setNotice({ text: message });
+      setNotice({ text: message, here: true });
     } catch (err) {
       setNotice({ text: `${t("연결을 변경하지 못했습니다.")} ${(err as Error).message}`, error: true });
     } finally {
@@ -157,7 +159,7 @@ export default function Connectors() {
         )}
       </header>
       {notice && (
-        <div className={`inline-notice ${notice.error ? "is-error" : ""}`} role={notice.error ? "alert" : "status"}>
+        <div className={`inline-notice ${notice.error ? "is-error" : ""}`} role={notice.error ? "alert" : "status"} ref={noticeBox}>
           <span>{notice.text}</span>
           {!notice.error && <Link to="/">{t("글감으로 이동")} →</Link>}
         </div>
@@ -293,7 +295,7 @@ export default function Connectors() {
                 <div>
                   <div className="row wrap">
                     <b>{source.targets.join(", ") || t("저장소 선택이 필요해요")}</b>
-                    <span className={`badge ${source.enabled ? "ok" : "outline"}`}>{source.enabled ? t("수집 켜짐") : t("일시 중지")}</span>
+                    <span className={`badge ${source.enabled ? "ok" : "outline"}`}>{source.enabled ? t("수집 켜짐") : t("수집 꺼짐")}</span>
                   </div>
                   <p className="tiny muted">
                     {source.kind === "blog" ? t("블로그") : "GitHub"} ·{" "}

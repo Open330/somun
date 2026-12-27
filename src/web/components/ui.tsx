@@ -496,6 +496,13 @@ export function clearToastTop(toast: Box, taken: Box[], viewHeight: number, ceil
   return null;
 }
 
+/** 지금 눈에 보이는 화면의 위아래 끝. 휴대폰 키보드가 올라와도 innerHeight는 그대로라 알림이 키보드 뒤에 숨는다. 손으로 확대한 동안에는 따라가지 않는다. */
+function visibleRange(): { top: number; bottom: number } {
+  const view = window.visualViewport;
+  if (!view || view.scale !== 1) return { top: 0, bottom: window.innerHeight };
+  return { top: Math.max(0, view.offsetTop), bottom: Math.min(window.innerHeight, view.offsetTop + view.height) };
+}
+
 const TOAST_CHECK_MS = 100;
 export function Toast({ msg }: { msg: string | null }) {
   const box = useRef<HTMLDivElement>(null);
@@ -509,10 +516,14 @@ export function Toast({ msg }: { msg: string | null }) {
         .map((x) => x.getBoundingClientRect())
         .filter((r) => r.width > 0 && r.height > 0);
       const now = el.getBoundingClientRect();
-      if (!first && !taken.some((r) => overlaps(now, r))) return;
+      const { top: ceiling, bottom } = visibleRange();
+      if (!first && now.bottom <= bottom && !taken.some((r) => overlaps(now, r))) return;
       el.style.top = el.style.bottom = "";
       const bar = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
-      const top = clearToastTop(el.getBoundingClientRect(), taken, window.innerHeight, Math.max(0, bar));
+      const usual = el.getBoundingClientRect();
+      const top =
+        clearToastTop(usual, taken, bottom, Math.max(ceiling, bar)) ??
+        (usual.bottom > bottom ? Math.max(ceiling, bottom - TOAST_GAP - (usual.bottom - usual.top)) : null);
       if (top === null) return;
       el.style.top = `${top}px`;
       el.style.bottom = "auto";
@@ -551,6 +562,15 @@ export function useToast(): [string | null, (m: string) => void] {
   }, []);
   useEffect(() => () => clearTimeout(timer.current), []);
   return [msg, show];
+}
+
+/** 버튼은 아래에, 결과 안내는 화면 맨 위에 있을 때 쓴다. 안내가 화면 밖이면 보이는 곳까지 올린다(이미 보이면 움직이지 않는다). */
+export function useShowNotice(notice: object | string | null) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (notice) box.current?.scrollIntoView?.({ block: "nearest" });
+  }, [notice]);
+  return box;
 }
 
 /** 화면을 떠난 뒤 온 결과를 알리는 앱 전체 알림. 화면 안의 결과는 그 화면의 useToast로 보인다. */
