@@ -70,6 +70,8 @@ export default function Pick() {
     if (settings && auto === null) setAuto(settings.watch.mode === "auto");
   }, [settings, auto]);
 
+  const [wide] = useState(() => window.matchMedia?.("(min-width: 641px)").matches ?? true);
+
   const visible = useMemo(() => {
     if (!repos) return [];
     const since = recent ? Date.now() - recent * DAY : 0;
@@ -90,6 +92,14 @@ export default function Pick() {
       else n.add(name);
       return n;
     });
+  const conditions = [
+    recent ? t("최근 {n}일 갱신", { n: recent }) : t("전체"),
+    minStars > 0 && `${t("스타 ≥")} ${minStars}`,
+    hideForks && t("포크 제외"),
+    hideArchived && t("아카이브 제외"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const allVisible = visible.length > 0 && visible.every((r) => sel.has(r.fullName));
 
   async function save() {
@@ -173,49 +183,55 @@ export default function Pick() {
             </p>
           </div>
 
-          <div className="row wrap gap-8 mb-10">
-            <div className="tabs m-0">
-              {([7, 30, 90, 0] as Recent[]).map((d) => (
-                <button key={d} className={`sm ${recent === d ? "active" : ""}`} onClick={() => setRecent(d)}>
-                  {d ? t("최근 {n}일 갱신", { n: d }) : t("전체")}
-                </button>
-              ))}
+          {/* 휴대폰에서는 접어 둔다. 펼쳐 두면 처음 열었을 때 검색칸이 아래 저장 줄 뒤로 밀린다. 접어도 지금 조건은 보인다. */}
+          <details className="pick-filters" open={wide}>
+            <summary className="small">
+              <b>{t("필터")}</b> <span className="muted">{conditions}</span>
+              <span className="tiny muted">
+                {t("{shown}/{total}개 표시 · {selected}개 선택", { shown: visible.length, total: repos.length, selected: sel.size })}
+              </span>
+            </summary>
+            <div className="row wrap gap-8">
+              <div className="tabs m-0">
+                {([7, 30, 90, 0] as Recent[]).map((d) => (
+                  <button key={d} className={`sm ${recent === d ? "active" : ""}`} onClick={() => setRecent(d)}>
+                    {d ? t("최근 {n}일 갱신", { n: d }) : t("전체")}
+                  </button>
+                ))}
+              </div>
+              <label className="row small gap-6">
+                {t("스타 ≥")}{" "}
+                <input
+                  type="number"
+                  min={0}
+                  value={minStars}
+                  onChange={(ev) => setMinStars(Number(ev.target.value) || 0)}
+                  className="num-input"
+                />
+              </label>
+              <label className="row small gap-6">
+                <input type="checkbox" checked={hideForks} onChange={(ev) => setHideForks(ev.target.checked)} /> {t("포크 제외")}
+              </label>
+              <label className="row small gap-6">
+                <input type="checkbox" checked={hideArchived} onChange={(ev) => setHideArchived(ev.target.checked)} /> {t("아카이브 제외")}
+              </label>
+              <button
+                className="ghost sm"
+                onClick={() =>
+                  setSel((s) => {
+                    const n = new Set(s);
+                    for (const r of visible) {
+                      if (allVisible) n.delete(r.fullName);
+                      else n.add(r.fullName);
+                    }
+                    return n;
+                  })
+                }
+              >
+                {allVisible ? t("표시된 것 모두 해제") : t("표시된 것 모두 선택")}
+              </button>
             </div>
-            <label className="row small gap-6">
-              {t("스타 ≥")}{" "}
-              <input
-                type="number"
-                min={0}
-                value={minStars}
-                onChange={(ev) => setMinStars(Number(ev.target.value) || 0)}
-                className="num-input"
-              />
-            </label>
-            <label className="row small gap-6">
-              <input type="checkbox" checked={hideForks} onChange={(ev) => setHideForks(ev.target.checked)} /> {t("포크 제외")}
-            </label>
-            <label className="row small gap-6">
-              <input type="checkbox" checked={hideArchived} onChange={(ev) => setHideArchived(ev.target.checked)} /> {t("아카이브 제외")}
-            </label>
-            <span className="tiny muted">
-              {t("{shown}/{total}개 표시 · {selected}개 선택", { shown: visible.length, total: repos.length, selected: sel.size })}
-            </span>
-            <button
-              className="ghost sm"
-              onClick={() =>
-                setSel((s) => {
-                  const n = new Set(s);
-                  for (const r of visible) {
-                    if (allVisible) n.delete(r.fullName);
-                    else n.add(r.fullName);
-                  }
-                  return n;
-                })
-              }
-            >
-              {allVisible ? t("표시된 것 모두 해제") : t("표시된 것 모두 선택")}
-            </button>
-          </div>
+          </details>
 
           {/* 휴대폰은 키보드가 화면 절반을 가린다. 찾은 저장소가 바로 아래 보이도록 검색칸을 목록에 붙이고, Enter로 키보드를 닫는다. */}
           <input

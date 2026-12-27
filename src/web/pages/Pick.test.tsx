@@ -146,3 +146,18 @@ it("puts the search field right above the list, holds the list height while sear
   fireEvent.keyDown(search, { key: "Enter" });
   expect(document.activeElement).not.toBe(search);
 });
+
+it("folds the filters on a phone but still names the active ones", async () => {
+  mocks.api.mockResolvedValue([repo("me/one", 1), repo("me/two", 1)]);
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  try {
+    mount();
+    const summary = (await screen.findByText("필터")).closest("summary")!;
+    expect(summary.closest("details")!.open).toBe(false);
+    expect(summary.textContent).toContain("최근 30일 갱신 · 포크 제외 · 아카이브 제외");
+    fireEvent.click(screen.getByRole("button", { name: "전체", hidden: true }));
+    expect(summary.textContent).toContain("전체 · 포크 제외");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
