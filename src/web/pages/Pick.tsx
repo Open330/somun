@@ -240,7 +240,13 @@ export default function Pick() {
               )}
               {visible.map((r) => (
                 <label key={r.fullName} className="pick-row">
-                  <input type="checkbox" checked={sel.has(r.fullName)} onChange={() => toggle(r.fullName)} />
+                  <input
+                    type="checkbox"
+                    checked={sel.has(r.fullName)}
+                    onChange={() => toggle(r.fullName)}
+                    // Tab으로 옮긴 줄이 저장 줄 뒤에 숨지 않게 한다. Safari는 포커스를 옮길 때 scroll-margin을 늘 지키지는 않는다.
+                    onFocus={(ev) => ev.currentTarget.matches(":focus-visible") && ev.currentTarget.scrollIntoView({ block: "nearest" })}
+                  />
                   <div className="min-w-0">
                     <div className="row baseline gap-8">
                       <b className="ellipsis">{r.fullName}</b>
