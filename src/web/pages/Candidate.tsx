@@ -23,6 +23,7 @@ import {
   useShowNotice,
 } from "../components/ui";
 import { GenerationStatus } from "../components/GenerationStatus";
+import { useUnsavedGuard } from "../components/UnsavedGuard";
 import { post, useResource } from "../lib/api";
 import DraftPanel from "./candidate/DraftPanel";
 import ProfileBlock from "./candidate/ProfileBlock";
@@ -54,6 +55,9 @@ export default function Candidate() {
   const [jobs, setJobs] = useState<JobProgress[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState(false);
+  const [profileUnsaved, setProfileUnsaved] = useState(false);
+  // 초안은 주소의 ?draft만 바뀌어도 사라지고, 프로필 칸은 글감을 옮길 때 사라진다.
+  const leaveNotice = useUnsavedGuard(unsaved || profileUnsaved, unsaved);
   const [generationNotice, showGenerationNotice] = useState<{ text: string; error?: boolean; channels?: boolean } | null>(null);
   const generationBox = useShowNotice(generationNotice?.error ? generationNotice : null);
   const preparing = jobs.some((job) => job.candidateId === cid && (job.status === "pending" || job.status === "claimed"));
@@ -229,6 +233,7 @@ export default function Candidate() {
 
   return (
     <>
+      {leaveNotice}
       {error && <StaleNotice onRetry={reload} />}
       <div className="cand-head">
         <div className="row wrap tiny muted mb-8">
@@ -512,8 +517,8 @@ export default function Candidate() {
           {!isBlog && (
             <details className="context-details">
               <summary>{t("프로젝트 배경과 문체 참고")}</summary>
-              {/* 저장소가 바뀌면 새로 연다. 적던 내용이 다른 저장소로 저장되지 않게 한다. */}
-              <ProfileBlock key={c.repo} repo={c.repo} view={profile} showToast={tell} />
+              {/* 글감이 바뀌면 새로 연다. 적던 내용이 다른 저장소로 저장되거나, 버리고 옮긴 뒤에 남지 않게 한다. */}
+              <ProfileBlock key={`${cid}:${c.repo}`} repo={c.repo} view={profile} showToast={tell} onDirty={setProfileUnsaved} />
             </details>
           )}
           <section className="side-block">

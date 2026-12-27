@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { RepoProfile, RepoProfileView } from "@shared/types";
 import { fmtDate, useFailure } from "../../components/ui";
 import { FIELD_LABEL, STAGE_LABEL } from "./profile-labels";
@@ -42,13 +42,28 @@ function changesOf(base: Form, form: Form): Partial<RepoProfile> {
 }
 
 /** 프로젝트 프로필: 정체성의 기준선. 여기 적힌 것은 "변경"으로 다시 알리지 않는다. 사용자가 고치면 재생성해도 유지된다. */
-export default function ProfileBlock({ repo, view, showToast }: { repo: string; view?: RepoProfileView; showToast: (m: string) => void }) {
+export default function ProfileBlock({
+  repo,
+  view,
+  showToast,
+  onDirty,
+}: {
+  repo: string;
+  view?: RepoProfileView;
+  showToast: (m: string) => void;
+  onDirty?: (dirty: boolean) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const { clear, fail, noteAt } = useFailure(repo);
   const p = view?.profile;
   // 고치기를 누른 순간의 값(base)과 적는 중인 값. 초안 생성 등으로 화면을 다시 받아도 적던 내용을 덮지 않는다.
   const [edit, setEdit] = useState<{ base: Form; form: Form } | null>(null);
   const editing = edit !== null;
+  const unsaved = edit !== null && Object.keys(changesOf(edit.base, edit.form)).length > 0;
+  useLayoutEffect(() => {
+    onDirty?.(unsaved);
+    return () => onDirty?.(false);
+  }, [unsaved, onDirty]);
   const set = (next: Partial<Form>) => setEdit((e) => e && { ...e, form: { ...e.form, ...next } });
   const regen = async () => {
     clear();
