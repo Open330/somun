@@ -134,6 +134,10 @@ export function setCandidateStatus(ctx: AppContext, ownerId: string, id: number,
     ctx.db.update(schema.judgments).set({ overriddenDecision: null, overrideReason: null }).where(eq(schema.judgments.id, judgment.id)).run();
     ctx.db.delete(schema.feedback).where(and(eq(schema.feedback.ownerId, ownerId), eq(schema.feedback.targetType, "judgment"), eq(schema.feedback.targetId, String(judgment.id)), eq(schema.feedback.note, DEFERRED_BY_EDITOR))).run();
   }
+  // 이미 쓰고 있던 초안이 끝나면서 보류를 풀지 않게 한다. 보류한 뒤 새로 요청한 초안은 표시가 없어 검수 대기로 간다.
+  const writing = ctx.db.select({ id: schema.llmJobs.id, meta: schema.llmJobs.meta }).from(schema.llmJobs)
+    .where(and(eq(schema.llmJobs.ownerId, ownerId), eq(schema.llmJobs.candidateId, id), eq(schema.llmJobs.kind, "draft"), inArray(schema.llmJobs.status, ["pending", "claimed"]))).all();
+  for (const job of writing) if (Boolean(job.meta?.deferred) !== (status === "deferred")) ctx.db.update(schema.llmJobs).set({ meta: { ...job.meta, deferred: status === "deferred" } }).where(eq(schema.llmJobs.id, job.id)).run();
   ctx.db.update(schema.candidates).set({ status, updatedAt: Date.now() }).where(eq(schema.candidates.id, id)).run();
   emit(ctx, ownerId, { resource: "candidates", id });
 }

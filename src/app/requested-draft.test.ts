@@ -58,6 +58,53 @@ it("does not move the story to deferred while the requested draft is still being
   expect(candidate().status).toBe("judged");
 });
 
+const setStatus = (status: string) => request(`/api/candidates/${cid}/status`, { status });
+/** 분석까지 끝나고 초안만 남은 상태. */
+const untilDraft = async () => { await prepare(); await processServerJob(ctx); await processServerJob(ctx); };
+
+it.each([[0, "ask"], [1, "defer"], [2, "draft"]])("keeps the story deferred when a requested draft finishes afterwards (score %i, %s)", async (value, expected) => {
+  score = value;
+  await untilDraft();
+  expect([decision(), candidate().status, drafts()]).toEqual([expected, "judged", []]);
+  expect((await setStatus("deferred")).status).toBe(204);
+  await run();
+  expect([drafts(), candidate().status]).toEqual([["x:ko"], "deferred"]);
+});
+
+it("keeps the story deferred after \"write a draft anyway\", and when another draft already exists", async () => {
+  score = 1;
+  await request("/api/candidates/judge", { ids: [cid] });
+  await run();
+  const write = (lang: string) => request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang }] });
+  await request(`/api/candidates/${cid}/override`, { decision: "draft", reason: "other", note: "manual draft request" });
+  expect((await write("ko")).status).toBe(202);
+  await setStatus("deferred");
+  await run();
+  expect([drafts(), candidate().status]).toEqual([["x:ko"], "deferred"]);
+  await setStatus("drafted");
+  expect((await write("en")).status).toBe(202);
+  await setStatus("deferred");
+  await run();
+  expect([drafts(), candidate().status]).toEqual([["x:ko", "x:en"], "deferred"]);
+  // 보류한 뒤 새로 요청한 초안은 검수 대기로 간다.
+  expect((await write("ko")).status).toBe(202);
+  await run();
+  expect(candidate().status).toBe("drafted");
+});
+
+it("sends the running draft to review when the deferral was lifted or the same draft was asked for again", async () => {
+  await untilDraft();
+  await setStatus("deferred");
+  await setStatus("judged");
+  await run();
+  expect(candidate().status).toBe("drafted");
+  queueStep(ctx, "local", "draft", cid, "x", "ko");
+  await setStatus("deferred");
+  queueStep(ctx, "local", "draft", cid, "x", "ko");
+  await run();
+  expect(candidate().status).toBe("drafted");
+});
+
 it("writes the draft even if the only enabled channel is a launch channel the judge did not suggest", async () => {
   updateSettings(ctx, "local", { channelLangs: { x: [], show_gn: ["ko"] } });
   score = 2;
