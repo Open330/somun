@@ -447,8 +447,11 @@ export function Menu({
         ⋯
       </button>
       {error && (
-        <span className="menu-error" role="alert">
-          {error}
+        <span className="menu-error">
+          <span role="alert">{error}</span>
+          <button className="ghost sm" onClick={() => setError(null)}>
+            {t("닫기")}
+          </button>
         </span>
       )}
       {open && (
