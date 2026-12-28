@@ -227,19 +227,20 @@ export default function Candidate() {
       setBusy(null);
     }
   };
+  // 제목 다시 짓기 요청은 블로그 제목 후보만 다시 만든다(서버도 다른 채널을 거절한다).
+  const retitleLang = (e as { retitle?: unknown }).retitle ? (data.drafts.find((d) => d.purpose === "retitle")?.lang ?? "ko") : undefined;
+  const enabledNow = retitleLang
+    ? [{ channel: "blog" as Channel, lang: retitleLang }]
+    : enabledTargets(settings?.channelLangs ?? {}, settings?.customChannels);
+  const redraftable = enabledNow.filter((x) => rewritable(targetKey(x.channel, x.lang)));
+  // 보관한 글감은 복원해야 쓸 수 있다. 켜 둔 채널이 없을 때는 눌러서 채널을 고르라는 안내를 볼 수 있게 둔다.
+  const canRedraftAll = c.status !== "dropped" && (redraftable.length > 0 || !enabledNow.length);
   const redraftAll = () => {
-    // 제목 다시 짓기 요청은 블로그 제목 후보만 다시 만든다(서버도 다른 채널을 거절한다).
-    const retitleLang = (e as { retitle?: unknown }).retitle
-      ? (data?.drafts?.find((d) => d.purpose === "retitle")?.lang ?? "ko")
-      : undefined;
-    const targets = retitleLang
-      ? [{ channel: "blog" as Channel, lang: retitleLang }]
-      : enabledTargets(settings?.channelLangs ?? {}, settings?.customChannels).filter((x) => rewritable(targetKey(x.channel, x.lang)));
-    if (!targets.length) {
+    if (!redraftable.length) {
       setGenerationNotice({ text: t("초안을 만들 채널과 언어를 먼저 선택해 주세요."), error: true, channels: true });
       return Promise.resolve(false);
     }
-    return redraft(targets);
+    return redraft(redraftable);
   };
 
   return (
@@ -319,21 +320,24 @@ export default function Candidate() {
             <Menu
               subject={`${c.status}:${j?.id ?? ""}:${j?.overriddenDecision ?? ""}`}
               items={[
-                {
-                  label: busy === "judge" ? t("판단 중…") : t("다시 분석하기"),
-                  onClick: async () => {
-                    if (!canGenerate()) return;
-                    setBusy("judge");
-                    try {
-                      await decide("rejudge", undefined, t("분석을 접수했습니다. 생성 진행 상태를 확인해 주세요."));
-                    } finally {
-                      setBusy(null);
-                    }
-                  },
-                },
-                ...(data.nothingToAnnounce && !data.nothingToAnnounce.rewritable.length
+                // 발행하거나 보관한 글감은 서버가 다시 분석하지 않는다.
+                ...(["dropped", "published"].includes(c.status)
                   ? []
-                  : [{ label: t("모든 채널 다시 쓰기"), onClick: redraftAll }]),
+                  : [
+                      {
+                        label: busy === "judge" ? t("판단 중…") : t("다시 분석하기"),
+                        onClick: async () => {
+                          if (!canGenerate()) return;
+                          setBusy("judge");
+                          try {
+                            await decide("rejudge", undefined, t("분석을 접수했습니다. 생성 진행 상태를 확인해 주세요."));
+                          } finally {
+                            setBusy(null);
+                          }
+                        },
+                      },
+                    ]),
+                ...(canRedraftAll ? [{ label: t("모든 채널 다시 쓰기"), onClick: redraftAll }] : []),
                 {
                   label: t("보류"),
                   onClick: () => decide("status", { status: "deferred" }, t("보류했습니다")),
@@ -369,7 +373,7 @@ export default function Candidate() {
                 {j.overriddenDecision ? ` · ${t("수동")} ${j.overriddenDecision}` : ""}
               </span>
             </div>
-            {nothingNew && !preparing && j.purpose !== "introduction" && !data.drafts.some((draft) => draft.status !== "dropped") && (
+            {nothingNew && !preparing && j.purpose !== "introduction" && !data.drafts.length && (
               <p className="small muted">
                 {allUnverified
                   ? t("점수와 관계없이, 찾은 변경의 수치를 원자료에서 확인하지 못해 초안을 쓰지 않았습니다.")
@@ -580,7 +584,7 @@ export default function Candidate() {
                 <summary>{t("원자료에서 확인하지 못해 뺀 요약 {n}개", { n: e.unverifiedHighlights.length })}</summary>
                 <p className="tiny muted">
                   {t(
-                    "요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다. 맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적은 뒤 다시 분석해 주세요.",
+                    "요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다. 맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적고 새 변경을 가져온 뒤 다시 분석해 주세요.",
                   )}
                 </p>
                 <ul className="hl small">

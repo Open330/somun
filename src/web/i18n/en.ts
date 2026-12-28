@@ -548,10 +548,11 @@ export const en: Record<string, string> = {
   "찾은 변경의 수치를 원자료에서 확인하지 못해 {target} 변경 소식은 쓸 수 없습니다.":
     "The numbers in the changes we found aren't in the raw material, so an update for {target} can’t be written.",
   "서비스를 소개하는 글은 지금 쓸 수 있습니다.": "You can write a post that introduces the service now.",
-  "서비스를 소개하는 글을 쓰려면 먼저 글감을 복원해 주세요.": "To write a post that introduces the service, restore this story first.",
+  "보관한 글감입니다. 초안을 쓰려면 먼저 글감을 복원해 주세요.": "This story is archived. Restore it before writing a draft.",
+  "보관한 글감입니다. 다시 쓰려면 먼저 글감을 복원해 주세요.": "This story is archived. Restore it before rewriting the draft.",
   "새 변경이 모이면 ⋯ 메뉴의 ‘다시 분석하기’를 눌러 주세요.": "When new changes come in, choose “Analyze again” in the ⋯ menu.",
-  "원자료에 수치를 적은 뒤 ⋯ 메뉴의 ‘다시 분석하기’를 눌러 주세요.":
-    "Add the numbers to the raw material, then choose “Analyze again” in the ⋯ menu.",
+  "원자료에 수치를 적었다면 글감 목록에서 ‘새 변경 가져오기’를 눌러 주세요.":
+    "If you added the numbers to the raw material, choose “Collect new changes” in the story list.",
   "새로 알릴 변경이 없어 지금은 다시 쓸 수 없습니다. 직접 고치려면 ‘수정’을 눌러 주세요.":
     "There is no new change to announce, so this draft can’t be rewritten now. To change it yourself, choose “Edit”.",
   "다이제스트를 만드는 중입니다.": "Building the digest.",
@@ -560,8 +561,8 @@ export const en: Record<string, string> = {
   "글을 정리했지만 알릴 만한 요점을 찾지 못했습니다.": "We went through the post but found no key point worth sharing.",
   "원자료에서 확인하지 못해 뺀 요약 {n}개":
     "{n} {n|summary|summaries} dropped because {n|it|they} couldn't be verified in the raw material",
-  "요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다. 맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적은 뒤 다시 분석해 주세요.":
-    "The summary had numbers not found in the raw material, so it wasn't passed to judgment or drafting. If it's correct, add the numbers to the raw material (release notes, etc.) and analyze again.",
+  "요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다. 맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적고 새 변경을 가져온 뒤 다시 분석해 주세요.":
+    "The summary had numbers not found in the raw material, so it wasn't passed to judgment or drafting. If it's correct, add the numbers to the raw material (release notes, etc.), collect new changes, and analyze again.",
   "에이전트 세션 요약": "Agent session summary",
   "이 저장소에서 이미 다룬 변경 {n}개 · 발행 {published}개":
     "{n} {n|change|changes} already covered in this repository · {published} published",

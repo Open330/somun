@@ -150,7 +150,11 @@ it("tells the page exactly which drafts can be rewritten when there is nothing t
     }
     ctx.db.delete(schema.llmJobs).where(eq(schema.llmJobs.kind, "draft")).run();
   };
-  await check([own]);
+  for (const status of ["new", "judged", "drafted", "deferred", "published", "dropped"]) {
+    ctx.db.update(schema.candidates).set({ status }).where(eq(schema.candidates.id, cid)).run();
+    await check(status === "dropped" ? [] : [own]);
+  }
+  ctx.db.update(schema.candidates).set({ status: "drafted" }).where(eq(schema.candidates.id, cid)).run();
   const draft = ctx.db.select().from(schema.drafts).get()!;
   ctx.db.update(schema.drafts).set({ status: "dropped" }).run();
   await check([]);

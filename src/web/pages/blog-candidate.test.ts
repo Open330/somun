@@ -181,8 +181,9 @@ describe("when there is no change to announce", () => {
     resources.delete("/jobs/status?candidateId=1");
     open([], [], {}, { purpose: "introduction" });
     expect(why()).toBeUndefined();
+    // 썼다가 버린 글감에 "쓰지 않았다"고 하지 않는다.
     open([], [{ ...draft, status: "dropped" }]);
-    expect(why()).toBeTruthy();
+    expect(why()).toBeUndefined();
   });
 
   it("points to what helps in each state", () => {
@@ -190,13 +191,28 @@ describe("when there is no change to announce", () => {
     open([]);
     expect(text()).toContain("새 변경이 모이면");
     open([], [], { evidence: { ...story.evidence, unverifiedHighlights: [{ text: "90% 빨라짐", numbers: ["90"] }] } });
-    expect(text()).toContain("원자료에 수치를 적은 뒤");
+    expect(text()).toContain("새 변경 가져오기");
     expect(why()).toContain("수치를 원자료에서 확인하지 못해");
     open([], [], { status: "published" });
     expect(text()).not.toContain("다시 분석하기");
-    open([], [], { status: "dropped" });
-    expect(text()).toContain("먼저 글감을 복원해 주세요");
-    expect(text()).not.toContain("서비스 처음 소개하기");
+    expect(screen.queryByText("다시 분석하기")).toBeNull();
+  });
+
+  it("asks to restore an archived story instead of offering drafts the server refuses", () => {
+    const intro = { ...draft, purpose: "introduction" };
+    for (const rewritable of [undefined, []])
+      for (const drafts of [[], [intro]]) {
+        const shown = open(rewritable, drafts, { status: "dropped" });
+        // "그래도 초안 쓰기"는 글감을 되살린 뒤 쓰므로 보관한 글감에서도 된다.
+        expect(shown.filter((name) => name !== "그래도 초안 쓰기")).toEqual([]);
+        expect(screen.getByText(/보관한 글감입니다\..*먼저 글감을 복원해 주세요/)).toBeTruthy();
+        expect(screen.getByRole("button", { name: "글감으로 복원" })).toBeTruthy();
+      }
+  });
+
+  it("hides rewriting every channel when the only draft belongs to a channel that is off", () => {
+    resources.set("/settings", { ...DEFAULT_SETTINGS, channelLangs: { x: ["ko"] } });
+    expect(open(["linkedin:ko"], [{ ...draft, channel: "linkedin", purpose: "introduction" }])).not.toContain("모든 채널 다시 쓰기");
   });
 });
 
