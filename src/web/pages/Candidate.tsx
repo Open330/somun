@@ -234,8 +234,11 @@ export default function Candidate() {
     : enabledTargets(settings?.channelLangs ?? {}, settings?.customChannels);
   const redraftable = enabledNow.filter((x) => rewritable(targetKey(x.channel, x.lang)));
   // 보관한 글감은 복원해야 쓸 수 있다. 켜 둔 채널이 없을 때는 눌러서 채널을 고르라는 안내를 볼 수 있게 둔다.
-  const canRedraftAll = c.status !== "dropped" && (redraftable.length > 0 || !enabledNow.length);
+  const canRedraftAll =
+    c.status !== "dropped" && (redraftable.length > 0 || (!enabledNow.length && data.nothingToAnnounce?.rewritable.length !== 0));
   const redraftAll = () => {
+    // 설정을 못 읽었으면 채널을 고르라고 하지 않고 그 이유를 알린다.
+    if (!canGenerate()) return Promise.resolve(false);
     if (!redraftable.length) {
       setGenerationNotice({ text: t("초안을 만들 채널과 언어를 먼저 선택해 주세요."), error: true, channels: true });
       return Promise.resolve(false);
@@ -296,7 +299,7 @@ export default function Candidate() {
                 {t("글감으로 복원")}
               </button>
             )}
-            {decision !== "draft" && j && !lowScoreDraft && !nothingNew && (
+            {c.status !== "dropped" && decision !== "draft" && j && !lowScoreDraft && !nothingNew && (
               <button
                 className="primary"
                 disabled={busy !== null}
@@ -583,9 +586,10 @@ export default function Candidate() {
               <details className="raw">
                 <summary>{t("원자료에서 확인하지 못해 뺀 요약 {n}개", { n: e.unverifiedHighlights.length })}</summary>
                 <p className="tiny muted">
-                  {t(
-                    "요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다. 맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적고 새 변경을 가져온 뒤 다시 분석해 주세요.",
-                  )}
+                  {t("요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다.")}
+                  {/* 발행하거나 보관한 글감은 새로 가져온 내용으로 갱신되지 않는다. */}
+                  {!["dropped", "published"].includes(c.status) &&
+                    ` ${t("맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적고 새 변경을 가져온 뒤 다시 분석해 주세요.")}`}
                 </p>
                 <ul className="hl small">
                   {e.unverifiedHighlights.map((h, i) => (

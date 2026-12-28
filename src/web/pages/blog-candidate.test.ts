@@ -196,6 +196,16 @@ describe("when there is no change to announce", () => {
     open([], [], { status: "published" });
     expect(text()).not.toContain("다시 분석하기");
     expect(screen.queryByText("다시 분석하기")).toBeNull();
+    // 발행하거나 보관한 글감은 새로 가져와도 갱신되지 않는다.
+    const evidence = { ...story.evidence, unverifiedHighlights: [{ text: "90% 빨라짐", numbers: ["90"] }] };
+    const advice = /새 변경 가져오기|새 변경을 가져온 뒤/;
+    open([], [], { evidence });
+    expect(document.body.textContent).toMatch(advice);
+    for (const status of ["published", "dropped"]) {
+      open([], [], { status, evidence });
+      expect(document.body.textContent).toContain("판단과 초안에 넘기지 않았습니다.");
+      expect(document.body.textContent).not.toMatch(advice);
+    }
   });
 
   it("asks to restore an archived story instead of offering drafts the server refuses", () => {
@@ -203,11 +213,25 @@ describe("when there is no change to announce", () => {
     for (const rewritable of [undefined, []])
       for (const drafts of [[], [intro]]) {
         const shown = open(rewritable, drafts, { status: "dropped" });
-        // "그래도 초안 쓰기"는 글감을 되살린 뒤 쓰므로 보관한 글감에서도 된다.
-        expect(shown.filter((name) => name !== "그래도 초안 쓰기")).toEqual([]);
+        expect(shown).toEqual([]);
         expect(screen.getByText(/보관한 글감입니다\..*먼저 글감을 복원해 주세요/)).toBeTruthy();
         expect(screen.getByRole("button", { name: "글감으로 복원" })).toBeTruthy();
       }
+  });
+
+  it("gives the real reason when no channel is on or the settings did not load", async () => {
+    const all = "모든 채널 다시 쓰기";
+    resources.set("/settings", { ...DEFAULT_SETTINGS, channelLangs: {} });
+    expect(open([])).not.toContain(all);
+    expect(open()).toContain(all);
+    fireEvent.click(screen.getByText(all));
+    expect(await screen.findByText(/채널과 언어를 먼저 선택해 주세요/)).toBeTruthy();
+    resources.delete("/settings");
+    expect(open([])).not.toContain(all);
+    expect(open()).toContain(all);
+    fireEvent.click(screen.getByText(all));
+    expect(await screen.findByText(/모델 설정을 확인할 수 없습니다/)).toBeTruthy();
+    expect(screen.queryByText(/채널과 언어를 먼저 선택해 주세요/)).toBeNull();
   });
 
   it("hides rewriting every channel when the only draft belongs to a channel that is off", () => {

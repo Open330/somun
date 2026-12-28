@@ -561,8 +561,10 @@ export const en: Record<string, string> = {
   "글을 정리했지만 알릴 만한 요점을 찾지 못했습니다.": "We went through the post but found no key point worth sharing.",
   "원자료에서 확인하지 못해 뺀 요약 {n}개":
     "{n} {n|summary|summaries} dropped because {n|it|they} couldn't be verified in the raw material",
-  "요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다. 맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적고 새 변경을 가져온 뒤 다시 분석해 주세요.":
-    "The summary had numbers not found in the raw material, so it wasn't passed to judgment or drafting. If it's correct, add the numbers to the raw material (release notes, etc.), collect new changes, and analyze again.",
+  "요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다.":
+    "The summary had numbers not found in the raw material, so it wasn't passed to judgment or drafting.",
+  "맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적고 새 변경을 가져온 뒤 다시 분석해 주세요.":
+    "If it's correct, add the numbers to the raw material (release notes, etc.), collect new changes, and analyze again.",
   "에이전트 세션 요약": "Agent session summary",
   "이 저장소에서 이미 다룬 변경 {n}개 · 발행 {published}개":
     "{n} {n|change|changes} already covered in this repository · {published} published",

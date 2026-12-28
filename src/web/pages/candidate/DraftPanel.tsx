@@ -465,10 +465,11 @@ export default function DraftPanel({
                     : t("알릴 만한 변경이 없어 {target} 변경 소식은 쓸 수 없습니다.", { target: postName }),
                   t("서비스를 소개하는 글은 지금 쓸 수 있습니다."),
                   // 다시 분석하기는 저장해 둔 자료를 본다. 원자료를 고쳤으면 먼저 가져와야 한다.
-                  evidence?.unverifiedHighlights?.length
-                    ? t("원자료에 수치를 적었다면 글감 목록에서 ‘새 변경 가져오기’를 눌러 주세요.")
-                    : status === "published"
-                      ? ""
+                  // 발행한 글감은 어느 쪽으로도 갱신되지 않는다.
+                  status === "published"
+                    ? ""
+                    : evidence?.unverifiedHighlights?.length
+                      ? t("원자료에 수치를 적었다면 글감 목록에서 ‘새 변경 가져오기’를 눌러 주세요.")
                       : t("새 변경이 모이면 ⋯ 메뉴의 ‘다시 분석하기’를 눌러 주세요."),
                 ]
                   .filter(Boolean)
