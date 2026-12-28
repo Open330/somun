@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { schema } from "../infra/db/index.js";
 import type { LlmConfig, SharedBlock } from "../shared/types.js";
 import { emit, GenerationConflictError, type AppContext } from "./context.js";
@@ -19,7 +19,12 @@ import type { GhRepo } from "../infra/github/client.js";
  * 넣을 때(assertSharedAdmission) 먼저 거르고, 모델을 부르기 직전(assertSharedCall)에 다시 확인한다.
  */
 export class SharedModelBlockedError extends GenerationConflictError {
-  constructor(message: string, readonly reason: SharedBlock | "recheck") { super(message); }
+  /**
+   * shown은 지금 접속한 사람에게 응답으로만 보이는 문장이다. message는 여러 곳에서 로그에 남으므로 어디에서 접속했는지 드러나지 않는 코드로 둔다:
+   * 지역 이유는 하나로 줄인다. 작업에 저장하는 이유도 이 코드다.
+   */
+  declare readonly message: `shared_${Exclude<SharedBlock, "europe" | "unknown_region"> | "region" | "recheck"}`;
+  constructor(readonly shown: string, readonly reason: SharedBlock | "recheck") { super(`shared_${reason === "europe" || reason === "unknown_region" ? "region" : reason}`); }
 }
 const blocked = (ctx: AppContext, ownerId: string, reason: SharedBlock | "recheck") => new SharedModelBlockedError(failureText(`shared_${reason}`, localeOf(ctx, ownerId)), reason);
 
@@ -188,14 +193,15 @@ export const anyRepo = (): CrossRepo => ({ allows: () => true, use: () => {}, us
  */
 export const sharedMeta = (repos: string[]): { repos: string[]; scheduled?: true } => ({ repos, ...(request.getStore() ? {} : { scheduled: true as const }) });
 
-/** 저장하거나 로그에 남기는 이유. 어디에서 접속했는지 드러나지 않게 지역 이유는 하나로 줄인다. 화면의 자세한 이유는 지금 접속으로 다시 정한다. */
-export const storedReason = (err: SharedModelBlockedError) => `shared_${err.reason === "europe" || err.reason === "unknown_region" ? "region" : err.reason}` as const;
-
 /** 초안의 글감 저장소. 초안이나 글감이 지워졌으면 undefined. */
 export const repoOfDraft = (ctx: AppContext, draftId: number): string | undefined =>
   ctx.db.select({ repo: schema.candidates.repo }).from(schema.drafts).innerJoin(schema.candidates, eq(schema.candidates.id, schema.drafts.candidateId)).where(eq(schema.drafts.id, draftId)).get()?.repo;
-export const repoOfJudgment = (ctx: AppContext, judgmentId: number): string | undefined =>
-  ctx.db.select({ repo: schema.candidates.repo }).from(schema.judgments).innerJoin(schema.candidates, eq(schema.candidates.id, schema.judgments.candidateId)).where(eq(schema.judgments.id, judgmentId)).get()?.repo;
+/**
+ * 판단 번복 기록(feedback)의 저장소. 판단이 없던 글감의 번복은 판단 번호 자리에 글감 번호가 들어가 있어 다른 저장소의 판단으로 읽힐 수 있다.
+ * 그 판단에 같은 사유가 남아 있을 때만 믿는다.
+ */
+export const repoOfOverride = (ctx: AppContext, judgmentId: number, why: string): string | undefined =>
+  ctx.db.select({ repo: schema.candidates.repo }).from(schema.judgments).innerJoin(schema.candidates, eq(schema.candidates.id, schema.judgments.candidateId)).where(and(eq(schema.judgments.id, judgmentId), isNotNull(schema.judgments.overriddenDecision), eq(schema.judgments.overrideReason, why))).get()?.repo;
 
 /** 공유 모델을 쓰는 계정에서 비공개로 확인된 저장소인가(화면 안내와 이번 주 한 편 고르기). */
 export const sharedPrivate = (ctx: AppContext, ownerId: string, repo: string, llm = getSettings(ctx, ownerId).llm): boolean =>

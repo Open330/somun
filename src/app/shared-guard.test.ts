@@ -8,11 +8,12 @@ import { openDb, schema } from "../infra/db/index.js";
 import { runLlm } from "../infra/llm/providers.js";
 import { createApp } from "../server/app.js";
 import { loadConfig } from "../server/config.js";
-import { getCandidateDetail } from "./candidates.js";
+import { getCandidateDetail, overrideJudgment } from "./candidates.js";
 import type { AppContext } from "./context.js";
 import { processServerJob } from "./generation-worker.js";
 import { generationStatus, retryGeneration } from "./jobs.js";
 import { modelAvailability } from "./keys.js";
+import { queueLesson } from "./learning.js";
 import { buildPrompt, processNewCandidates, queueStep } from "./pipeline.js";
 import { updateSettings } from "./settings.js";
 import { checkVisibility, knownVisibility, noteRepoVisibility, noteVisit, refreshVisibility, REGION_MEMORY_MS, regionBlock, regionOf, SharedModelBlockedError, withRegion } from "./shared-guard.js";
@@ -26,6 +27,7 @@ let ctx: AppContext;
 let github: Record<string, boolean | "down">;
 let asked: string[];
 let cid: number;
+let logs: string;
 
 const add = (repo: string, over: Partial<typeof schema.candidates.$inferInsert> = {}) => Number(ctx.db.insert(schema.candidates).values({
   ownerId: ME, repo, title: `Work on ${repo}`, type: "release", key: `${repo}-${Math.random()}`, status: "judged", createdAt: Date.now(), updatedAt: Date.now(),
@@ -37,7 +39,7 @@ const drain = async () => { for (let i = 0; i < 20 && (await processServerJob(ct
 const calls = () => vi.mocked(runLlm).mock.calls.length;
 
 beforeEach(() => {
-  github = { "me/open": false, "me/closed": true }; asked = [];
+  github = { "me/open": false, "me/closed": true }; asked = []; logs = "";
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
     const repo = /\/repos\/([^/]+\/[^/?]+)$/.exec(String(input instanceof Request ? input.url : input))?.[1] ?? "";
     asked.push(repo);
@@ -49,11 +51,17 @@ beforeEach(() => {
     provider: "gemini", model: "m", text: "", inputTokens: 1, outputTokens: 1,
     json: kind === "digest" ? { highlights: ["Fixes CRLF positions."], limitations: [] } : kind === "judge" ? { scores: { runnable: 2, numbers: 1, lesson: 1, novelty: 1, audience: 1 }, reasoning: "Useful fix.", angle: "CRLF positions", decision: "draft", suggestedChannels: ["x"] } : { title: "", body: "Fixes CRLF positions. https://github.com/me/open" },
   }) as unknown as Awaited<ReturnType<typeof runLlm>>);
-  ctx = { db: openDb(":memory:"), log: pino({ level: "silent" }), env: { githubToken: "synthetic", geminiKeys: JSON.stringify({ "free-1": "synthetic" }), introductionEditor: false, introPipeline: false }, bus: new EventEmitter(), usage: { record: vi.fn() } as unknown as AppContext["usage"] };
+  ctx = { db: openDb(":memory:"), log: pino({ level: "debug" }, { write: (line: string) => { logs += line; } }), env: { githubToken: "synthetic", geminiKeys: JSON.stringify({ "free-1": "synthetic" }), introductionEditor: false, introPipeline: false }, bus: new EventEmitter(), usage: { record: vi.fn() } as unknown as AppContext["usage"] };
   updateSettings(ctx, ME, { channelLangs: { x: ["ko"], linkedin: [], show_hn: [], show_gn: [] }, ui: { locale: "ko" } });
   cid = add("me/closed");
 });
-afterEach(() => { vi.unstubAllGlobals(); ctx.db.$client.close(); });
+afterEach(() => {
+  // 어디에서 접속했는지는 어느 경로로도 로그와 작업 기록에 남지 않는다.
+  // 헤더가 한 번도 오지 않았다는 경고는 접속한 사람과 무관하다.
+  const kept = logs.replaceAll("without CF-IPCountry", "") + JSON.stringify(ctx.db.select().from(schema.llmJobs).all().map((j) => j.error));
+  vi.unstubAllGlobals(); ctx.db.$client.close();
+  expect(kept).not.toMatch(/europe|unknown_region|유럽|국가|EEA|country/i);
+});
 
 it("calls a model from one place only", () => {
   const importers = readdirSync("src/app").filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && /import \{[^}]*\brunLlm\b/.test(readFileSync(`src/app/${f}`, "utf8")));
@@ -93,7 +101,7 @@ describe("private repositories", () => {
     expect(detail.drafts).toHaveLength(1);
     // 이제 아는 이유로는 작업을 만들지 않는다.
     expect(() => queueStep(ctx, ME, "draft", open, "x", "ko")).toThrow(SharedModelBlockedError);
-    expect(() => retryGeneration(ctx, ME, id)).toThrow("비공개 저장소");
+    expect(() => retryGeneration(ctx, ME, id)).toThrow(expect.objectContaining({ message: "shared_private", shown: expect.stringContaining("비공개 저장소") }));
     expect(generationStatus(ctx, ME, open)[0].error).toContain("본인 AI 키");
   });
 
@@ -169,6 +177,31 @@ describe("private repositories", () => {
     await drain();
     expect(job(id).status).toBe("done");
     expect(asked).not.toContain("me/r1");
+  });
+
+  it("does not use an override note whose number belongs to another story's judgment", () => {
+    const open = add("me/open"), fresh = add("me/closed");
+    noteRepoVisibility(ctx, ME, "me/open", false); noteRepoVisibility(ctx, ME, "me/closed", true);
+    const judge = (id: number, why: string | null) => ctx.db.insert(schema.judgments).values({ id, ownerId: ME, candidateId: open, scores: {}, total: 1, reasoning: "r", decision: "ask", suggestedChannels: [], model: "t", overriddenDecision: why ? "draft" : null, overrideReason: why, createdAt: 1 } as typeof schema.judgments.$inferInsert).run();
+    judge(fresh, "another reason"); judge(fresh + 100, "PUBLIC-NOTE");
+    ctx.db.insert(schema.feedback).values({ ownerId: ME, targetType: "judgment", targetId: String(fresh + 100), reason: "other", note: "PUBLIC-NOTE", createdAt: 1 }).run();
+    overrideJudgment(ctx, ME, fresh, "draft", "other", "SECRET-NOTE"); // 판단이 없어 글감 번호로 남는다
+    const text = () => buildPrompt(ctx, ME, "judge", open).user;
+    expect(text()).toContain("PUBLIC-NOTE");
+    expect(text()).not.toContain("SECRET-NOTE");
+    updateSettings(ctx, ME, { llm: { provider: "gemini", apiKey: "own" } });
+    expect(text()).toContain("SECRET-NOTE");
+  });
+
+  it("reads every account's stories again while another account waits for GitHub", async () => {
+    ctx.db.delete(schema.candidates).run();
+    const own = "own"; for (const id of [ME, own]) updateSettings(ctx, id, { watch: { mode: "auto", recentDays: 30 }, channelLangs: { x: ["ko"] } });
+    updateSettings(ctx, own, { llm: { provider: "gemini", apiKey: "own" } });
+    add("me/open", { status: "new" }); const moved = add("me/closed", { ownerId: own, status: "new" });
+    const sweep = processNewCandidates(ctx);
+    ctx.db.update(schema.candidates).set({ status: "drafted" }).where(eq(schema.candidates.id, moved)).run();
+    expect(await sweep).toBe(1);
+    expect(jobs().map((j) => j.ownerId)).toEqual([ME]);
   });
 
   it("reads the story and settings again after asking GitHub", async () => {
@@ -299,6 +332,13 @@ describe("regions", () => {
     await drain();
     expect(calls()).toBeGreaterThan(sent);
     expect(jobs().at(-1)).toMatchObject({ kind: "draft", status: "done" });
+  });
+
+  it("logs a neutral reason when an edit made from Europe is not studied", () => {
+    const draftId = Number(ctx.db.insert(schema.drafts).values({ ownerId: ME, candidateId: cid, channel: "x", lang: "ko", version: 1, body: "b", lint: [], status: "copied", model: "t", createdAt: 1, updatedAt: 1 }).run().lastInsertRowid);
+    withRegion("europe", () => expect(queueLesson(ctx, ME, { draftId, candidateId: cid, channel: "x", lang: "ko", before: "before", after: "after" })).toBeUndefined());
+    expect(logs).toContain("shared_region");
+    expect(jobs()).toEqual([]);
   });
 
   it("asks for the age check before any use of the shared model, scheduled work included", async () => {

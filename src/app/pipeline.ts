@@ -1,6 +1,6 @@
 import { digestSourceHash as sourceHash } from "./digest-cache.js";
 import { assertSharedQueueCapacity, hasBackgroundCapacity, SharedQuotaError, usesSharedModel } from "./shared-quota.js";
-import { assertSharedAdmission, checkVisibility, anyRepo, crossRepo, accountBlock, repoOfDraft, repoOfJudgment, sharedMeta, SharedModelBlockedError, storedReason, type CrossRepo } from "./shared-guard.js";
+import { assertSharedAdmission, checkVisibility, anyRepo, crossRepo, accountBlock, repoOfDraft, repoOfOverride, sharedMeta, SharedModelBlockedError, type CrossRepo } from "./shared-guard.js";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { representative } from "../core/releases.js";
 import { sourceCopyBodies } from "../core/source-copy.js";
@@ -141,7 +141,7 @@ function bestPerforming<T extends { draftId: number | null }>(ctx: AppContext, o
 
 function recentFeedback(ctx: AppContext, ownerId: string, limit: number, cross: CrossRepo) {
   const rows = ctx.db.select().from(schema.feedback).where(eq(schema.feedback.ownerId, ownerId)).orderBy(desc(schema.feedback.createdAt)).limit(limit * 5).all();
-  const picked = rows.map((f) => ({ f, repo: (f.targetType === "draft" ? repoOfDraft : repoOfJudgment)(ctx, Number(f.targetId)) })).filter(({ repo }) => cross.allows(repo)).slice(0, limit);
+  const picked = rows.map((f) => ({ f, repo: f.targetType === "draft" ? repoOfDraft(ctx, Number(f.targetId)) : repoOfOverride(ctx, Number(f.targetId), f.note ?? f.reason) })).filter(({ repo }) => cross.allows(repo)).slice(0, limit);
   for (const { repo } of picked) cross.use(repo);
   return picked.map(({ f }) => ({ targetType: f.targetType, reason: f.reason, note: f.note ?? undefined }));
 }
@@ -345,31 +345,29 @@ export function nothingToAnnounce(ctx: AppContext, ownerId: string, c: { id: num
 
 export async function processNewCandidates(ctx: AppContext, ownerId?: string): Promise<number> {
   const where = ownerId ? and(eq(schema.candidates.status, "new"), eq(schema.candidates.ownerId, ownerId)) : eq(schema.candidates.status, "new");
-  const rows = ctx.db.select().from(schema.candidates).where(where).all();
-  const settingsByOwner = new Map<string, ReturnType<typeof getSettings>>();
+  const rows = ctx.db.select({ id: schema.candidates.id }).from(schema.candidates).where(where).all();
   const now = Date.now();
-  let n = 0;
-  for (let c of rows) {
-    let s = settingsByOwner.get(c.ownerId) ?? getSettings(ctx, c.ownerId);
-    settingsByOwner.set(c.ownerId, s);
-    if (s.watch.mode !== "auto" || !enabledTargets(s.channelLangs, s.customChannels).length) continue;
+  // 다른 글감이 GitHub의 답을 기다리는 사이 글감이나 설정이 바뀔 수 있다. 하나씩 처리할 때마다, 그리고 기다린 뒤에 다시 읽는다.
+  const ready = (id: number) => {
+    const c = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, id), eq(schema.candidates.status, "new"))).get();
+    if (!c) return undefined;
+    const s = getSettings(ctx, c.ownerId);
+    if (c.updatedAt < now - s.watch.recentDays * 86400e3) return undefined;
+    if (s.watch.mode !== "auto" || !enabledTargets(s.channelLangs, s.customChannels).length) return undefined;
     // 자동 작업 몫이 다 찼으면 넣지 않는다(넣어도 실패로 쌓이고, 실패 횟수 때문에 다음 날에도 다시 시도하지 않게 된다).
-    if (!hasBackgroundCapacity(ctx, c.ownerId, 1, s.llm, now)) continue;
+    if (!hasBackgroundCapacity(ctx, c.ownerId, 1, s.llm, now)) return undefined;
     // 로컬 워커가 이 저장소의 프로필을 만드는 중이면 기다린다. 프로필이 반영되면 jobs.completeJob이 다시 부른다.
-    if (s.llm.provider === "local-agent" && pendingProfileJob(ctx, c.ownerId, c.repo)) continue;
-    if (c.updatedAt < now - s.watch.recentDays * 86400e3) continue;
+    if (s.llm.provider === "local-agent" && pendingProfileJob(ctx, c.ownerId, c.repo)) return undefined;
+    const shared = usesSharedModel(ctx, c.ownerId, s.llm);
+    return shared && accountBlock(ctx, c.ownerId) ? undefined : { c, shared };
+  };
+  let n = 0;
+  for (const { id } of rows) {
+    let found = ready(id);
     // 공유 모델로 보낼 수 없는 글감은 넣지 않는다. 실패로 쌓이지 않아야 본인 키를 넣었을 때 바로 이어진다.
-    if (usesSharedModel(ctx, c.ownerId, s.llm)) {
-      if (accountBlock(ctx, c.ownerId) || (await checkVisibility(ctx, c.ownerId, c.repo, 10 * 60_000)) !== "public") continue;
-      // GitHub의 답을 기다리는 사이 글감이나 설정이 바뀌었을 수 있다. 다시 읽어 위의 조건을 확인한다.
-      const fresh = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, c.id), eq(schema.candidates.status, "new"))).get();
-      if (!fresh) continue;
-      c = fresh;
-      s = getSettings(ctx, c.ownerId);
-      settingsByOwner.set(c.ownerId, s);
-      if (s.watch.mode !== "auto" || !enabledTargets(s.channelLangs, s.customChannels).length || c.updatedAt < now - s.watch.recentDays * 86400e3) continue;
-      if (!hasBackgroundCapacity(ctx, c.ownerId, 1, s.llm, now)) continue;
-    }
+    if (found?.shared) found = (await checkVisibility(ctx, found.c.ownerId, found.c.repo, 10 * 60_000)) === "public" ? ready(id) : undefined;
+    if (!found) continue;
+    const { c } = found;
     // 다이제스트 뒤에 새 신호가 합쳐졌으면(updatedAt이 더 늦음) 요약이 낡았으므로 다이제스트부터 다시 한다.
     const kind: JobKind = digestCurrent(c) ? "judge" : "digest";
     const all = ctx.db.select({ id: schema.llmJobs.id, kind: schema.llmJobs.kind, status: schema.llmJobs.status, finishedAt: schema.llmJobs.finishedAt, error: schema.llmJobs.error, meta: schema.llmJobs.meta }).from(schema.llmJobs).where(eq(schema.llmJobs.candidateId, c.id)).all();
@@ -426,7 +424,7 @@ export function enqueueJob(ctx: AppContext, ownerId: string, kind: JobKind, cand
     try { assertSharedAdmission(ctx, ownerId, getCandidateRow(ctx, ownerId, candidateId).repo); assertSharedQueueCapacity(ctx, ownerId); }
     catch (err) {
       if (!recordQuotaFailure || !(err instanceof SharedQuotaError || err instanceof SharedModelBlockedError)) throw err;
-      refused = err instanceof SharedModelBlockedError ? storedReason(err) : err.message;
+      refused = err.message;
     }
     const shared = usesSharedModel(ctx, ownerId) ? sharedMeta(prompt.otherRepos ?? []) : undefined;
     const id = Number(ctx.db.insert(schema.llmJobs).values({ ownerId, kind, candidateId, channel: channel ?? null, lang: lang ?? null, system: prompt.system, user: prompt.user, schemaJson: JSON.stringify(prompt.schema), meta: shared || prompt.editorInstruction !== undefined || prompt.approvedLine !== undefined || prompt.digestSourceHash || prompt.digestRevision || prompt.draftPurpose || prompt.sourceExcerpt || prompt.sourceScope || prompt.requested || background ? { ...(shared ? { shared } : {}), ...(prompt.requested ? { requested: true } : {}), ...(prompt.sourceScope ? { sourceScope: prompt.sourceScope } : {}), ...(prompt.editorInstruction !== undefined ? { editorInstruction: prompt.editorInstruction } : {}), ...(prompt.approvedLine !== undefined ? { approvedLine: prompt.approvedLine } : {}), ...(prompt.digestSourceHash ? { digestSourceHash: prompt.digestSourceHash } : {}), ...(prompt.digestRevision ? { digestRevision: prompt.digestRevision } : {}), ...(prompt.draftPurpose ? { draftPurpose: prompt.draftPurpose } : {}), ...(prompt.sourceExcerpt ? { sourceExcerpt: prompt.sourceExcerpt } : {}), ...(background ? { background: true } : {}) } : null, executor: getSettings(ctx, ownerId).llm.provider === "local-agent" ? "local" : "server", continuation: continuation ?? null, status: refused ? "failed" : "pending", error: refused, finishedAt: refused ? Date.now() : null, createdAt: Date.now() }).run().lastInsertRowid);
