@@ -9,7 +9,7 @@ import { loadConfig } from "../server/config.js";
 import type { AppContext } from "./context.js";
 import { processServerJob } from "./generation-worker.js";
 import { retryGeneration } from "./jobs.js";
-import { queueStep } from "./pipeline.js";
+import { processNewCandidates, queueStep } from "./pipeline.js";
 import { updateSettings } from "./settings.js";
 
 /** 사용자가 직접 누른 "초안 준비"는 판단 점수가 기준보다 낮아도 초안 하나를 만든다. 자동 처리와 "다시 분석하기"의 기준은 그대로다. */
@@ -103,4 +103,39 @@ it("still refuses to write when the digest found nothing to announce", async () 
   await prepare();
   await run();
   expect([decision(), drafts()]).toEqual(["ask", []]);
+});
+
+it("does not add a second introduction when the user asks for another low-score story of the same repository, and says why first", async () => {
+  await prepare();
+  await run();
+  const first = ctx.db.select().from(schema.candidates).get()!;
+  const second = Number(ctx.db.insert(schema.candidates).values({ ...first, id: undefined, key: "second", title: "Other", status: "new", latestJudgmentId: null, evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", releaseNotes: "Fixes CRLF positions." } }).run().lastInsertRowid);
+  await request("/api/candidates/judge", { ids: [second], draft: true });
+  await run();
+  expect(drafts()).toEqual(["x:ko"]);
+  const judgment = () => ctx.db.select().from(schema.judgments).where(eq(schema.judgments.candidateId, second)).all().at(-1)!;
+  expect(judgment().reasoning.split("\n")[0]).toMatch(/소개 초안이 이미 있습니다|already has an introduction draft/);
+  // 기준을 넘은 글감은 예전처럼 쓴다.
+  score = 2;
+  await request("/api/candidates/judge", { ids: [second], draft: true });
+  await run();
+  expect(drafts()).toHaveLength(2);
+});
+
+it("puts the reason first when two stories of one repository are asked for at once", async () => {
+  const second = Number(ctx.db.insert(schema.candidates).values({ ...candidate(), id: undefined, key: "second" }).run().lastInsertRowid);
+  await request("/api/candidates/judge", { ids: [cid, second], draft: true });
+  await run();
+  expect(drafts()).toEqual(["x:ko"]);
+  expect(ctx.db.select().from(schema.judgments).all().filter((j) => /소개 초안|introduction draft/.test(j.reasoning.split("\n")[0]))).toHaveLength(1);
+});
+
+it("keeps the request when the automatic sweep retries the failed step", async () => {
+  updateSettings(ctx, "local", { watch: { mode: "auto" } } as Parameters<typeof updateSettings>[2]);
+  ctx.db.update(schema.candidates).set({ createdAt: Date.now(), updatedAt: Date.now() }).run();
+  await prepare();
+  ctx.db.update(schema.llmJobs).set({ status: "failed", error: "x", finishedAt: 1 }).run();
+  expect(await processNewCandidates(ctx, "local")).toBe(1);
+  await run();
+  expect(drafts()).toEqual(["x:ko"]);
 });

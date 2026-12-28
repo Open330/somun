@@ -63,7 +63,7 @@ const prepare = async () => {
 
 it("asks for a draft and says why when the analysis ended without one", async () => {
   await prepare();
-  set("/jobs/status", [job("digest", "done"), job("judge", "done")]);
+  set("/jobs/status", [job("digest", "done"), { ...job("judge", "done"), id: 2 }]);
   expect(screen.queryByText(/초안을 쓰지 않았습니다/)).toBeNull();
   set("/candidates", [
     { ...candidate, status: "judged", latestJudgmentId: 1, evidence: { ...evidence, highlightsAt: 1, highlights: [] }, judgment: low },
@@ -76,13 +76,47 @@ it("asks for a draft and says why when the analysis ended without one", async ()
   expect(screen.queryByText(/초안을 쓰지 않았습니다/)).toBeNull();
 });
 
+it("reports each story when two are asked for one after another", async () => {
+  resources.set("/candidates", [candidate, { ...candidate, id: 2, repo: "a/c", title: "Second" }]);
+  // 예전에 실패한 작업이 있어도 이번 요청의 결과는 알린다.
+  resources.set("/jobs/status", [{ ...job("draft", "failed"), id: 1 }]);
+  show(Inbox);
+  fireEvent.click(screen.getAllByRole("button", { name: "초안 준비" })[0]);
+  await screen.findByText(/초안 준비를 요청했습니다/);
+  set("/jobs/status", [
+    { ...job("draft", "failed"), id: 1 },
+    { ...job("digest", "claimed"), id: 2 },
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "초안 준비" }));
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  await screen.findByText(/초안 준비를 요청했습니다/);
+  const judged = { status: "judged", latestJudgmentId: 1, evidence: { ...evidence, highlightsAt: 1 }, judgment: low };
+  set("/candidates", [
+    { ...candidate, ...judged },
+    { ...candidate, ...judged, id: 2, repo: "a/c", title: "Second" },
+  ]);
+  expect(screen.queryByText(/초안을 쓰지 않았습니다/)).toBeNull();
+  set("/jobs/status", [
+    { ...job("draft", "failed"), id: 1 },
+    { ...job("judge", "done"), id: 3 },
+    { ...job("judge", "done"), id: 4, candidateId: 2 },
+  ]);
+  expect(screen.getAllByText(/초안을 쓰지 않았습니다/)).toHaveLength(2);
+  // 다시 시도해 초안을 쓰기 시작하면 거둔다.
+  set("/jobs/status", [
+    { ...job("judge", "done"), id: 4, candidateId: 2 },
+    { ...job("draft", "claimed"), id: 5, candidateId: 2 },
+  ]);
+  expect(screen.queryByText(/초안을 쓰지 않았습니다/)).toBeNull();
+});
+
 it.each([
   ["written", "done"],
   ["failed", "failed"],
 ])("does not claim that no draft was written when the draft job was %s", async (_name, status) => {
   await prepare();
   set("/candidates", [{ ...candidate, status: "judged", judgment: low, evidence: { ...evidence, highlightsAt: 1 } }]);
-  set("/jobs/status", [job("judge", "done"), { ...job("draft", status), id: 2, channel: "x", lang: "ko" }]);
+  set("/jobs/status", [job("judge", "done"), { ...job("draft", status), id: 3, channel: "x", lang: "ko" }]);
   expect(screen.queryByText(/초안을 쓰지 않았습니다|초안 준비를 요청했습니다/)).toBeNull();
 });
 

@@ -23,6 +23,7 @@ import { Onboarding } from "../components/Onboarding";
 import { blogHost, sourceLabel } from "@shared/blog";
 import { t } from "../i18n";
 
+const OPEN = new Set<JobProgress["status"]>(["pending", "claimed"]);
 type Filter = "all" | "review" | "fresh" | "attention" | "deferred" | "archived";
 const FILTERS: [Filter, string][] = [
   ["all", "전체"],
@@ -38,6 +39,22 @@ const category = (c: CandidateListItem, running: Set<number>): Exclude<Filter, "
   if (key === "working" && running.has(c.id)) return "fresh";
   return key === "published" || key === "dropped" ? "archived" : key === "working" || key === "ask" ? "attention" : key;
 };
+
+/** 초안을 부탁했는데 쓰지 않고 끝난 글감 하나의 이유. */
+function Unwritten({ story, onClose }: { story: CandidateListItem; onClose: () => void }) {
+  const box = useShowNotice(String(story.id));
+  return (
+    <div className="inline-notice" role="status" ref={box}>
+      <span>
+        <b>{story.title}</b> · {t("초안을 쓰지 않았습니다.")} {story.judgment?.reasoning.split("\n")[0]}
+      </span>
+      <Link to={`/c/${story.id}`}>{t("글감 열기")}</Link>
+      <button className="ghost sm" aria-label={t("알림 닫기")} onClick={onClose}>
+        ×
+      </button>
+    </div>
+  );
+}
 
 export default function Inbox() {
   const { data: rows, error, status, reload } = useResource<CandidateListItem[]>("/candidates", ["candidates", "drafts", "publications"]);
@@ -59,10 +76,7 @@ export default function Inbox() {
   }, [quotaFull, usage, reloadAvailability]);
   const { data: settings, error: settingsError, reload: reloadSettings } = useResource<SettingsView>("/settings", ["settings"]);
   const { data: jobs } = useResource<JobProgress[]>("/jobs/status", ["jobs"]);
-  const running = useMemo(
-    () => new Set((jobs ?? []).filter((j) => j.status === "pending" || j.status === "claimed").map((j) => j.candidateId)),
-    [jobs],
-  );
+  const running = useMemo(() => new Set((jobs ?? []).filter((j) => OPEN.has(j.status)).map((j) => j.candidateId)), [jobs]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{
     text: string;
@@ -71,27 +85,26 @@ export default function Inbox() {
     channels?: boolean;
     collected?: number;
     awaits?: number;
-    /** 준비가 끝난 글감. 초안 없이 끝났으면 이유를 그 자리에서 알린다. */
-    settled?: number;
   } | null>(null);
-  // 요청한 준비가 끝나면 "요청했습니다" 안내를 거둔다. 목록에 뜨는 실패나 완성된 초안과 어긋난다.
+  // 요청한 준비가 끝나면 "요청했습니다" 안내를 지운다. 목록에 뜨는 실패나 완성된 초안과 어긋난다.
   const awaits = message?.awaits;
   const started = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (awaits === undefined) return;
     if (running.has(awaits)) started.current = awaits;
-    else if (started.current === awaits) setMessage({ text: "", settled: awaits });
+    else if (started.current === awaits) setMessage(null);
   }, [awaits, running]);
-  const settled = message?.settled;
+  // 초안 준비를 누른 글감과 그때까지 끝나 있던 마지막 작업. 여러 개를 잇달아 눌러도 각각의 결과를 알린다.
+  const [asked, setAsked] = useState<Record<number, number>>({});
   // 재료가 없으면 초안 없이 끝난다. 글감이 말없이 다른 칸으로 옮겨 가면 눌러도 아무 일이 없던 것처럼 보인다.
-  const unwritten = useMemo(() => {
-    if (settled === undefined || (jobs ?? []).some((j) => j.candidateId === settled && (j.kind === "draft" || j.status === "failed")))
-      return null;
-    const c = (rows ?? []).find((r) => r.id === settled);
-    return c?.judgment && !c.unpublishedDraftCount ? { id: c.id, reason: c.judgment.reasoning.split("\n")[0] } : null;
-  }, [settled, jobs, rows]);
+  // 초안 작업은 판단이 끝나는 순간 함께 생기므로, 요청 뒤 마지막 작업이 끝난 판단이면 초안은 없다.
+  const unwritten = (rows ?? []).filter((c) => {
+    if (asked[c.id] === undefined || !c.judgment || c.unpublishedDraftCount) return false;
+    const since = (jobs ?? []).filter((j) => j.candidateId === c.id && j.id > asked[c.id]).sort((a, b) => b.id - a.id);
+    return since[0]?.kind === "judge" && since[0].status === "done";
+  });
   // 준비 요청이 되면 그 글감에 상태가 보이니 화면을 옮기지 않는다.
-  const notice = useShowNotice(settled !== undefined ? unwritten : awaits === undefined ? message : null);
+  const notice = useShowNotice(awaits === undefined ? message : null);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [requested, setRequested] = useState<number[]>([]);
@@ -189,12 +202,14 @@ export default function Inbox() {
       });
       return;
     }
+    const last = Math.max(0, ...(jobs ?? []).filter((j) => j.candidateId === id && !OPEN.has(j.status)).map((j) => j.id));
     setRequested((ids) => [...ids, id]);
     setMessage(null);
     started.current = undefined;
     try {
       // 누른 사람은 초안을 기다린다. 점수가 기준보다 낮아도 하나는 쓰게 한다.
       await post("/candidates/judge", { ids: [id], draft: true });
+      setAsked((before) => ({ ...before, [id]: last }));
       setMessage({
         text: t("초안 준비를 요청했습니다. 결과가 도착하면 목록이 갱신됩니다. 오래 기다리면 글감을 열어 상태를 확인해 주세요."),
         awaits: id,
@@ -368,18 +383,14 @@ export default function Inbox() {
           </div>
         )}
       </header>
-      {unwritten && (
-        <div className="inline-notice" role="status" ref={notice}>
-          <span>
-            {t("초안을 쓰지 않았습니다.")} {unwritten.reason}
-          </span>
-          <Link to={`/c/${unwritten.id}`}>{t("글감 열기")}</Link>
-          <button className="ghost sm" aria-label={t("알림 닫기")} onClick={() => setMessage(null)}>
-            ×
-          </button>
-        </div>
-      )}
-      {message && settled === undefined && (
+      {unwritten.map((c) => (
+        <Unwritten
+          key={c.id}
+          story={c}
+          onClose={() => setAsked((before) => Object.fromEntries(Object.entries(before).filter(([id]) => Number(id) !== c.id)))}
+        />
+      ))}
+      {message && (
         <div className={`inline-notice ${message.error ? "is-error" : ""}`} role={message.error ? "alert" : "status"} ref={notice}>
           {/* 가져온 변경이 아직 글감이 되지 않았으면 고르라고 하지 않는다. */}
           <span>{message.collected && firstUse ? t("새 변경 {n}건을 가져왔습니다.", { n: message.collected }) : message.text}</span>
