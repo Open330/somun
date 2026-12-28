@@ -65,6 +65,20 @@ it.each(["/privacy", "/Privacy/"])("opens %s without signing in", async (path) =
   expect(screen.getByRole("link", { name: WHO.contact }).getAttribute("href")).toBe(`mailto:${WHO.contact}`);
 });
 
+it.each([
+  ["signed out", signedOut],
+  ["account server unreachable", offline],
+])("shows the contact on the account build: %s", async (_, other) => {
+  await open("/privacy", { authUrl: "https://auth.example.com", other });
+  expect(await screen.findByText(WHO.operator)).toBeTruthy();
+  // 로그아웃이 확정된 뒤에 다시 열어도 같다(토큰을 기다리거나 거절당하지 않는다).
+  cleanup();
+  const { default: Privacy } = await import("./Privacy");
+  render(createElement(Privacy));
+  expect(await screen.findByText(WHO.operator)).toBeTruthy();
+  expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u) === "/api/privacy")).toHaveLength(2);
+});
+
 it("says what the shared model never receives, in both languages", () => {
   expect(PRIVACY_EFFECTIVE_DATE).toBe("2026-12-29");
   const text = (l: "ko" | "en") => JSON.stringify(PRIVACY[l]);

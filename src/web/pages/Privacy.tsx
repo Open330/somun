@@ -3,7 +3,13 @@ import { Lockup } from "../components/Mark";
 import { LocaleSwitch } from "../components/LocaleSwitch";
 import { t, useLocale } from "../i18n";
 import { PRIVACY, PRIVACY_EFFECTIVE_DATE } from "../i18n/privacy";
-import { api } from "../lib/api";
+
+/** 로그인과 무관한 공개 응답이다. api()는 계정 토큰을 먼저 받으므로 로그아웃 상태에서 요청하지 못한다. */
+async function loadContact(): Promise<{ operator: string; contact: string }> {
+  const res = await fetch("/api/privacy");
+  if (!res.ok) throw new Error(`privacy contact ${res.status}`);
+  return (await res.json()) as { operator: string; contact: string };
+}
 
 /** 개인정보 안내. 로그인하지 않아도 읽을 수 있다. */
 export default function Privacy() {
@@ -13,7 +19,7 @@ export default function Privacy() {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    api<{ operator: string; contact: string }>("/privacy").then(
+    loadContact().then(
       (v) => live && setWho(v),
       () => live && setFailed(true),
     );
