@@ -171,6 +171,8 @@ describe("HTTP response boundaries", () => {
     expect(home.headers.get("x-content-type-options")).toBe("nosniff");
     expect(home.headers.get("x-frame-options")).toBe("DENY");
     expect(home.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    // 앞단이 끼워 넣는 방문 분석·인라인 스크립트를 막는다. 'unsafe-inline'이나 다른 출처를 더하면 다시 실행된다.
+    expect(home.headers.get("content-security-policy")).toMatch(/(^|; )script-src 'self'(;|$)/);
     for (const path of ["/does-not-exist", "/.env", "/favicon.ico"]) expect((await app.request(path)).status).toBe(404);
     for (const path of ["/c/12", "/voice", "/github/pick", "/products", "/products/", "/published/", "/Products/", "/C/12"]) expect((await app.request(path)).status).toBe(200);
     // 자기 Referrer-Policy를 정한 응답은 덮어쓰지 않는다.
