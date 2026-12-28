@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { channelSpec, composeLink, draftChannelSpec, submittedTitle, type Channel, type ChannelSpec, fitsBlogPost } from "@core/channels";
 import { trackLinksWithin } from "@core/links";
 import { blogHost } from "@shared/blog";
-import type { ConditionReviewState, Draft, Evidence, Publication } from "@shared/types";
+import type { CandidateStatus, ConditionReviewState, Draft, Evidence, Publication } from "@shared/types";
 import { LintBadges, Menu, REASONS, lintDetail, useShowNotice } from "../../components/ui";
 import { ChannelPreview, WordDiff } from "../../components/preview";
 import { del, patch, post, useResource } from "../../lib/api";
@@ -77,6 +77,9 @@ export default function DraftPanel({
   homepage,
   sourceLink,
   evidence,
+  nothingNew = false,
+  canRewrite = true,
+  status,
   initialDraftId,
   track = true,
 }: {
@@ -97,9 +100,17 @@ export default function DraftPanel({
   homepage?: string;
   sourceLink?: string;
   evidence?: Evidence;
+  /** 알릴 변경이 없어 소개가 아닌 초안은 서버가 거절한다. */
+  nothingNew?: boolean;
+  /** 이 채널·언어의 초안을 같은 목적으로 다시 쓸 수 있는가. */
+  canRewrite?: boolean;
+  status?: CandidateStatus;
   initialDraftId?: number;
   track?: boolean;
 }) {
+  // 서버는 보관한 글감의 초안을 만들지 않는다.
+  const archived = status === "dropped";
+  const mayRewrite = canRewrite && !archived;
   const [savedDraft, setSavedDraft] = useState<Draft | null>(null);
   const merged = drafts.map((d) => {
     const sameRevision =
@@ -394,7 +405,7 @@ export default function DraftPanel({
       if (viewId !== null && viewId !== latest.id) return;
       if (ev.key === "c") void copy();
       if (ev.key === "e") beginEdit();
-      if (ev.key === "r") setRewriteOpen(true);
+      if (ev.key === "r" && mayRewrite) setRewriteOpen(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -445,19 +456,41 @@ export default function DraftPanel({
       <div className="card draft-empty">
         <LangSeg langs={langs} lang={lang} onLang={onLang} />
         <p className="muted small m-0">
-          {t("{target} 초안이 아직 없습니다. 설정된 문체와 이 글감의 사실만으로 씁니다.", {
-            target: postName,
-          })}
+          {archived
+            ? t("보관한 글감입니다. 초안을 쓰려면 먼저 글감을 복원해 주세요.")
+            : nothingNew
+              ? [
+                  evidence?.unverifiedHighlights?.length
+                    ? t("찾은 변경의 수치를 원자료에서 확인하지 못해 {target} 변경 소식은 쓸 수 없습니다.", { target: postName })
+                    : t("알릴 만한 변경이 없어 {target} 변경 소식은 쓸 수 없습니다.", { target: postName }),
+                  t("서비스를 소개하는 글은 지금 쓸 수 있습니다."),
+                  // 다시 분석하기는 저장해 둔 자료를 본다. 원자료를 고쳤으면 먼저 가져와야 한다.
+                  // 발행한 글감은 어느 쪽으로도 갱신되지 않는다.
+                  status === "published"
+                    ? ""
+                    : evidence?.unverifiedHighlights?.length
+                      ? t("원자료에 수치를 적었다면 글감 목록에서 ‘새 변경 가져오기’를 눌러 주세요.")
+                      : t("새 변경이 모이면 ⋯ 메뉴의 ‘다시 분석하기’를 눌러 주세요."),
+                ]
+                  .filter(Boolean)
+                  .join(" ")
+              : t("{target} 초안이 아직 없습니다. 설정된 문체와 이 글감의 사실만으로 씁니다.", {
+                  target: postName,
+                })}
         </p>
-        <button className="primary" disabled={busy} onClick={() => void onRedraft()}>
-          {busy ? t("쓰는 중…") : t("초안 쓰기")}
-        </button>
-        {!isBlog && (
+        {!nothingNew && !archived && (
+          <button className="primary" disabled={busy} onClick={() => void onRedraft()}>
+            {busy ? t("쓰는 중…") : t("초안 쓰기")}
+          </button>
+        )}
+        {!isBlog && !archived && (
           <>
             {introductionButton}
-            <button disabled={busy} title={updateHint} onClick={() => void onRedraft(undefined, false)}>
-              {t("변경 소식으로 쓰기")}
-            </button>
+            {!nothingNew && (
+              <button disabled={busy} title={updateHint} onClick={() => void onRedraft(undefined, false)}>
+                {t("변경 소식으로 쓰기")}
+              </button>
+            )}
           </>
         )}
       </div>
@@ -567,7 +600,7 @@ export default function DraftPanel({
             <Menu
               subject={displayed.id}
               items={[
-                ...(isBlog
+                ...(isBlog || archived
                   ? []
                   : [
                       {
@@ -576,7 +609,16 @@ export default function DraftPanel({
                         disabled: busy,
                         onClick: () => onRedraft(undefined, true),
                       },
-                      { label: t("변경 소식으로 쓰기"), title: updateHint, disabled: busy, onClick: () => onRedraft(undefined, false) },
+                      ...(nothingNew
+                        ? []
+                        : [
+                            {
+                              label: t("변경 소식으로 쓰기"),
+                              title: updateHint,
+                              disabled: busy,
+                              onClick: () => onRedraft(undefined, false),
+                            },
+                          ]),
                     ]),
                 { label: t("버리기 (사유 선택)"), danger: true, onClick: () => setDropOpen(true) },
               ]}
@@ -759,19 +801,28 @@ export default function DraftPanel({
                 <button title={t("단축키 e")} aria-keyshortcuts="e" onClick={beginEdit}>
                   {t("수정")}
                 </button>
-                <button
-                  className={rewriteOpen ? "active" : ""}
-                  title={t("단축키 r")}
-                  aria-keyshortcuts="r"
-                  disabled={busy}
-                  onClick={() => setRewriteOpen((o) => !o)}
-                >
-                  {busy ? t("쓰는 중…") : t("다시 쓰기")}
-                </button>
+                {mayRewrite && (
+                  <button
+                    className={rewriteOpen ? "active" : ""}
+                    title={t("단축키 r")}
+                    aria-keyshortcuts="r"
+                    disabled={busy}
+                    onClick={() => setRewriteOpen((o) => !o)}
+                  >
+                    {busy ? t("쓰는 중…") : t("다시 쓰기")}
+                  </button>
+                )}
               </div>
+              {!mayRewrite && (
+                <p className="small muted">
+                  {archived
+                    ? t("보관한 글감입니다. 다시 쓰려면 먼저 글감을 복원해 주세요.")
+                    : t("새로 알릴 변경이 없어 지금은 다시 쓸 수 없습니다. 직접 고치려면 ‘수정’을 눌러 주세요.")}
+                </p>
+              )}
             </div>
           )}
-          {rewriteOpen && !isOld && (
+          {rewriteOpen && mayRewrite && !isOld && (
             <div className="rewrite">
               <div className="rewrite-head">
                 <b>{t("다시 쓰기")}</b>
@@ -972,10 +1023,16 @@ export default function DraftPanel({
             </label>
             <label className="field">
               <span>{t("게시한 계정")}</span>
+              {/* 서버는 X·Threads 링크에서만 계정을 읽는다. 칸 위에 두어야 옆의 시각 칸과 높이가 맞는다. */}
+              <small>
+                {channel === "x" || channel === "threads"
+                  ? t("비워 두면 게시 링크에서 읽습니다.")
+                  : t("비워 두면 발행 기록에 계정이 남지 않습니다.")}
+              </small>
               <input
                 value={account}
                 list={`accounts-${channel}`}
-                placeholder={t("예: @open330dev · 비우면 링크에서 읽습니다")}
+                placeholder={t("예: @open330dev")}
                 onChange={(ev) => setAccount(ev.target.value)}
               />
               <datalist id={`accounts-${channel}`}>

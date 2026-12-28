@@ -353,7 +353,8 @@ export default function Inbox() {
           {stageOf(c, running.has(c.id)).key === "fresh" && (
             <button
               className="sm"
-              disabled={requested.includes(c.id) || quotaFull}
+              // 작업 목록이 오기 전에는 이미 준비 중인지 모른다. 새로고침 직후 켜져 보이면 같은 글감을 또 누르게 된다.
+              disabled={requested.includes(c.id) || quotaFull || (!jobs && !jobsError)}
               title={
                 quotaFull ? t("오늘 공유 모델 실행 한도에 도달했습니다. 모델 설정에서 개인 키나 로컬 워커를 쓸 수 있습니다.") : undefined
               }

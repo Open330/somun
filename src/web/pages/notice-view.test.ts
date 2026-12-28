@@ -23,6 +23,7 @@ vi.mock("../lib/api", async (importOriginal) => ({
 }));
 beforeEach(() => {
   resources.clear();
+  resources.set("/jobs/status", []);
   post.mockReset();
   patch.mockReset().mockResolvedValue(undefined);
   seen.mockReset();

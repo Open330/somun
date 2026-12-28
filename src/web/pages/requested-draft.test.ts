@@ -170,3 +170,18 @@ it.each([
   expect(Boolean(screen.queryByRole("button", { name: "그래도 초안 쓰기" }))).toBe(offered);
   expect(Boolean(screen.queryByText(/추천 기준보다 점수가 낮은 글감입니다/))).toBe(!offered);
 });
+
+it("waits for the job list after a reload before offering to prepare a draft again", () => {
+  resources.delete("/jobs/status");
+  show(Inbox);
+  const button = () => screen.queryByRole<HTMLButtonElement>("button", { name: "초안 준비" });
+  expect(button()!.disabled).toBe(true);
+  // 목록을 받지 못했으면 막아 두지 않는다.
+  set("/jobs/status error", "offline");
+  expect(button()!.disabled).toBe(false);
+  set("/jobs/status error", null);
+  set("/jobs/status", [job("digest", "claimed")]);
+  expect(button()).toBeNull();
+  set("/jobs/status", []);
+  expect(button()!.disabled).toBe(false);
+});

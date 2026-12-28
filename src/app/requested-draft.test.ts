@@ -6,7 +6,7 @@ import { openDb, schema } from "../infra/db/index.js";
 import { runLlm, type LlmResult } from "../infra/llm/providers.js";
 import { createApp } from "../server/app.js";
 import { loadConfig } from "../server/config.js";
-import { ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, reasonLine, RESERVED_REASON } from "../shared/held.js";
+import { ASKED_RESERVED_EMPTY_REASON, ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, reasonLine, RESERVED_REASON } from "../shared/held.js";
 import type { AppContext } from "./context.js";
 import { processServerJob } from "./generation-worker.js";
 import { retryGeneration } from "./jobs.js";
@@ -104,6 +104,15 @@ it("still refuses to write when the digest found nothing to announce", async () 
   await prepare();
   await run();
   expect([decision(), drafts()]).toEqual(["ask", []]);
+
+  // 화면은 이 값을 보고 거절될 버튼을 숨긴다. 서버의 거절과 어긋나면 안 된다.
+  const nothing = async () => ((await (await app.request(`/api/candidates/${cid}`, { headers: { Authorization: "Bearer test" } })).json()) as { nothingToAnnounce?: { rewritable: string[] } }).nothingToAnnounce;
+  const write = async (introduction?: boolean) => (await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction })).status;
+  expect([await nothing(), await write(), await write(false), await write(true)]).toEqual([{ rewritable: [] }, 409, 409, 202]);
+  // 새 자료가 들어와 요약이 낡으면 다시 분석하므로 버튼이 돌아온다.
+  const evidence = candidate().evidence as Record<string, unknown>;
+  ctx.db.update(schema.candidates).set({ evidence: { ...evidence, releaseNotes: "Adds a flag." }, updatedAt: Date.now() + 1000 }).where(eq(schema.candidates.id, cid)).run();
+  expect([await nothing(), await write()]).toEqual([undefined, 202]);
 });
 
 it("does not add a second introduction when the user asks for another low-score story of the same repository, and says why first", async () => {
@@ -121,6 +130,49 @@ it("does not add a second introduction when the user asks for another low-score 
   await request("/api/candidates/judge", { ids: [second], draft: true });
   await run();
   expect(drafts()).toHaveLength(2);
+});
+
+it("tells the page exactly which drafts can be rewritten when there is nothing to announce", async () => {
+  updateSettings(ctx, "local", { channelLangs: { x: ["ko", "en"], linkedin: ["ko"], show_hn: [], show_gn: [] } });
+  highlights = [];
+  await prepare();
+  await run();
+  // 처음 알리는 저장소라 소개 초안 하나가 생긴다. 그 채널·언어만 다시 쓸 수 있다.
+  expect(drafts()).toHaveLength(1);
+  const own = drafts()[0];
+  const rewritable = async () => ((await (await app.request(`/api/candidates/${cid}`, { headers: { Authorization: "Bearer test" } })).json()) as { nothingToAnnounce?: { rewritable: string[] } }).nothingToAnnounce?.rewritable;
+  const check = async (expected: string[]) => {
+    expect(await rewritable()).toEqual(expected);
+    // 화면이 보이는 것과 서버가 받는 것이 같아야 한다.
+    for (const key of ["x:ko", "x:en", "linkedin:ko"]) {
+      const [channel, lang] = key.split(":");
+      expect([key, (await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel, lang }] })).status]).toEqual([key, expected.includes(key) ? 202 : 409]);
+    }
+    ctx.db.delete(schema.llmJobs).where(eq(schema.llmJobs.kind, "draft")).run();
+  };
+  for (const status of ["new", "judged", "drafted", "deferred", "published", "dropped"]) {
+    ctx.db.update(schema.candidates).set({ status }).where(eq(schema.candidates.id, cid)).run();
+    await check(status === "dropped" ? [] : [own]);
+  }
+  ctx.db.update(schema.candidates).set({ status: "drafted" }).where(eq(schema.candidates.id, cid)).run();
+  const draft = ctx.db.select().from(schema.drafts).get()!;
+  ctx.db.update(schema.drafts).set({ status: "dropped" }).run();
+  await check([]);
+  ctx.db.update(schema.drafts).set({ status: "proposed" }).run();
+  ctx.db.insert(schema.publications).values({ ownerId: "local", candidateId: cid, draftId: draft.id, channel: draft.channel, lang: draft.lang, url: "https://x.com/a/status/1", publishedAt: Date.now(), createdAt: Date.now() } as typeof schema.publications.$inferInsert).run();
+  await check([]);
+});
+
+it("names the introduction button when the story whose turn was taken has no change to announce", async () => {
+  highlights = [];
+  score = 2;
+  const second = Number(ctx.db.insert(schema.candidates).values({ ...candidate(), id: undefined, key: "second" }).run().lastInsertRowid);
+  await request("/api/candidates/judge", { ids: [cid, second], draft: true });
+  await run();
+  expect(drafts()).toEqual(["x:ko"]);
+  const held = ctx.db.select().from(schema.judgments).all().filter((j) => (ASKED_RESERVED_EMPTY_REASON as readonly string[]).includes(j.reasoning.split("\n")[0]));
+  expect(held).toHaveLength(1);
+  expect((await request(`/api/candidates/${held[0].candidateId}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true })).status).toBe(202);
 });
 
 it("puts the reason first when two stories of one repository are asked for at once", async () => {

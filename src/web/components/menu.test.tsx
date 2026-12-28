@@ -17,3 +17,14 @@ it("keeps a failure until the story or draft it was about changes", async () => 
   view.rerender(<Menu subject="drafted" items={fail} />);
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("lets the user close a failure that covers the page", async () => {
+  render(<Menu subject="judged" items={fail} />);
+  fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "보류" }));
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  // 닫기 버튼이 사라져도 키보드로 쓰던 자리를 잃지 않는다.
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "더 보기" }));
+});

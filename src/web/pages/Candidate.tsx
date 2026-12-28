@@ -149,6 +149,11 @@ export default function Candidate() {
   const lowScoreDraft = Boolean(
     j && !j.overriddenDecision && ["ask", "defer"].includes(j.decision) && data.drafts.some((draft) => draft.status !== "dropped"),
   );
+  // 서버가 거절할 초안 버튼은 보이지 않는다. 소개 글은 변경이 없어도 쓸 수 있다.
+  const nothingNew = Boolean(data.nothingToAnnounce);
+  const rewritable = (key: string | null) => !data.nothingToAnnounce || (key !== null && data.nothingToAnnounce.rewritable.includes(key));
+  // 찾은 변경이 모두 원자료에 없는 수치라 빠졌다. 새 변경을 기다릴 일이 아니라 원자료를 고칠 일이다.
+  const allUnverified = nothingNew && Boolean(e.unverifiedHighlights?.length);
   const curLangs = tab ? langsOf(tab as Channel) : [];
   const curLang = tab ? (langByCh[tab] && curLangs.includes(langByCh[tab]) ? langByCh[tab] : curLangs[0]) : undefined;
   const current = tab && curLang ? { channel: tab as Channel, lang: curLang } : null;
@@ -222,19 +227,23 @@ export default function Candidate() {
       setBusy(null);
     }
   };
+  // 제목 다시 짓기 요청은 블로그 제목 후보만 다시 만든다(서버도 다른 채널을 거절한다).
+  const retitleLang = (e as { retitle?: unknown }).retitle ? (data.drafts.find((d) => d.purpose === "retitle")?.lang ?? "ko") : undefined;
+  const enabledNow = retitleLang
+    ? [{ channel: "blog" as Channel, lang: retitleLang }]
+    : enabledTargets(settings?.channelLangs ?? {}, settings?.customChannels);
+  const redraftable = enabledNow.filter((x) => rewritable(targetKey(x.channel, x.lang)));
+  // 보관한 글감은 복원해야 쓸 수 있다. 켜 둔 채널이 없을 때는 눌러서 채널을 고르라는 안내를 볼 수 있게 둔다.
+  const canRedraftAll =
+    c.status !== "dropped" && (redraftable.length > 0 || (!enabledNow.length && data.nothingToAnnounce?.rewritable.length !== 0));
   const redraftAll = () => {
-    // 제목 다시 짓기 요청은 블로그 제목 후보만 다시 만든다(서버도 다른 채널을 거절한다).
-    const retitleLang = (e as { retitle?: unknown }).retitle
-      ? (data?.drafts?.find((d) => d.purpose === "retitle")?.lang ?? "ko")
-      : undefined;
-    const targets = retitleLang
-      ? [{ channel: "blog" as Channel, lang: retitleLang }]
-      : enabledTargets(settings?.channelLangs ?? {}, settings?.customChannels);
-    if (!targets.length) {
+    // 설정을 못 읽었으면 채널을 고르라고 하지 않고 그 이유를 알린다.
+    if (!canGenerate()) return Promise.resolve(false);
+    if (!redraftable.length) {
       setGenerationNotice({ text: t("초안을 만들 채널과 언어를 먼저 선택해 주세요."), error: true, channels: true });
       return Promise.resolve(false);
     }
-    return redraft(targets);
+    return redraft(redraftable);
   };
 
   return (
@@ -290,7 +299,7 @@ export default function Candidate() {
                 {t("글감으로 복원")}
               </button>
             )}
-            {decision !== "draft" && j && !lowScoreDraft && (
+            {c.status !== "dropped" && decision !== "draft" && j && !lowScoreDraft && !nothingNew && (
               <button
                 className="primary"
                 disabled={busy !== null}
@@ -314,19 +323,24 @@ export default function Candidate() {
             <Menu
               subject={`${c.status}:${j?.id ?? ""}:${j?.overriddenDecision ?? ""}`}
               items={[
-                {
-                  label: busy === "judge" ? t("판단 중…") : t("다시 분석하기"),
-                  onClick: async () => {
-                    if (!canGenerate()) return;
-                    setBusy("judge");
-                    try {
-                      await decide("rejudge", undefined, t("분석을 접수했습니다. 생성 진행 상태를 확인해 주세요."));
-                    } finally {
-                      setBusy(null);
-                    }
-                  },
-                },
-                { label: t("모든 채널 다시 쓰기"), onClick: redraftAll },
+                // 발행하거나 보관한 글감은 서버가 다시 분석하지 않는다.
+                ...(["dropped", "published"].includes(c.status)
+                  ? []
+                  : [
+                      {
+                        label: busy === "judge" ? t("판단 중…") : t("다시 분석하기"),
+                        onClick: async () => {
+                          if (!canGenerate()) return;
+                          setBusy("judge");
+                          try {
+                            await decide("rejudge", undefined, t("분석을 접수했습니다. 생성 진행 상태를 확인해 주세요."));
+                          } finally {
+                            setBusy(null);
+                          }
+                        },
+                      },
+                    ]),
+                ...(canRedraftAll ? [{ label: t("모든 채널 다시 쓰기"), onClick: redraftAll }] : []),
                 {
                   label: t("보류"),
                   onClick: () => decide("status", { status: "deferred" }, t("보류했습니다")),
@@ -362,6 +376,13 @@ export default function Candidate() {
                 {j.overriddenDecision ? ` · ${t("수동")} ${j.overriddenDecision}` : ""}
               </span>
             </div>
+            {nothingNew && !preparing && j.purpose !== "introduction" && !data.drafts.length && (
+              <p className="small muted">
+                {allUnverified
+                  ? t("점수와 관계없이, 찾은 변경의 수치를 원자료에서 확인하지 못해 초안을 쓰지 않았습니다.")
+                  : t("점수와 관계없이, 알릴 만한 변경을 찾지 못해 초안을 쓰지 않았습니다.")}
+              </p>
+            )}
             {lowScoreDraft && (
               <p className="small muted">{t("추천 기준보다 점수가 낮은 글감입니다. 초안을 올리기 전에 판단 이유를 확인해 보세요.")}</p>
             )}
@@ -518,6 +539,9 @@ export default function Candidate() {
               busy={busy === `draft:${curKey}` || busy === "draft"}
               showToast={tell}
               evidence={e}
+              nothingNew={nothingNew}
+              canRewrite={rewritable(curKey)}
+              status={c.status}
               sourceLink={e.repoUrl}
               homepage={e.homepage}
               track={settings?.trackLinks !== false}
@@ -547,18 +571,25 @@ export default function Candidate() {
               <p className="small muted m-0">
                 {stage.busy
                   ? t("다이제스트를 만드는 중입니다.")
-                  : isBlog
-                    ? t("초안 쓰기를 누르면 글의 요점을 먼저 정리합니다.")
-                    : t("초안 만들기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.")}
+                  : e.highlightsAt && e.unverifiedHighlights?.length
+                    ? t("찾은 내용의 수치를 원자료에서 확인하지 못했습니다.")
+                    : e.highlightsAt
+                      ? isBlog
+                        ? t("글을 정리했지만 알릴 만한 요점을 찾지 못했습니다.")
+                        : t("자료를 정리했지만 알릴 만한 변경을 찾지 못했습니다.")
+                      : isBlog
+                        ? t("초안 쓰기를 누르면 글의 요점을 먼저 정리합니다.")
+                        : t("초안 쓰기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.")}
               </p>
             )}
             {e.unverifiedHighlights?.length ? (
               <details className="raw">
                 <summary>{t("원자료에서 확인하지 못해 뺀 요약 {n}개", { n: e.unverifiedHighlights.length })}</summary>
                 <p className="tiny muted">
-                  {t(
-                    "요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다. 맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적은 뒤 다시 분석해 주세요.",
-                  )}
+                  {t("요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다.")}
+                  {/* 발행하거나 보관한 글감은 새로 가져온 내용으로 갱신되지 않는다. */}
+                  {!["dropped", "published"].includes(c.status) &&
+                    ` ${t("맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적고 새 변경을 가져온 뒤 다시 분석해 주세요.")}`}
                 </p>
                 <ul className="hl small">
                   {e.unverifiedHighlights.map((h, i) => (
