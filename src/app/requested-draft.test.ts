@@ -209,3 +209,13 @@ it("says why the reason is missing when its only sentence was about unseen tools
   await run();
   expect(ctx.db.select().from(schema.judgments).get()!.reasoning).toMatch(/자료에서 확인되지 않아 지웠습니다|could not be confirmed/);
 });
+
+it("still skips a held notice saved with the earlier wording once a draft exists", () => {
+  for (const old of [
+    "같은 저장소의 다른 글감에 소개 초안이 이미 있습니다. 그 초안을 먼저 확인해 주세요. 이 글감으로도 쓰려면 글감을 열어 ‘그래도 초안 쓰기’를 눌러 주세요.",
+    "Another story from this repository already has an introduction draft. Check that draft first. To write from this story too, open it and choose “Write draft anyway”.",
+  ]) {
+    expect(reasonLine(`${old}\n읽을 만합니다.`, true)).toBe("읽을 만합니다.");
+    expect(reasonLine(`${old}\n읽을 만합니다.`, false)).toBe(old);
+  }
+});
