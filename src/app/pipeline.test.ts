@@ -8,7 +8,7 @@ import { noteRepoVisibility } from "./shared-guard.js";
 import type { AppContext } from "./context.js";
 import { applyResult, buildPrompt, engagementScore, examplesFor, introductionJudgment, introductionTotal, processNewCandidates, queueStep, requestedIntroduction, rubricTotal, SWEEP_BACKOFF_MS, SWEEP_MAX_FAILURES, windowFacts } from "./pipeline.js";
 import { retryGeneration } from "./jobs.js";
-import { setCandidateStatus } from "./candidates.js";
+import { overrideJudgment, setCandidateStatus } from "./candidates.js";
 import { GenerationConflictError } from "./context.js";
 import { saveDraftEdit } from "./review.js";
 import { updateSettings } from "./settings.js";
@@ -350,6 +350,20 @@ it("keeps an editor-deferred candidate deferred when running drafts finish, but 
   ctx.db.update(schema.candidates).set({ status: "deferred" }).run();
   applyResult(ctx, "test", { kind: "draft", candidateId: id, channel: "x", lang: "en", model: "t", result: { body: "Draft 2" } });
   expect(ctx.db.select().from(schema.candidates).get()?.status).toBe("drafted");
+});
+
+it("keeps a candidate deferred when it was archived and restored before", () => {
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", highlights: ["Adds a flag."], highlightsAt: 1 } }).run();
+  applyResult(ctx, "test", { kind: "judge", candidateId: id, model: "t", result: { scores: { runnable: 2, numbers: 2, lesson: 2, novelty: 2, audience: 2 }, reasoning: "r" } });
+  const status = () => ctx.db.select().from(schema.candidates).get()?.status;
+  overrideJudgment(ctx, "test", id, "drop", "not_worth");
+  expect(status()).toBe("dropped");
+  setCandidateStatus(ctx, "test", id, "judged");
+  setCandidateStatus(ctx, "test", id, "deferred");
+  applyResult(ctx, "test", { kind: "draft", candidateId: id, channel: "x", lang: "en", model: "t", result: { body: "Draft" } });
+  expect(status()).toBe("deferred");
+  // 보관했던 사유는 피드백에 그대로 남는다.
+  expect(ctx.db.select().from(schema.feedback).all().map((f) => f.reason)).toEqual(["not_worth", "other"]);
 });
 
 it("marks jobs queued by the automatic sweep as background work", async () => {
