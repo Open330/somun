@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { SettingsView, SharedBlock } from "@shared/types";
 import { t } from "../i18n";
-import { post } from "../lib/api";
+import { post, refreshResources } from "../lib/api";
 
 /** 화면이 미리 알 수 있는 이유. 공개 여부를 확인하지 못한 경우는 요청할 때 서버가 문장으로 알린다. */
 export type ShownBlock = Exclude<SharedBlock, "unknown_repo">;
@@ -16,13 +16,14 @@ export const sharedBlockReason = (block: ShownBlock): string =>
     age: t("기본으로 제공하는 공유 모델은 만 18세 이상만 쓸 수 있습니다."),
   })[block];
 
-/** 만 18세 이상인지 한 번 확인받는다. 저장되면 서버가 설정 변경을 알려 화면이 다시 읽는다. */
+/** 만 18세 이상인지 한 번 확인받는다. 저장되면 화면이 바로 다시 읽어 이 안내가 사라진다. */
 function ConfirmAdult() {
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
   const confirm = async () => {
     setState("busy");
     try {
       await post<SettingsView>("/shared-model/adult", { confirmed: true });
+      refreshResources();
       setState("idle");
     } catch {
       setState("failed");
