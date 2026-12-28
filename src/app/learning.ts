@@ -1,4 +1,5 @@
-import { assertSharedQueueCapacity } from "./shared-quota.js";
+import { assertSharedAdmission, repoOfDraft } from "./shared-guard.js";
+import { assertSharedQueueCapacity, usesSharedModel } from "./shared-quota.js";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { editLessonPrompt } from "../core/prompts.js";
 import { knownChannel, type Channel } from "../core/channels.js";
@@ -86,8 +87,9 @@ export function queueLesson(ctx: AppContext, ownerId: string, input: { draftId: 
     const settings = getSettings(ctx, ownerId);
     const prompt = editLessonPrompt({ channel: input.channel, lang: input.lang, before: input.before, after: input.after, dropReason: input.dropReason, note: input.note, currentGuide: settings.voice.guide || undefined });
     return ctx.db.$client.transaction(() => {
+      assertSharedAdmission(ctx, ownerId, repoOfDraft(ctx, input.draftId));
       assertSharedQueueCapacity(ctx, ownerId);
-      return Number(ctx.db.insert(schema.llmJobs).values({ ownerId, kind: "lesson", candidateId: input.candidateId, draftId: input.draftId, lessonKind: input.after !== undefined ? "edit" : "drop", channel: input.channel, lang: input.lang, system: prompt.system, user: prompt.user, schemaJson: JSON.stringify(prompt.schema), executor: settings.llm.provider === "local-agent" ? "local" : "server", status: "pending", createdAt: Date.now() }).run().lastInsertRowid);
+      return Number(ctx.db.insert(schema.llmJobs).values({ ownerId, kind: "lesson", candidateId: input.candidateId, draftId: input.draftId, lessonKind: input.after !== undefined ? "edit" : "drop", meta: usesSharedModel(ctx, ownerId) ? { shared: { repos: [] } } : null, channel: input.channel, lang: input.lang, system: prompt.system, user: prompt.user, schemaJson: JSON.stringify(prompt.schema), executor: settings.llm.provider === "local-agent" ? "local" : "server", status: "pending", createdAt: Date.now() }).run().lastInsertRowid);
     }).immediate();
   } catch (e) {
     ctx.log.warn({ err: (e as Error).message }, "queueLesson failed");

@@ -5,11 +5,15 @@ import { eq } from "drizzle-orm";
 import pino from "pino";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openDb, schema } from "../infra/db/index.js";
+import { noteRepoVisibility } from "./shared-guard.js";
 import type { AppContext } from "./context.js";
 import { awaitingPublication } from "./candidates.js";
 import { getSettings, updateSettings } from "./settings.js";
 import { ensurePrepared, pickWeek, pickWeekly, pickWeeklyAll, prepareWeeklyPicks, rankForPick, weeklyPickView } from "./weekly-pick.js";
 import { applyResult, processNewCandidates } from "./pipeline.js";
+
+// 모델을 부르기 직전에 GitHub에 공개 여부를 묻는다. 이 시험의 저장소는 모두 공개다.
+vi.mock("./github-access.js", () => ({ githubAccess: async () => ({ gh: { get: async () => ({ private: false }) }, publicOnly: true }) }));
 
 const DAY = 86_400_000;
 // 2026-10-12(월) 08:00 KST
@@ -18,6 +22,7 @@ let ctx: AppContext;
 
 beforeEach(() => {
   ctx = { db: openDb(":memory:"), log: pino({ level: "silent" }), env: { geminiKeys: JSON.stringify({ "free-1": "k" }) }, bus: new EventEmitter(), usage: { record: vi.fn() } as unknown as AppContext["usage"] };
+  noteRepoVisibility(ctx, "me", "me/tool", false);
   updateSettings(ctx, "me", { channelLangs: { x: ["en", "ko"], linkedin: ["ko"] }, ui: { locale: "ko" } });
 });
 afterEach(() => ctx.db.$client.close());

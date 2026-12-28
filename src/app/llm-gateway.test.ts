@@ -3,12 +3,16 @@ import pino from "pino";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openDb, schema } from "../infra/db/index.js";
 import { runLlm } from "../infra/llm/providers.js";
+import { noteRepoVisibility } from "./shared-guard.js";
 import type { AppContext } from "./context.js";
 import { processServerJob } from "./generation-worker.js";
 import { modelAvailability } from "./keys.js";
 import { llmCallOptions } from "./llm-gateway.js";
 import { queueStep } from "./pipeline.js";
 import { getSettingsView, updateSettings } from "./settings.js";
+
+// 모델을 부르기 직전에 GitHub에 공개 여부를 묻는다. 이 시험의 저장소는 모두 공개다.
+vi.mock("./github-access.js", () => ({ githubAccess: async () => ({ gh: { get: async () => ({ private: false }) }, publicOnly: true }) }));
 
 const OWNER = "https://api.jiun.dev|665f00000000000000000001";
 const GATEWAY = { url: "http://jiun-api.test:3100/v1", key: "gw-key" };
@@ -18,6 +22,7 @@ let ctx: AppContext, cid: number, record: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   record = vi.fn();
   ctx = { db: openDb(":memory:"), log: pino({ level: "silent" }), env: { llmGateway: GATEWAY, introductionEditor: false }, bus: new EventEmitter(), usage: { record } as unknown as AppContext["usage"] };
+  noteRepoVisibility(ctx, OWNER, "a/b", false);
   cid = Number(ctx.db.insert(schema.candidates).values({ ownerId: OWNER, repo: "a/b", title: "Fix", type: "release", key: "k", evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", highlights: ["Fixes CRLF positions."], highlightsAt: 1 }, status: "judged", createdAt: 1, updatedAt: 1 }).run().lastInsertRowid);
 });
 afterEach(() => { vi.unstubAllGlobals(); ctx.db.$client.close(); });

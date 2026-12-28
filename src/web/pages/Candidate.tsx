@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { enabledTargets, channelSpec, targetKey, type Channel } from "@core/channels";
 import { DEFAULT_DRAFT_MODEL } from "@core/models";
 import { voicePreset } from "@core/voice";
-import type { CandidateDetail, Draft, JobProgress, KeyStatus, SettingsView } from "@shared/types";
+import type { CandidateDetail, Draft, JobProgress, KeyStatus, ModelAvailability, SettingsView } from "@shared/types";
 import {
   channelLabel,
   typeLabel,
@@ -23,6 +23,7 @@ import {
   useShowNotice,
 } from "../components/ui";
 import { GenerationStatus } from "../components/GenerationStatus";
+import { sharedBlockReason, SharedModelNotice } from "../components/SharedModelNotice";
 import { useUnsavedGuard } from "../components/UnsavedGuard";
 import { post, useResource } from "../lib/api";
 import DraftPanel from "./candidate/DraftPanel";
@@ -49,7 +50,10 @@ export default function Candidate() {
     "candidates",
     "drafts",
     "publications",
+    // 본인 키를 넣으면 비공개 저장소라 막혔던 버튼이 풀린다.
+    "settings",
   ]);
+  const { data: availability } = useResource<ModelAvailability>("/model-availability", ["keys", "settings"]);
   const { data: settings, error: settingsError, reload: reloadSettings } = useResource<SettingsView>("/settings", ["settings"]);
   const { data: keys } = useResource<KeyStatus[]>("/keys", ["keys"]);
   const [jobs, setJobs] = useState<JobProgress[]>([]);
@@ -139,6 +143,9 @@ export default function Candidate() {
   const { candidate: c, judgments, publications, profile, told, consistency } = data;
   const j = judgments[0];
   const e = c.evidence;
+  // 비공개 저장소는 어디서 접속해도 막히므로 먼저 알린다.
+  const block = data.sharedBlocked ?? availability?.blocked;
+  const blocked = block && sharedBlockReason(block);
   const stage = stageOf({ ...c, judgment: j, unpublishedDraftCount: data.unpublishedDraftCount }, preparing);
   // 블로그 글에는 README·데모·제품 프로필이 없다. 저장소용 안내를 보이지 않는다.
   const isBlog = blogHost(c.repo) !== undefined;
@@ -302,7 +309,8 @@ export default function Candidate() {
             {c.status !== "dropped" && decision !== "draft" && j && !lowScoreDraft && !nothingNew && (
               <button
                 className="primary"
-                disabled={busy !== null}
+                disabled={busy !== null || Boolean(blocked)}
+                title={blocked}
                 onClick={async () => {
                   if (!canGenerate()) return;
                   setBusy("draft");
@@ -329,6 +337,8 @@ export default function Candidate() {
                   : [
                       {
                         label: busy === "judge" ? t("판단 중…") : t("다시 분석하기"),
+                        disabled: Boolean(blocked),
+                        title: blocked,
                         onClick: async () => {
                           if (!canGenerate()) return;
                           setBusy("judge");
@@ -340,7 +350,9 @@ export default function Candidate() {
                         },
                       },
                     ]),
-                ...(canRedraftAll ? [{ label: t("모든 채널 다시 쓰기"), onClick: redraftAll }] : []),
+                ...(canRedraftAll
+                  ? [{ label: t("모든 채널 다시 쓰기"), disabled: Boolean(blocked), title: blocked, onClick: redraftAll }]
+                  : []),
                 {
                   label: t("보류"),
                   onClick: () => decide("status", { status: "deferred" }, t("보류했습니다")),
@@ -402,6 +414,7 @@ export default function Candidate() {
           <Link to="/settings?tab=model">{t("모델 설정")}</Link>
         </div>
       )}
+      <SharedModelNotice block={block} />
       {generationNotice && (
         <div
           className={`inline-notice ${generationNotice.error ? "is-error" : ""}`}
@@ -537,6 +550,7 @@ export default function Candidate() {
               drafts={draftsByTarget.get(curKey) ?? []}
               publications={publications.filter((p) => p.channel === current.channel && (p.lang ?? current.lang) === current.lang)}
               busy={busy === `draft:${curKey}` || busy === "draft"}
+              blocked={blocked}
               showToast={tell}
               evidence={e}
               nothingNew={nothingNew}
@@ -556,7 +570,14 @@ export default function Candidate() {
             <details className="context-details">
               <summary>{t("프로젝트 배경과 문체 참고")}</summary>
               {/* 글감이 바뀌면 새로 연다. 적던 내용이 다른 저장소로 저장되거나, 버리고 옮긴 뒤에 남지 않게 한다. */}
-              <ProfileBlock key={`${cid}:${c.repo}`} repo={c.repo} view={profile} showToast={tell} onDirty={setProfileUnsaved} />
+              <ProfileBlock
+                key={`${cid}:${c.repo}`}
+                repo={c.repo}
+                view={profile}
+                blocked={blocked}
+                showToast={tell}
+                onDirty={setProfileUnsaved}
+              />
             </details>
           )}
           <section className="side-block">

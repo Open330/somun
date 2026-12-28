@@ -5,6 +5,7 @@ import { sourceLabel } from "@shared/blog";
 import { post, useResource } from "../lib/api";
 import { dateLocale, t } from "../i18n";
 import { channelLabel, fmtDate } from "./ui";
+import { sharedBlockReason, SharedModelNotice } from "./SharedModelNotice";
 export const JOB_LABELS: Record<JobProgress["kind"], string> = {
   digest: "변경 내용 정리",
   judge: "게시 가치 판단",
@@ -96,6 +97,28 @@ const modelStateLabel = (state: ModelAvailability["models"][number]["state"], sh
     local: short ? t("로컬 워커") : t("로컬 워커 사용"),
     missing: short ? t("연결 필요") : t("모델 연결 필요"),
   })[state];
+/** 최근 응답의 모델·시각·오류와 다시 시도할 수 있는 시각. */
+const modelDetail = (model: ModelAvailability["models"][number]) =>
+  [
+    model.answeredBy,
+    model.observedAt &&
+      t("{time} 응답 기준", {
+        time: new Date(model.observedAt).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" }),
+      }),
+    model.lastStatus && `HTTP ${model.lastStatus}`,
+    model.retryAt &&
+      t("{when}부터 재시도 가능", {
+        when: new Date(model.retryAt).toLocaleString(dateLocale(), {
+          month: "numeric",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      }),
+  ]
+    .filter(Boolean)
+    .map((detail) => ` · ${detail}`)
+    .join("");
 const modelExplanation = (mode: ModelAvailability["mode"]) =>
   ({
     shared: t("공유 모델의 최근 응답과 내 계정의 실행 한도입니다. 제공사 상태는 다음 요청에서 달라질 수 있습니다."),
@@ -147,9 +170,11 @@ export function WorkStatusButton({ state, mobile = false }: { state: WorkspaceSt
           <span className="tiny muted">
             {state.availability.error
               ? t("모델 이용 상태 확인")
-              : (state.availability.data?.models
-                  .map((m) => `${m.purpose === "draft" ? t("초안") : t("분석")} ${modelStateLabel(m.state, true)}`)
-                  .join(" · ") ?? t("작업과 모델 이용 상태 보기"))}
+              : state.availability.data?.blocked
+                ? t("공유 모델 사용 불가")
+                : (state.availability.data?.models
+                    .map((m) => `${m.purpose === "draft" ? t("초안") : t("분석")} ${modelStateLabel(m.state, true)}`)
+                    .join(" · ") ?? t("작업과 모델 이용 상태 보기"))}
           </span>
         </>
       )}
@@ -165,6 +190,7 @@ export function WorkStatusPanel({ state, candidates }: { state: WorkspaceState; 
     if (state.open && !dialog.current?.open) dialog.current?.showModal();
     else if (!state.open && dialog.current?.open) dialog.current?.close();
   }, [state.open]);
+  const blocked = state.availability.data?.blocked;
   const titles = new Map(candidates.map((c) => [c.id, c.title]));
   const groups = groupJobs(state.jobs.data ?? []);
   const ongoing = groups.filter((g) => g.status !== "done");
@@ -220,7 +246,12 @@ export function WorkStatusPanel({ state, candidates }: { state: WorkspaceState; 
                 <div className="stack">
                   <p className="small">{jobError(job.error)}</p>
                   <div className="row wrap">
-                    <button className="sm" disabled={retrying !== null} onClick={() => void retry(job.id)}>
+                    <button
+                      className="sm"
+                      disabled={retrying !== null || Boolean(blocked)}
+                      title={blocked && sharedBlockReason(blocked)}
+                      onClick={() => void retry(job.id)}
+                    >
                       {retrying === job.id ? t("접수 중…") : t("다시 시도")}
                     </button>
                     <Link to="/settings?tab=model" onClick={() => state.setOpen(false)}>
@@ -290,22 +321,20 @@ export function WorkStatusPanel({ state, candidates }: { state: WorkspaceState; 
                 <li key={model.purpose}>
                   <b>{model.purpose === "draft" ? t("초안 작성") : t("분석·판단")}</b>
                   <p className="small">{model.model}</p>
+                  {/* 막혀 있으면 최근 응답이나 재시도 시각은 쓸 수 있다는 뜻으로 읽힌다. */}
                   <span className="small">
-                    {modelStateLabel(model.state)}
-                    {model.answeredBy ? ` · ${model.answeredBy}` : ""}
-                    {model.observedAt
-                      ? ` · ${t("{time} 응답 기준", { time: new Date(model.observedAt).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" }) })}`
-                      : ""}
-                    {model.lastStatus ? ` · HTTP ${model.lastStatus}` : ""}
-                    {model.retryAt
-                      ? ` · ${t("{when}부터 재시도 가능", { when: new Date(model.retryAt).toLocaleString(dateLocale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) })}`
-                      : ""}
+                    {blocked ? t("공유 모델 사용 불가") : modelStateLabel(model.state)}
+                    {!blocked && modelDetail(model)}
                   </span>
                 </li>
               ))}
             </ul>
-            <p className="small muted">{modelExplanation(state.availability.data.mode)}</p>
-            {state.availability.data.sharedUsage && (
+            {blocked ? (
+              <SharedModelNotice block={blocked} onLeave={() => state.setOpen(false)} />
+            ) : (
+              <p className="small muted">{modelExplanation(state.availability.data.mode)}</p>
+            )}
+            {!blocked && state.availability.data.sharedUsage && (
               <p className="small muted">
                 {state.availability.data.sharedUsage.limit === null
                   ? t("테스트 계정 · 일일 한도 없음 · 오늘 {used}회 · 대기·실행 최대 {pending}개", {
@@ -327,9 +356,11 @@ export function WorkStatusPanel({ state, candidates }: { state: WorkspaceState; 
             )}
           </>
         )}
-        <Link to="/settings?tab=model" onClick={() => state.setOpen(false)}>
-          {t("모델 설정")}
-        </Link>
+        {!blocked && (
+          <Link to="/settings?tab=model" onClick={() => state.setOpen(false)}>
+            {t("모델 설정")}
+          </Link>
+        )}
       </section>
     </dialog>
   );

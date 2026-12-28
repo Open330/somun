@@ -7,6 +7,7 @@ import { pickWeeklyAll, prepareWeeklyPicks } from "./weekly-pick.js";
 import { refreshReactions } from "./reactions.js";
 import { pruneFinishedJobs } from "./jobs.js";
 import { pruneInstallRecords } from "./connectors.js";
+import { refreshVisibility } from "./shared-guard.js";
 
 /** 예약 작업의 한 단계. 실패는 기록하고 넘어간다: 한 단계의 예외가 다음 단계를 건너뛰게 하거나 프로세스를 내리면 안 된다. */
 export async function step(ctx: AppContext, name: string, run: () => Promise<void> | void): Promise<void> {
@@ -31,8 +32,11 @@ export function startScheduler(ctx: AppContext, pattern: string): { stop: () => 
       if (pruned) ctx.log.info({ n: pruned }, "finished job prompts and install records pruned");
     });
   });
+  // 공개 여부는 메모리에만 있다. 다시 시작한 뒤 화면 안내와 예시 고르기가 다음 정리를 기다리지 않게 한다.
+  void step(ctx, "visibility", () => refreshVisibility(ctx));
   // 쿼터에 막혀 남은 new 후보를 매시간 다시 태운다 (키 쿨다운이 풀리면 이어진다).
   const sweep = new Cron("7 * * * *", { protect: true, timezone: "UTC" }, () => step(ctx, "sweep", async () => {
+    await refreshVisibility(ctx);
     const n = await processNewCandidates(ctx);
     if (n) ctx.log.info({ n }, "hourly sweep processed new candidates");
     const p = prepareWeeklyPicks(ctx);

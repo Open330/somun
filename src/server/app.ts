@@ -1,4 +1,5 @@
 import { SharedQuotaError } from "../app/shared-quota.js";
+import { SharedModelBlockedError } from "../app/shared-guard.js";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -9,8 +10,9 @@ import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
 import { authMiddleware, sessionRoutes, TicketStore } from "./auth.js";
 import { createAccountOwnerResolver } from "./account-owner.js";
-import type { Config } from "./config.js";
+import { privacyContact, type Config } from "./config.js";
 import { apiRoutes } from "./routes/api.js";
+import { regionMiddleware } from "./region.js";
 import { githubWebhook } from "./routes/webhooks.js";
 import { githubAppCreated } from "./routes/github-app.js";
 import { seoRoutes } from "./seo.js";
@@ -47,13 +49,20 @@ export function createApp(ctx: AppContext, config: Config) {
     await next();
   });
   app.route("/api/session", sessionRoutes(config));
+  // 개인정보 안내의 운영자·문의처. 로그인하지 않아도 읽는다. 값은 공개 저장소가 아니라 배포 설정에 둔다.
+  app.get("/api/privacy", (c) => {
+    const notice = privacyContact(config);
+    return notice ? c.json(notice) : c.json({ error: "not found" }, 404);
+  });
   app.use("/api/*", authMiddleware(config, tickets, createAccountOwnerResolver(ctx)));
+  app.use("/api/*", regionMiddleware(ctx));
   app.route("/api", apiRoutes(ctx, config, tickets));
   app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
   app.onError((err, c) => {
     if (err instanceof HTTPException && err.status < 500) return c.json({ error: err.message }, err.status);
     if (err instanceof ZodError) return c.json({ error: "invalid request", issues: err.issues }, 400);
     if (err instanceof SharedQuotaError) { c.header("Retry-After", String(Math.max(1, Math.ceil((err.retryAt - Date.now()) / 1000)))); return c.json({ error: err.message, retryAt: err.retryAt }, 429); }
+    if (err instanceof SharedModelBlockedError) return c.json({ error: err.shown }, 409);
     if (err instanceof GenerationConflictError) return c.json({ error: err.message }, 409);
     if (err instanceof InvalidInputError) return c.json({ error: err.message }, 400);
     if (err instanceof NotFoundError) return c.json({ error: err.message }, 404);

@@ -38,6 +38,22 @@ describe("search and link previews", () => {
     expect(await sitemap.text()).toContain("<loc>https://somun.example/</loc>");
   });
 
+  it("opens the privacy notice only when both the operator and the contact are set", async () => {
+    const set = { SOMUN_PRIVACY_OPERATOR: "Example", SOMUN_PRIVACY_CONTACT: "privacy@example.com" };
+    for (const env of [{}, { ...set, SOMUN_PRIVACY_CONTACT: "" }, { ...set, SOMUN_PRIVACY_OPERATOR: " " }]) {
+      const app = make(env);
+      for (const path of ["/privacy", "/Privacy/", "/api/privacy"]) expect((await app.request(path)).status).toBe(404);
+      expect(await (await app.request("/")).text()).not.toContain("somun-privacy");
+    }
+    const app = make(set);
+    expect((await app.request("/privacy")).status).toBe(200);
+    expect(await (await app.request("/api/privacy")).json()).toEqual({ operator: "Example", contact: "privacy@example.com" });
+    // 문의 메일은 HTML에 싣지 않는다.
+    const home = await (await app.request("/")).text();
+    expect(home).toContain('<meta name="somun-privacy" content="on" />');
+    expect(home).not.toContain("privacy@example.com");
+  });
+
   it("keeps a private deployment out of search", async () => {
     const app = make();
     expect(await (await app.request("/robots.txt")).text()).toBe("User-agent: *\nDisallow: /\n");

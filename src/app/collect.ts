@@ -5,18 +5,17 @@ import { SharedQuotaError } from "./shared-quota.js";
 import { normalizeGithubTarget } from "../core/source-target.js";
 import { schema } from "../infra/db/index.js";
 import { crossedThreshold, DOWNLOAD_THRESHOLDS, STAR_THRESHOLDS } from "../core/cluster.js";
-import { installationToken } from "../infra/github/app.js";
 import { GitHubClient, GitHubRateLimitError, type GhPull, type GhRelease, type GhRepo } from "../infra/github/client.js";
-import { githubAppConfig, ownerOfInstallation } from "./connectors.js";
+import { githubAccess } from "./github-access.js";
+import { noteRepoVisibility, SharedModelBlockedError } from "./shared-guard.js";
 import type { Evidence } from "../shared/types.js";
 import { getCandidateRow, refreshEvidence } from "./candidates.js";
 import { backfillStarPoints, hasPrePostTrend } from "../core/metrics.js";
 import { ensureProfile } from "./profiles.js";
 import { getSettings } from "./settings.js";
-import { localeOf, say } from "./i18n.js";
 import { lastDigestAt } from "./ledger.js";
 import { collectBlogSource } from "./collect-blog.js";
-import { emit, isTrusted, NotFoundError, type AppContext } from "./context.js";
+import { emit, NotFoundError, type AppContext } from "./context.js";
 import { processNewCandidates } from "./pipeline.js";
 import { hasAnnounced, lastSnapshot, snapshotMetrics } from "./publications.js";
 import { ingestSignals, latestForRepo, type IncomingSignal } from "./signals.js";
@@ -221,21 +220,6 @@ export const PROFILE_BUDGET = 25;
 /** local-agent 모드의 상한. 워커가 CLI를 하나씩 돌리므로 작게 둔다. */
 export const PROFILE_BUDGET_LOCAL = 5;
 
-/**
- * 소유자가 GitHub를 읽을 토큰. 설치 토큰은 그 설치를 연결한 소유자만 쓴다.
- * 서버 토큰은 운영자(trustedOwners)만 비공개 저장소까지 읽고, 나머지는 공개 저장소만(publicOnly).
- */
-export async function githubAccess(ctx: AppContext, ownerId: string, installationId?: number): Promise<{ gh: GitHubClient; publicOnly: boolean }> {
-  if (installationId) {
-    if (ownerOfInstallation(ctx, installationId) !== ownerId) throw new Error(say(localeOf(ctx, ownerId), "이 계정에 연결된 GitHub 설치가 아닙니다.", "This GitHub installation is not linked to this account."));
-    const cfg = githubAppConfig(ctx);
-    if (!cfg) throw new Error(say(localeOf(ctx, ownerId), "GitHub App이 설정되지 않았습니다.", "The GitHub App is not configured."));
-    return { gh: new GitHubClient(await installationToken(cfg, installationId)), publicOnly: false };
-  }
-  if (!ctx.env.githubToken) throw new Error(say(localeOf(ctx, ownerId), "GitHub 토큰이 없습니다. GitHub App을 설치하거나 GITHUB_TOKEN을 설정하세요.", "No GitHub token. Install the GitHub App or set GITHUB_TOKEN."));
-  return { gh: new GitHubClient(ctx.env.githubToken), publicOnly: !isTrusted(ctx, ownerId) };
-}
-
 /** 저장소 하나의 프로필 재료를 GitHub에서 읽는다 (재생성용). */
 export async function profileMaterialFor(ctx: AppContext, ownerId: string, repoName: string) {
   const src = listEnabledSources(ctx, { ownerId, kind: "github" }).find((s) => s.targets.some((t) => t === repoName || t === repoName.split("/")[0]));
@@ -318,8 +302,10 @@ export async function collectGithubSource(ctx: AppContext, sourceId: number, opt
     const { repos, quiet, skipped, unavailable } = await expandTargets(gh, source.targets, publicOnly, Boolean(source.options?.installationId));
     checked.push(...repos.map((repo) => repo.full_name), ...skipped);
     const missing: string[] = [];
+    for (const name of skipped) noteRepoVisibility(ctx, ownerId, name, true);
     for (const repo of repos) {
       const name = repo.full_name;
+      if (typeof repo.private === "boolean") noteRepoVisibility(ctx, ownerId, name, repo.private);
       try {
       if (quiet.has(name)) {
         // 활동 없는 저장소: 이미 받은 저장소 정보로 스냅샷(발행 성과 추적)과 스타 마일스톤만. 세부 조회·프로필 생성은 하지 않는다.
@@ -439,6 +425,7 @@ export async function collectGithubSource(ctx: AppContext, sourceId: number, opt
           // 한도에 닿으면 이번 수집의 나머지 프로필은 시도하지 않는다(저장소마다 같은 실패 로그가 쌓이지 않게).
           // 한도나 자동 작업 몫(shared-quota backgroundReserve)에 닿으면 이번 수집의 나머지 프로필은 시도하지 않는다.
           if (e instanceof SharedQuotaError) { profileBudget = 0; ctx.log.info({ repo: name }, "profile skipped: shared model limit or reserve reached"); }
+          else if (e instanceof SharedModelBlockedError) ctx.log.info({ repo: name, reason: e.message }, "profile skipped: shared model not allowed");
           else ctx.log.warn({ repo: name, err: (e as Error).message }, "profile failed");
         }
       }

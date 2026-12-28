@@ -174,6 +174,11 @@ function scheduleRefetch(path: string) {
   );
 }
 
+/** 방금 저장한 값을 화면에 바로 반영한다. 변경 알림 연결이 끊겨 있거나 아직 열리지 않았을 때도 기다리지 않는다. */
+export function refreshResources(): void {
+  for (const path of watchers.keys()) scheduleRefetch(path);
+}
+
 function watch(path: string, onChange: () => void): () => void {
   let set = watchers.get(path);
   if (!set) watchers.set(path, (set = new Set()));

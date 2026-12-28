@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { InstallationRepo, SettingsView } from "@shared/types";
+import type { InstallationRepo, ModelAvailability, SettingsView } from "@shared/types";
 import { ErrorState, Skeleton, Toast, relTime, useToast } from "../components/ui";
 import { api, patch, post, useResource } from "../lib/api";
 import { t } from "../i18n";
@@ -34,6 +34,7 @@ export default function Pick() {
   const [repos, setRepos] = useState<InstallationRepo[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const { data: settings } = useResource<SettingsView>("/settings", ["settings"]);
+  const { data: availability } = useResource<ModelAvailability>("/model-availability", ["keys", "settings"]);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [recent, setRecent] = useState<Recent>(30);
   const [minStars, setMinStars] = useState(0);
@@ -111,6 +112,7 @@ export default function Pick() {
       else n.add(name);
       return n;
     });
+  const privateNeedsKey = availability?.mode === "shared" && Boolean(repos?.some((r) => r.isPrivate && sel.has(r.fullName)));
   const canSave = sel.size > 0 || Boolean(repos?.some((r) => r.watched));
   const conditions = [
     recent ? t("최근 {n}일 갱신", { n: recent }) : t("전체"),
@@ -305,6 +307,10 @@ export default function Pick() {
           </div>
           {/* 저장소가 많으면 고른 자리에서 화면 맨 위 버튼이 보이지 않았다. 목록 어디서든 누를 수 있게 아래에 붙인다. */}
           <div className={`pick-save ${canSave || busy ? "" : "is-idle"}`}>
+            {/* 목록 어디서 골라도 보이게 저장 줄에 둔다. 옮겨 가면 고른 것이 사라지므로 링크는 두지 않는다. */}
+            <p className="pick-private small" role="status">
+              {privateNeedsKey && t("비공개 저장소는 설정에서 본인 AI 키를 넣거나 로컬 에이전트를 골라야 분석됩니다.")}
+            </p>
             <div className="min-w-0 small">
               {saveError ? (
                 <span role="alert" className="pick-save-error">

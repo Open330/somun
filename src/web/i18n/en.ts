@@ -57,6 +57,16 @@ export const en: Record<string, string> = {
   "저장했습니다. 원문 조건을 확인한 뒤 복사해 주세요.": "Saved. Review the source conditions before copying.",
   "조건 확인을 저장하지 못했습니다.": "Could not save the source-condition confirmation.",
   "기본 계정 공간": "Primary account workspace",
+  "개인정보 안내": "Privacy notice",
+  "소문 첫 화면": "somun home",
+  "시행일 {date}": "Effective {date}",
+  "만 14세 이상만 로그인할 수 있습니다.": "You must be 14 or older to sign in.",
+  "운영자와 문의처": "Operator and contact",
+  운영자: "Operator",
+  "개인정보 문의": "Privacy contact",
+  "운영자와 문의처를 불러오지 못했습니다.": "Could not load the operator and contact.",
+  "내용이 바뀌면 이 화면에 바뀐 내용과 시행일을 적습니다.":
+    "If this notice changes, we will post the changes and their effective date here.",
   "연결된 계정 공간": "Linked account workspace",
   "비어 있음": "Empty",
   "작업 공간": "Workspace",
@@ -1688,4 +1698,22 @@ export const en: Record<string, string> = {
   "설명 중심의 차분한 문장": "Calm, explanatory sentences",
   "제목 후보 3개 → 4~6개 절과 넣을 근거 → 실제 독자 질문":
     "3 title options → 4–6 sections with the evidence to include → real reader questions",
+  "비공개 저장소의 글감은 공유 모델로 분석하거나 초안을 쓸 수 없습니다.":
+    "The shared model can't analyze or draft stories from private repositories.",
+  "지금 접속한 지역(EEA·영국·스위스)에서는 공유 모델을 쓸 수 없습니다.":
+    "The shared model isn't available in your current region (EEA, UK or Switzerland).",
+  "접속한 국가를 확인하지 못해 공유 모델을 쓸 수 없습니다.":
+    "The shared model isn't available because we couldn't confirm which country you're connecting from.",
+  "본인 AI 키를 넣거나 로컬 에이전트를 고르면 쓸 수 있습니다.": "Add your own AI key or choose the local agent to continue.",
+  "본인 AI 키 넣기": "Add your AI key",
+  "기본으로 제공하는 공유 모델은 만 18세 이상만 쓸 수 있습니다.": "The built-in shared model is only for people aged 18 or older.",
+  "한 번만 확인하며 생년월일은 받지 않습니다. 본인 AI 키나 로컬 에이전트는 확인 없이 쓸 수 있고, 각 회사 약관의 나이 기준을 따릅니다.":
+    "We ask once and never collect your date of birth. Your own AI key and the local agent work without this check; each provider's age requirements apply.",
+  "만 18세 이상입니다": "I am 18 or older",
+  "저장하지 못했습니다. 다시 시도해 주세요.": "Could not save. Please try again.",
+  "공유 모델 사용 불가": "Shared model unavailable",
+  "비공개 저장소는 설정에서 본인 AI 키를 넣거나 로컬 에이전트를 골라야 분석됩니다.":
+    "Private repositories are analyzed only with your own AI key or the local agent, set in Settings.",
+  "서버 키(공유 모델)로는 비공개 저장소를 분석하지 않습니다. EEA·영국·스위스에서 접속하거나 접속한 국가를 확인할 수 없을 때도 쓸 수 없습니다. 본인 키나 로컬 에이전트는 쓸 수 있습니다.":
+    "The server key (shared model) doesn't analyze private repositories. It's also unavailable when you connect from the EEA, UK or Switzerland, or when your country can't be confirmed. Your own key and the local agent still work.",
 };

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Hono } from "hono";
-import type { Config } from "./config.js";
+import { privacyContact, type Config } from "./config.js";
 
 /**
  * 검색엔진과 링크 미리보기가 읽는 부분. 공개 주소(SOMUN_PUBLIC_URL)가 있을 때만 첫 화면을 색인하게 둔다.
@@ -14,7 +14,7 @@ const LANDING = /<!--landing:start-->[\s\S]*?<!--landing:end-->/;
 
 /** 웹 앱의 라우트(App.tsx). 이 밖의 주소는 앱 화면을 그대로 내려주되 404로 알린다(검색엔진·모니터링이 없는 페이지를 정상으로 보지 않게). */
 // React Router는 대소문자를 가리지 않고 맞춘다. 서버도 같게 본다(/Products도 같은 화면).
-const APP_ROUTES = [/^\/$/, /^\/c\/\d+$/i, /^\/(?:products|published|connectors|voice|settings|welcome)$/i, /^\/github\/(?:setup|pick)$/i, /^\/setup\/github-app$/i, /^\/auth\/callback$/i];
+const APP_ROUTES = [/^\/$/, /^\/c\/\d+$/i, /^\/(?:products|published|connectors|voice|settings|welcome|privacy)$/i, /^\/github\/(?:setup|pick)$/i, /^\/setup\/github-app$/i, /^\/auth\/callback$/i];
 
 /** 첫 화면 머리말의 영어판. 웹 앱처럼 Accept-Language에 한국어가 있으면 한국어, 없으면 영어. 헤더가 없으면(일부 크롤러) 기본 한국어. */
 const EN_HEAD = {
@@ -64,9 +64,12 @@ export function seoRoutes(app: Hono, config: Config) {
     let end = path.length;
     while (end > 1 && path[end - 1] === "/") end--;
     const route = path.slice(0, end);
-    const status = APP_ROUTES.some((re) => re.test(route)) ? 200 : 404;
+    const privacy = privacyContact(config) !== undefined;
+    const status = APP_ROUTES.some((re) => re.test(route)) && (privacy || route.toLowerCase() !== "/privacy") ? 200 : 404;
     const home = path === "/";
     const head: string[] = [];
+    // 웹은 이 표시가 있을 때만 안내 화면과 링크를 연다. 문의 메일은 여기 싣지 않고 안내 화면에서만 받는다.
+    if (privacy) head.push(`<meta name="somun-privacy" content="on" />`);
     if (!home) head.push(`<meta name="robots" content="noindex" />`);
     if (base) {
       head.push(`<meta property="og:url" content="${attr(base + path)}" />`, `<meta property="og:image" content="${attr(base)}/${image}" />`, `<meta name="twitter:image" content="${attr(base)}/${image}" />`);

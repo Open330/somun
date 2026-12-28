@@ -1,3 +1,4 @@
+import { accountBlock } from "./shared-guard.js";
 import { sharedUsage } from "./shared-quota.js";
 import { desc, eq, like } from "drizzle-orm";
 import { classifyGeminiError, nextPtMidnight, ptDayKey, RPD_SOFT_CAP } from "../core/keypool.js";
@@ -56,7 +57,8 @@ export function modelAvailability(ctx: AppContext, ownerId: string, now = Date.n
     const failed = recentUpstreamFailure(ctx, model, now);
     return failed ? { purpose, model, state: "degraded", lastStatus: failed } : { purpose, model, state: "ready" };
   });
-  return { mode, checkedAt: now, models, ...(usage ? { sharedUsage: usage } : {}) };
+  const account = mode === "shared" ? accountBlock(ctx, ownerId, { now }) : undefined;
+  return { mode, ...(account ? { blocked: account } : {}), checkedAt: now, models, ...(usage ? { sharedUsage: usage } : {}) };
 }
 
 /** 서버 Gemini 무료 키 풀 상태 (AI_API.md 운영 기준). */

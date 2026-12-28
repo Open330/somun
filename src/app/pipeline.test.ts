@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import pino from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, schema } from "../infra/db/index.js";
+import { noteRepoVisibility } from "./shared-guard.js";
 import type { AppContext } from "./context.js";
 import { applyResult, buildPrompt, engagementScore, examplesFor, introductionJudgment, introductionTotal, processNewCandidates, queueStep, requestedIntroduction, rubricTotal, SWEEP_BACKOFF_MS, SWEEP_MAX_FAILURES, windowFacts } from "./pipeline.js";
 import { retryGeneration } from "./jobs.js";
@@ -14,10 +15,14 @@ import { updateSettings } from "./settings.js";
 import { registerPublication } from "./publications.js";
 import { reserveSharedExecution } from "./shared-quota.js";
 
+// 모델을 부르기 직전에 GitHub에 공개 여부를 묻는다. 이 시험의 저장소는 모두 공개다.
+vi.mock("./github-access.js", () => ({ githubAccess: async () => ({ gh: { get: async () => ({ private: false }) }, publicOnly: true }) }));
+
 let ctx: AppContext;
 let id: number;
 beforeEach(() => {
   ctx = { db: openDb(":memory:"), log: pino({ level: "silent" }), env: {}, bus: new EventEmitter(), usage: { record: vi.fn() } as unknown as AppContext["usage"] };
+  for (const owner of ["test", "other"]) noteRepoVisibility(ctx, owner, "vitejs/vite", false);
   id = Number(ctx.db.insert(schema.candidates).values({ ownerId: "test", repo: "vitejs/vite", title: "Dependency maintenance", type: "release", key: "test", evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", highlights: [], highlightsAt: 1 }, status: "judged", createdAt: 1, updatedAt: 1 }).run().lastInsertRowid);
 });
 afterEach(() => { ctx.db.$client.close(); vi.resetAllMocks(); });

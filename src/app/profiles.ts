@@ -1,16 +1,13 @@
-import { reserveSharedExecution } from "./shared-quota.js";
+import { callModel, notSent } from "./model-call.js";
 import { createHash } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { profilePrompt, type ProfileMaterial } from "../core/prompts.js";
 import { preferredPublicName } from "../core/public-name.js";
 import { schema } from "../infra/db/index.js";
-import { modelFor, runLlm } from "../infra/llm/providers.js";
+import { modelFor } from "../infra/llm/providers.js";
 import { recordLlmUsage } from "./llm-usage.js";
-import { llmCallOptions } from "./llm-gateway.js";
-import { guardsModelEndpoint } from "./net-policy.js";
 import type { JobMeta, RepoProfile, RepoProfileView } from "../shared/types.js";
 import { emit, NotFoundError, type AppContext } from "./context.js";
-import { keyPoolOps } from "./keys.js";
 import { getSettings } from "./settings.js";
 import { localeOf, say } from "./i18n.js";
 
@@ -166,9 +163,8 @@ async function generate(ctx: AppContext, ownerId: string, material: ProfileMater
   const cfg = getSettings(ctx, ownerId).llm;
   const startedAt = Date.now();
   let res;
-  reserveSharedExecution(ctx, ownerId, Date.now(), cfg, { background });
-  try { res = await runLlm({ ...cfg }, profilePrompt(material), "digest", keyPoolOps(ctx), ctx.env.geminiKeys, undefined, { guardBaseUrl: guardsModelEndpoint(ctx, ownerId, cfg), ...llmCallOptions(ctx, ownerId) }); }
-  catch (err) { recordLlmUsage(ctx, ownerId, cfg, startedAt, { failedModel: modelFor(cfg, "digest"), error: err }); throw err; }
+  try { res = await callModel(ctx, ownerId, { ...cfg }, profilePrompt(material), "digest", { repos: [material.repo], background }); }
+  catch (err) { if (!notSent(err)) recordLlmUsage(ctx, ownerId, cfg, startedAt, { failedModel: modelFor(cfg, "digest"), error: err }); throw err; }
   recordLlmUsage(ctx, ownerId, cfg, startedAt, { res });
   const profile = normalize(res.json);
   // 생성 모델이 고른 CLI 표기(tend)보다 제품 제목의 표기(Tend)를 쓴다.

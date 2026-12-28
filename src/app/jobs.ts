@@ -1,5 +1,6 @@
 import { readSourceExcerptResult } from "./source-excerpt.js";
-import { assertSharedQueueCapacity } from "./shared-quota.js";
+import { assertSharedAdmission, knownVisibility } from "./shared-guard.js";
+import { assertSharedQueueCapacity, usesSharedModel } from "./shared-quota.js";
 import { DIGEST_REVISION, draftPurposeOf, instructionOf } from "../core/prompts.js";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -23,7 +24,7 @@ export const JOB_LEASE_MS = 10 * 60_000;
 export const MAX_JOB_ATTEMPTS = 3;
 /** 실패 이유로 저장하는 코드. 읽을 때 문장이 된다(job-errors.ts). */
 const why = (code: JobFailure): string => code;
-const toJob = (r: typeof schema.llmJobs.$inferSelect): Job => ({ ...(r.meta?.sourceExcerpt ? { sourceExcerpt: r.meta.sourceExcerpt } : {}), ...(r.meta?.editorInstruction !== undefined ? { editorInstruction: r.meta.editorInstruction } : {}), ...(r.meta?.approvedLine !== undefined ? { approvedLine: r.meta.approvedLine } : {}), continuation: r.continuation ?? undefined, ...(r.meta?.background ? { background: true } : {}), id: r.id, kind: r.kind as JobKind, candidateId: r.candidateId, channel: (r.channel as Channel | null) ?? undefined, lang: r.lang ?? undefined, system: r.system, user: r.user, schemaJson: r.schemaJson, status: r.status as Job["status"], runner: r.runner ?? undefined, error: r.error ?? undefined, createdAt: r.createdAt });
+const toJob = (r: typeof schema.llmJobs.$inferSelect): Job => ({ ...(r.meta?.sourceExcerpt ? { sourceExcerpt: r.meta.sourceExcerpt } : {}), ...(r.meta?.editorInstruction !== undefined ? { editorInstruction: r.meta.editorInstruction } : {}), ...(r.meta?.approvedLine !== undefined ? { approvedLine: r.meta.approvedLine } : {}), continuation: r.continuation ?? undefined, ...(r.meta?.background ? { background: true } : {}), ...(r.meta?.shared ? { shared: r.meta.shared } : {}), ...(r.meta?.repo ? { repo: r.meta.repo } : {}), id: r.id, kind: r.kind as JobKind, candidateId: r.candidateId, channel: (r.channel as Channel | null) ?? undefined, lang: r.lang ?? undefined, system: r.system, user: r.user, schemaJson: r.schemaJson, status: r.status as Job["status"], runner: r.runner ?? undefined, error: r.error ?? undefined, createdAt: r.createdAt });
 
 const score = z.number().int().min(0).max(2);
 const results = {
@@ -182,8 +183,12 @@ export function retryGeneration(ctx: AppContext, ownerId: string, id: number): n
       if (job.kind === "profile" && job.meta?.repo && pendingProfileJob(ctx, ownerId, job.meta.repo)) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "이 저장소의 프로필 작업이 이미 대기 중입니다.", "A profile job for this repository is already waiting."));
       const { id: _id, status: _s, runner: _r, claimToken: _t, attempts: _a, resultJson: _res, error: _e, claimedAt: _c, finishedAt: _f, ...rest } = job;
       void [_id, _s, _r, _t, _a, _res, _e, _c, _f];
+      const repo = job.meta?.repo ?? ctx.db.select({ repo: schema.candidates.repo }).from(schema.candidates).where(and(eq(schema.candidates.id, job.candidateId), eq(schema.candidates.ownerId, ownerId))).get()?.repo;
+      assertSharedAdmission(ctx, ownerId, repo);
       assertSharedQueueCapacity(ctx, ownerId);
-      const newId = Number(ctx.db.insert(schema.llmJobs).values({ ...rest, executor: getSettings(ctx, ownerId).llm.provider === "local-agent" ? "local" : "server", status: "pending", createdAt: Date.now() }).run().lastInsertRowid);
+      const { shared: _shared, ...meta } = job.meta ?? {};
+      void _shared;
+      const newId = Number(ctx.db.insert(schema.llmJobs).values({ ...rest, meta: usesSharedModel(ctx, ownerId) ? { ...meta, shared: { repos: [] } } : job.meta ? meta : null, executor: getSettings(ctx, ownerId).llm.provider === "local-agent" ? "local" : "server", status: "pending", createdAt: Date.now() }).run().lastInsertRowid);
       emit(ctx, ownerId, { resource: "jobs", id: newId });
       return newId;
     }
@@ -199,7 +204,11 @@ export function retryGeneration(ctx: AppContext, ownerId: string, id: number): n
     if (job.kind === "draft" && job.channel && job.lang && storedPurpose === "introduction" && (blogHost(candidate.repo) !== undefined || announcedSince(ctx, ownerId, job.candidateId, job.createdAt, job.channel as Channel))) {
       return enqueueJob(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, buildPrompt(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, { introduction: false, instruction: instructionOf(job.user, job.meta) }), job.continuation ?? undefined);
     }
-    const prompt = job.kind === "draft" ? { editorInstruction: instructionOf(job.user, job.meta) ?? "", approvedLine: job.meta?.approvedLine, draftPurpose: storedPurpose, sourceExcerpt: job.meta?.sourceExcerpt, sourceScope: job.meta?.sourceScope, system: job.system, user: job.user, schema: JSON.parse(job.schemaJson), schemaName: job.kind } : { ...buildPrompt(ctx, ownerId, job.kind as JobKind, job.candidateId), ...requested };
+    // 저장된 초안 프롬프트에 다른 저장소의 예시 글이 있다. 공유 모델로 보내도 된다고 확인하지 못했으면 지금 기준으로 다시 만든다.
+    if (job.kind === "draft" && job.channel && job.lang && usesSharedModel(ctx, ownerId) && !job.meta?.shared?.repos.every((repo) => knownVisibility(ctx, ownerId, repo) === "public")) {
+      return enqueueJob(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, buildPrompt(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, { introduction: storedPurpose === "introduction", instruction: instructionOf(job.user, job.meta) }), job.continuation ?? undefined);
+    }
+    const prompt = job.kind === "draft" ? { otherRepos: job.meta?.shared?.repos, editorInstruction: instructionOf(job.user, job.meta) ?? "", approvedLine: job.meta?.approvedLine, draftPurpose: storedPurpose, sourceExcerpt: job.meta?.sourceExcerpt, sourceScope: job.meta?.sourceScope, system: job.system, user: job.user, schema: JSON.parse(job.schemaJson), schemaName: job.kind } : { ...buildPrompt(ctx, ownerId, job.kind as JobKind, job.candidateId), ...requested };
     return enqueueJob(ctx, ownerId, job.kind as JobKind, job.candidateId, (job.channel ?? undefined) as Channel | undefined, job.lang ?? undefined, prompt, job.continuation ?? undefined);
   }).immediate();
 }

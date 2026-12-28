@@ -17,6 +17,9 @@ const schema = z.object({
   /** 검색 콘솔 소유 확인 태그 값(Google Search Console, 네이버 서치어드바이저). 첫 화면 HTML에 공개되는 값이다. */
   SOMUN_GOOGLE_SITE_VERIFICATION: z.string().trim().optional(),
   SOMUN_NAVER_SITE_VERIFICATION: z.string().trim().optional(),
+  /** 개인정보 안내(/privacy)에 싣는 운영자와 문의 메일. 둘 다 있어야 안내 화면과 링크가 열린다. 화면에 공개되는 값이다. */
+  SOMUN_PRIVACY_OPERATOR: z.string().trim().optional(),
+  SOMUN_PRIVACY_CONTACT: z.string().trim().email().optional(),
   /** DB에 저장하는 비밀값(API 키, 웹훅 URL, GitHub App 개인키) 암호화 키. 없으면 평문으로 저장한다. 한 번 정하면 바꾸지 말 것. */
   SOMUN_SECRET_KEY: z.string().min(16).optional(),
   AUTH_ISSUER: z.string().url().optional(),
@@ -48,6 +51,11 @@ const schema = z.object({
 });
 
 export type Config = z.infer<typeof schema> & { dbFile: string; anonymous: boolean };
+
+export function privacyContact(config: Config): { operator: string; contact: string } | undefined {
+  const { SOMUN_PRIVACY_OPERATOR: operator, SOMUN_PRIVACY_CONTACT: contact } = config;
+  return operator && contact ? { operator, contact } : undefined;
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   // .env.example을 복사하면 쓰지 않는 항목이 빈 값으로 남는다. 빈 값은 지정하지 않은 것으로 본다.

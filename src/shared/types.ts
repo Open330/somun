@@ -29,7 +29,7 @@ export type DraftPurpose = "introduction" | "update" | "retitle";
 export type SourceExcerptOrigin = { url: string; adapted?: true; sourceBody?: string };
 export type HomepageCopyUnit = { id: string; language: string; heading: string; paragraph: string; parentId?: string };
 /** llm_jobs.meta. 생성 당시 초안 목적 또는 프로필의 저장소·README 해시. */
-export type JobMeta = { /** 사용자가 직접 "초안 준비"를 눌러 시작한 분석. 판단 점수가 기준보다 낮아도 초안 하나를 쓴다. */ requested?: boolean; /** 초안 요청이 그대로 쓰라고 한 승인 문장(PromptSpec.approvedLine). */ approvedLine?: string; /** 초안 프롬프트를 만든 순간의 원문 범위. 완료 때 근거가 바뀌어도 모델이 실제로 본 범위를 초안에 남긴다. */ sourceScope?: "readme"; sourceExcerpt?: SourceExcerptOrigin; /** 재생성 시 빈 줄·Markdown 제목을 포함한 편집 지시 전체. */ editorInstruction?: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; repo?: string; readmeHash?: string; /** 자동 처리(새 글감 순회)가 시작한 작업. 공유 한도의 마지막 몫을 쓰지 않는다. */ background?: boolean; /** 처음 요청한 시각. 다시 시도해도 유지된다. */ queuedAt?: number };
+export type JobMeta = { /** 공유 모델 기준을 확인하고 넣은 작업. repos는 글감 저장소 말고 프롬프트에 내용이 들어간 저장소. 없으면 공유 모델로 돌리지 않는다. scheduled는 요청 밖에서 넣은 작업이라 부르기 직전에 지역을 다시 본다. */ shared?: { repos: string[]; scheduled?: true }; /** 사용자가 직접 "초안 준비"를 눌러 시작한 분석. 판단 점수가 기준보다 낮아도 초안 하나를 쓴다. */ requested?: boolean; /** 초안 요청이 그대로 쓰라고 한 승인 문장(PromptSpec.approvedLine). */ approvedLine?: string; /** 초안 프롬프트를 만든 순간의 원문 범위. 완료 때 근거가 바뀌어도 모델이 실제로 본 범위를 초안에 남긴다. */ sourceScope?: "readme"; sourceExcerpt?: SourceExcerptOrigin; /** 재생성 시 빈 줄·Markdown 제목을 포함한 편집 지시 전체. */ editorInstruction?: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; repo?: string; readmeHash?: string; /** 자동 처리(새 글감 순회)가 시작한 작업. 공유 한도의 마지막 몫을 쓰지 않는다. */ background?: boolean; /** 처음 요청한 시각. 다시 시도해도 유지된다. */ queuedAt?: number };
 export type JobStatus = "pending" | "claimed" | "done" | "failed";
 
 export type RubricScores = { runnable: number; numbers: number; lesson: number; novelty: number; audience: number };
@@ -76,6 +76,8 @@ export type LocalUsage = { provider: "anthropic" | "openai"; model: string; star
 export type LlmConfig = { provider: LlmProvider; model?: string; draftModel?: string; apiKey?: string; baseUrl?: string; agentCli?: "claude" | "codex" };
 
 export type Settings = {
+  /** 공유 모델을 쓰려고 만 18세 이상이라고 확인한 시각. 생년월일은 받지 않는다. */
+  sharedModelAdultAt?: number;
   /** 판단 합계의 척도. 10이면 가중 합계를 10점 만점으로 환산한 척도로 기준값을 저장한 것이다. 없으면 예전(가중 원점수) 척도. */
   rubricScale?: 10;
   rubricWeights: RubricScores;
@@ -156,8 +158,13 @@ export type Example = { id: number; channel: Channel; lang: string; title?: stri
 
 export type KeyStatus = { label: string; todayCount: number; cap: number; cooldownUntil?: number; cooldownReason?: string; lastUsedAt?: number; lastQuotaId?: string };
 /** 현재 계정의 모델 이용 상태. 공유 키 식별자·사용량은 노출하지 않는다. */
+/** 서버 키(공유 모델)를 쓸 수 없는 이유. private: 비공개 저장소, unknown_repo: 공개 여부를 확인하지 못함, europe: EEA·영국·스위스 접속, unknown_region: 접속 국가를 확인하지 못함. */
+export type SharedBlock = "private" | "unknown_repo" | "europe" | "unknown_region" | "age";
+
 export type ModelAvailability = {
   mode: "shared" | "user" | "local" | "missing";
+  /** shared일 때만: 지금 접속한 지역이나 나이 확인(age) 때문에 공유 모델을 쓸 수 없다. 본인 키와 로컬 에이전트는 쓸 수 있다. */
+  blocked?: Extract<SharedBlock, "europe" | "unknown_region" | "age">;
   sharedUsage?: { used: number; limit: number | null; resetAt: number; pendingLimit: number };
   checkedAt: number;
   models: { purpose: "analysis" | "draft"; model: string; state: "ready" | "waiting" | "degraded" | "substituted" | "unknown" | "local" | "missing"; /** 최근 게이트웨이 응답을 관측한 시각. */ observedAt?: number; /** substituted: 최근 요청에 실제 응답한 모델. */ answeredBy?: string; retryAt?: number; /** degraded: 최근 실패한 HTTP 상태(예: 503). */ lastStatus?: number }[];
@@ -170,7 +177,7 @@ export type PrProgress = { repo: string; merged: number; needed: number };
 
 export type JobProgress = { id: number; kind: JobKind; candidateId: number; /** profile 작업의 저장소. */ repo?: string; channel?: Channel; lang?: string; status: JobStatus; executor: "local" | "server"; error?: string; createdAt: number; finishedAt?: number };
 
-export type Job = { sourceExcerpt?: SourceExcerptOrigin; editorInstruction?: string; approvedLine?: string; continuation?: GenerationPlan; /** 자동 처리가 시작한 작업(공유 한도의 마지막 몫을 쓰지 않는다). */ background?: boolean; id: number; kind: JobKind; candidateId: number; channel?: Channel; lang?: string; system: string; user: string; schemaJson: string; status: JobStatus; runner?: string; error?: string; createdAt: number };
+export type Job = { sourceExcerpt?: SourceExcerptOrigin; editorInstruction?: string; approvedLine?: string; continuation?: GenerationPlan; /** 공유 모델 기준을 확인하고 넣은 작업(JobMeta.shared). */ shared?: { repos: string[]; scheduled?: true }; /** 글감이 없는 작업(프로필)의 저장소. */ repo?: string; /** 자동 처리가 시작한 작업(공유 한도의 마지막 몫을 쓰지 않는다). */ background?: boolean; id: number; kind: JobKind; candidateId: number; channel?: Channel; lang?: string; system: string; user: string; schemaJson: string; status: JobStatus; runner?: string; error?: string; createdAt: number };
 
 /** 저장소 프로필: 정체성의 기준선. 다이제스트·판단·초안이 "이 프로젝트는 이런 것"으로 받는다. */
 export type RepoProfile = {
@@ -197,7 +204,7 @@ export type ProductRow = { repo: string; name: string; oneLinerKo?: string; oneL
 /** auto: 직접 수정한 칸의 자동 값. 되돌리면 이 값이 된다(모델이 채우지 않는 칸은 비어 있다). */
 export type RepoProfileView = { repo: string; profile: RepoProfile; editedFields: (keyof RepoProfile)[]; auto: Partial<RepoProfile>; model: string; updatedAt: number };
 
-export type CandidateDetail = { unpublishedDraftCount?: number; /** 최근 자료를 정리했지만 알릴 변경이 없다. 소개가 아닌 초안 요청은 거절된다. rewritable은 그래도 다시 쓸 수 있는 "채널:언어"(게시 전 소개 초안이 있는 곳). */ nothingToAnnounce?: { rewritable: string[] }; candidate: Candidate; judgments: Judgment[]; drafts: Draft[]; publications: Publication[]; signals: { id: number; kind: SignalKind; title: string; occurredAt: number }[]; profile?: RepoProfileView; told: { text: string; publishedAt?: number; publishedChannel?: string; candidateId?: number }[]; consistency: { channel: Channel; langs: string[]; onlyIn: { lang: string; numbers: string[] }[] }[] };
+export type CandidateDetail = { /** 공유 모델을 쓰는 계정에서, 이 글감의 저장소가 비공개로 확인되어 공유 모델로는 분석·초안을 만들 수 없다. 이미 만든 요약·초안은 그대로 보인다. */ sharedBlocked?: Extract<SharedBlock, "private">; unpublishedDraftCount?: number; /** 최근 자료를 정리했지만 알릴 변경이 없다. 소개가 아닌 초안 요청은 거절된다. rewritable은 그래도 다시 쓸 수 있는 "채널:언어"(게시 전 소개 초안이 있는 곳). */ nothingToAnnounce?: { rewritable: string[] }; candidate: Candidate; judgments: Judgment[]; drafts: Draft[]; publications: Publication[]; signals: { id: number; kind: SignalKind; title: string; occurredAt: number }[]; profile?: RepoProfileView; told: { text: string; publishedAt?: number; publishedChannel?: string; candidateId?: number }[]; consistency: { channel: Channel; langs: string[]; onlyIn: { lang: string; numbers: string[] }[] }[] };
 
 /** SSE 이벤트: 어느 자원이 바뀌었는지만. 화면은 다시 fetch한다. */
 export type ChangeEvent = { resource: "candidates" | "drafts" | "publications" | "settings" | "sources" | "examples" | "keys" | "jobs" | "reviews"; id?: number };

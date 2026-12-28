@@ -45,11 +45,14 @@ function changesOf(base: Form, form: Form): Partial<RepoProfile> {
 export default function ProfileBlock({
   repo,
   view,
+  blocked,
   showToast,
   onDirty,
 }: {
   repo: string;
   view?: RepoProfileView;
+  /** 공유 모델을 쓸 수 없는 이유. 직접 고치기는 그대로 된다. */
+  blocked?: string;
   showToast: (m: string) => void;
   onDirty?: (dirty: boolean) => void;
 }) {
@@ -102,7 +105,7 @@ export default function ProfileBlock({
                 {t("고치기")}
               </button>
             )}
-            <button className="ghost sm" disabled={busy} onClick={() => void regen()}>
+            <button className="ghost sm" disabled={busy || Boolean(blocked)} title={blocked} onClick={() => void regen()}>
               {busy ? t("만드는 중…") : view ? t("다시 생성") : t("프로필 만들기")}
             </button>
           </span>
