@@ -1124,7 +1124,8 @@ export const en: Record<string, string> = {
   "비공개 기능": "Unreleased feature",
   "콜론 첫 줄": "Colon opening",
   "게시한 계정": "Posted from account",
-  "예: @open330dev · 비우면 링크에서 읽습니다": "e.g. @open330dev · left empty, it is read from the link",
+  "예: @open330dev": "e.g. @open330dev",
+  "비워 두면 게시 링크에서 읽습니다.": "Leave it empty to read it from the post link.",
   계정별: "By account",
   "이 소스만 가져오기": "Collect this source only",
   "가져오지 못한 변경이 있습니다. 아래 소스의 안내를 확인한 뒤 다시 시도해 주세요.":

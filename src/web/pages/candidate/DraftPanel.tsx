@@ -975,9 +975,10 @@ export default function DraftPanel({
               <input
                 value={account}
                 list={`accounts-${channel}`}
-                placeholder={t("예: @open330dev · 비우면 링크에서 읽습니다")}
+                placeholder={t("예: @open330dev")}
                 onChange={(ev) => setAccount(ev.target.value)}
               />
+              <small>{t("비워 두면 게시 링크에서 읽습니다.")}</small>
               <datalist id={`accounts-${channel}`}>
                 {knownAccounts.map((a) => (
                   <option key={a} value={a} />
