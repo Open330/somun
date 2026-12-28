@@ -343,7 +343,7 @@ it("keeps an editor-deferred candidate deferred when running drafts finish, but 
   ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", highlights: ["Adds a flag."], highlightsAt: 1 } }).run();
   applyResult(ctx, "test", { kind: "judge", candidateId: id, model: "t", result: { scores: { runnable: 2, numbers: 2, lesson: 2, novelty: 2, audience: 2 }, reasoning: "r" } });
   setCandidateStatus(ctx, "test", id, "deferred");
-  applyResult(ctx, "test", { kind: "draft", candidateId: id, channel: "x", lang: "en", model: "t", result: { body: "Draft" } });
+  applyResult(ctx, "test", { kind: "draft", candidateId: id, channel: "x", lang: "en", model: "t", deferred: true, result: { body: "Draft" } });
   expect(ctx.db.select().from(schema.candidates).get()?.status).toBe("deferred");
   // 판단이 보류한 글감에 사용자가 초안을 요청하면 검수 대기로 간다.
   applyResult(ctx, "test", { kind: "judge", candidateId: id, model: "t", result: { scores: { runnable: 2, numbers: 1, lesson: 0, novelty: 1, audience: 1 }, reasoning: "r" } });
@@ -360,7 +360,7 @@ it("keeps a candidate deferred when it was archived and restored before", () => 
   expect(status()).toBe("dropped");
   setCandidateStatus(ctx, "test", id, "judged");
   setCandidateStatus(ctx, "test", id, "deferred");
-  applyResult(ctx, "test", { kind: "draft", candidateId: id, channel: "x", lang: "en", model: "t", result: { body: "Draft" } });
+  applyResult(ctx, "test", { kind: "draft", candidateId: id, channel: "x", lang: "en", model: "t", deferred: true, result: { body: "Draft" } });
   expect(status()).toBe("deferred");
   // 보관했던 사유는 피드백에 그대로 남는다.
   expect(ctx.db.select().from(schema.feedback).all().map((f) => f.reason)).toEqual(["not_worth", "other"]);

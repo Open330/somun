@@ -175,15 +175,6 @@ function repoLatestReleaseAt(ctx: AppContext, ownerId: string, repo: string): nu
   return representative(rows, (r) => String((r.payload as { tag?: string }).tag ?? r.title), (r) => r.at)?.at;
 }
 
-/**
- * 사용자가 직접 보류한 글감인가(판단 번복 기록이 "defer"). 보류 직전에 돌던 초안이 끝나도 보류를 풀지 않는다.
- * 판단이 보류한 글감에 사용자가 초안을 요청한 경우는 해당하지 않는다(그 초안은 검수 대기로 간다).
- */
-function editorDeferred(ctx: AppContext, judgmentId: number | null): boolean {
-  if (!judgmentId) return false;
-  return ctx.db.select({ o: schema.judgments.overriddenDecision }).from(schema.judgments).where(eq(schema.judgments.id, judgmentId)).get()?.o === "defer";
-}
-
 /** 탐색으로 덧붙일 수 있는 일상 채널. */
 const EXPLORABLE: Channel[] = ["x", "threads", "linkedin"];
 
@@ -395,7 +386,7 @@ export async function judgeCandidates(ctx: AppContext, ownerId: string, ids: num
   return { started };
 }
 
-export function queueStep(ctx: AppContext, ownerId: string, kind: JobKind, candidateId: number, channel?: Channel, lang?: string, opts: { introduction?: boolean; instruction?: string; continuation?: GenerationPlan; automatic?: boolean; background?: boolean; requested?: boolean } = {}): number {
+export function queueStep(ctx: AppContext, ownerId: string, kind: JobKind, candidateId: number, channel?: Channel, lang?: string, opts: { deferred?: boolean; introduction?: boolean; instruction?: string; continuation?: GenerationPlan; automatic?: boolean; background?: boolean; requested?: boolean } = {}): number {
   return ctx.db.$client.transaction(() => {
     const c = getCandidateRow(ctx, ownerId, candidateId);
     if (c.status === "dropped" || (c.status === "published" && kind !== "draft" && !(kind === "digest" && opts.continuation))) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "보관되거나 발행된 글감은 다시 생성할 수 없습니다. 먼저 글감을 복원해 주세요.", "Archived or published candidates cannot be generated again. Restore the candidate first."));
@@ -403,7 +394,7 @@ export function queueStep(ctx: AppContext, ownerId: string, kind: JobKind, candi
     // 제목 다시 짓기 글감은 blog 제목 후보만 만든다(다른 채널 글·재분석은 이미 게시한 글에서 새 홍보 글을 만든다).
     if (evidence.retitle && !(kind === "draft" && channel === "blog")) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "제목 다시 짓기 글감은 블로그 제목 후보만 만들 수 있습니다.", "A retitle request only generates blog title candidates."));
     if (kind === "draft" && !requestedIntroduction(ctx, ownerId, candidateId, channel, lang, opts.introduction) && evidence.highlightsAt && lacksMaterial(c.repo, evidence)) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "알릴 만한 변경 근거가 없습니다. 소스를 추가한 뒤 다시 분석해 주세요.", "There is no change worth announcing yet. Add a source and analyze again."));
-    return enqueueJob(ctx, ownerId, kind, candidateId, channel, lang, { ...buildPrompt(ctx, ownerId, kind, candidateId, channel, lang, opts), ...(opts.requested ? { requested: true } : {}) }, opts.continuation, opts.automatic, opts.background);
+    return enqueueJob(ctx, ownerId, kind, candidateId, channel, lang, { ...buildPrompt(ctx, ownerId, kind, candidateId, channel, lang, opts), ...(opts.requested ? { requested: true } : {}), ...(opts.deferred ? { deferred: true } : {}) }, opts.continuation, opts.automatic, opts.background);
   }).immediate();
 }
 
@@ -417,7 +408,10 @@ export function enqueueJob(ctx: AppContext, ownerId: string, kind: JobKind, cand
       const differs = kind === "draft" && (open.system !== prompt.system || open.user !== prompt.user);
       if (differs || JSON.stringify(open.continuation ?? null) !== JSON.stringify(continuation ?? null)) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "진행 중인 작업이 있습니다. 완료된 뒤 다른 지침으로 다시 요청해 주세요.", "A job is already running. Wait for it to finish, then request again with different instructions."));
       // 자동 처리가 먼저 넣은 분석에 합쳐져도 초안을 달라는 요청은 남긴다.
-      if (prompt.requested && !open.meta?.requested) ctx.db.update(schema.llmJobs).set({ meta: { ...open.meta, requested: true } }).where(eq(schema.llmJobs.id, open.id)).run();
+      const asked = Boolean(prompt.requested) && !open.meta?.requested;
+      // 보류한 뒤 같은 작업을 다시 요청했으면 그 결과는 보려는 것이다. 자동 처리나 보류된 앞 단계가 합쳐질 때는 표시를 그대로 둔다.
+      const lifted = Boolean(open.meta?.deferred) && !background && !prompt.deferred;
+      if (asked || lifted) ctx.db.update(schema.llmJobs).set({ meta: { ...open.meta, ...(asked ? { requested: true } : {}), ...(lifted ? { deferred: false } : {}) } }).where(eq(schema.llmJobs.id, open.id)).run();
       return open.id;
     }
     let refused: string | undefined;
@@ -427,7 +421,7 @@ export function enqueueJob(ctx: AppContext, ownerId: string, kind: JobKind, cand
       refused = err.message;
     }
     const shared = usesSharedModel(ctx, ownerId) ? sharedMeta(prompt.otherRepos ?? []) : undefined;
-    const id = Number(ctx.db.insert(schema.llmJobs).values({ ownerId, kind, candidateId, channel: channel ?? null, lang: lang ?? null, system: prompt.system, user: prompt.user, schemaJson: JSON.stringify(prompt.schema), meta: shared || prompt.editorInstruction !== undefined || prompt.approvedLine !== undefined || prompt.digestSourceHash || prompt.digestRevision || prompt.draftPurpose || prompt.sourceExcerpt || prompt.sourceScope || prompt.requested || background ? { ...(shared ? { shared } : {}), ...(prompt.requested ? { requested: true } : {}), ...(prompt.sourceScope ? { sourceScope: prompt.sourceScope } : {}), ...(prompt.editorInstruction !== undefined ? { editorInstruction: prompt.editorInstruction } : {}), ...(prompt.approvedLine !== undefined ? { approvedLine: prompt.approvedLine } : {}), ...(prompt.digestSourceHash ? { digestSourceHash: prompt.digestSourceHash } : {}), ...(prompt.digestRevision ? { digestRevision: prompt.digestRevision } : {}), ...(prompt.draftPurpose ? { draftPurpose: prompt.draftPurpose } : {}), ...(prompt.sourceExcerpt ? { sourceExcerpt: prompt.sourceExcerpt } : {}), ...(background ? { background: true } : {}) } : null, executor: getSettings(ctx, ownerId).llm.provider === "local-agent" ? "local" : "server", continuation: continuation ?? null, status: refused ? "failed" : "pending", error: refused, finishedAt: refused ? Date.now() : null, createdAt: Date.now() }).run().lastInsertRowid);
+    const id = Number(ctx.db.insert(schema.llmJobs).values({ ownerId, kind, candidateId, channel: channel ?? null, lang: lang ?? null, system: prompt.system, user: prompt.user, schemaJson: JSON.stringify(prompt.schema), meta: shared || prompt.editorInstruction !== undefined || prompt.approvedLine !== undefined || prompt.digestSourceHash || prompt.digestRevision || prompt.draftPurpose || prompt.sourceExcerpt || prompt.sourceScope || prompt.requested || prompt.deferred || background ? { ...(shared ? { shared } : {}), ...(prompt.requested ? { requested: true } : {}), ...(prompt.deferred ? { deferred: true } : {}), ...(prompt.sourceScope ? { sourceScope: prompt.sourceScope } : {}), ...(prompt.editorInstruction !== undefined ? { editorInstruction: prompt.editorInstruction } : {}), ...(prompt.approvedLine !== undefined ? { approvedLine: prompt.approvedLine } : {}), ...(prompt.digestSourceHash ? { digestSourceHash: prompt.digestSourceHash } : {}), ...(prompt.digestRevision ? { digestRevision: prompt.digestRevision } : {}), ...(prompt.draftPurpose ? { draftPurpose: prompt.draftPurpose } : {}), ...(prompt.sourceExcerpt ? { sourceExcerpt: prompt.sourceExcerpt } : {}), ...(background ? { background: true } : {}) } : null, executor: getSettings(ctx, ownerId).llm.provider === "local-agent" ? "local" : "server", continuation: continuation ?? null, status: refused ? "failed" : "pending", error: refused, finishedAt: refused ? Date.now() : null, createdAt: Date.now() }).run().lastInsertRowid);
     emit(ctx, ownerId, { resource: "jobs", id });
     return id;
   }).immediate();
@@ -455,12 +449,14 @@ export function lintDraftFor(ctx: AppContext, ownerId: string, candidateId: numb
 }
 
 /** 결과 반영. 다음 단계(판단 → 채널별 초안)는 같은 트랜잭션에서 큐에 넣는다. */
-export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScope?: "readme"; kind: GenerationKind; candidateId: number; channel?: Channel; lang?: string; result: unknown; model: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; editorInstruction?: string; approvedLine?: string; promptText?: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string; requested?: boolean }, continuation?: GenerationPlan): Applied {
+export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScope?: "readme"; kind: GenerationKind; candidateId: number; channel?: Channel; lang?: string; result: unknown; model: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; editorInstruction?: string; approvedLine?: string; promptText?: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string; requested?: boolean; deferred?: boolean }, continuation?: GenerationPlan): Applied {
   const c = getCandidateRow(ctx, ownerId, args.candidateId);
   const settings = getSettings(ctx, ownerId);
   const now = Date.now();
   const ev = c.evidence as Evidence;
-  const next = (kind: JobKind, channel?: Channel, lang?: string) => enqueueJob(ctx, ownerId, kind, c.id, channel, lang, { ...buildPrompt(ctx, ownerId, kind, c.id, channel, lang), ...(kind === "judge" && args.requested ? { requested: true } : {}) }, undefined, true);
+  // 도는 동안 사용자가 보류했으면 보류를 지키고, 이어지는 단계에도 같은 표시를 넘긴다.
+  const keepDeferred = c.status === "deferred" && Boolean(args.deferred);
+  const next = (kind: JobKind, channel?: Channel, lang?: string) => enqueueJob(ctx, ownerId, kind, c.id, channel, lang, { ...buildPrompt(ctx, ownerId, kind, c.id, channel, lang), ...(kind === "judge" && args.requested ? { requested: true } : {}), ...(keepDeferred ? { deferred: true } : {}) }, undefined, true);
 
   if (args.kind === "digest") {
     const r = args.result as { highlights?: unknown; limitations?: unknown };
@@ -482,7 +478,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     if (!digestCurrent(getCandidateRow(ctx, ownerId, c.id))) return { kind: "digest", highlights: highlights.length, staleDigest: true };
     recordHighlights(ctx, ownerId, c.repo, c.id, highlights, c.key, now);
     if (continuation) {
-      if (!lacksMaterial(c.repo, { ...ev, highlights }) && !(continuation.background && titleOnlyPost(c.repo, ev))) for (const t of continuation.targets) queueStep(ctx, ownerId, "draft", c.id, t.channel, t.lang, { instruction: continuation.instruction, introduction: continuation.introduction, automatic: true, background: continuation.background });
+      if (!lacksMaterial(c.repo, { ...ev, highlights }) && !(continuation.background && titleOnlyPost(c.repo, ev))) for (const t of continuation.targets) queueStep(ctx, ownerId, "draft", c.id, t.channel, t.lang, { instruction: continuation.instruction, introduction: continuation.introduction, automatic: true, background: continuation.background, deferred: keepDeferred });
     } else next("judge");
     return { kind: "digest", highlights: highlights.length };
   }
@@ -520,7 +516,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     const writes = !blocked && !noChanges && (decision === "draft" || Boolean(args.requested));
     const target = writes ? primaryTarget(ctx, ownerId, settings, suggested, { allowLaunch: args.requested }) : undefined;
     const jid = Number(ctx.db.insert(schema.judgments).values({ ownerId, candidateId: c.id, scores, total, reasoning, angle, decision, suggestedChannels: suggested, model: args.model, purpose: introducing ? "introduction" : null, createdAt: now }).run().lastInsertRowid);
-    ctx.db.update(schema.candidates).set({ latestJudgmentId: jid, status: c.status === "drafted" ? "drafted" : decision === "defer" && !target ? "deferred" : "judged", updatedAt: now }).where(eq(schema.candidates.id, c.id)).run();
+    ctx.db.update(schema.candidates).set({ latestJudgmentId: jid, status: c.status === "drafted" ? "drafted" : keepDeferred ? "deferred" : decision === "defer" && !target ? "deferred" : "judged", updatedAt: now }).where(eq(schema.candidates.id, c.id)).run();
     emit(ctx, ownerId, { resource: "candidates", id: c.id });
     // 초안은 하나만 자동으로 만든다. 채널·언어마다 만들면 대부분 읽히지 않은 채 쌓였다(운영: 36개 중 29개 미검토).
     // 출시용 채널(Show HN·Show GN)과 블로그 개요는 판단이 고를 때만 쓴다(작은 업데이트에 출시 글을 만들지 않게).
@@ -549,7 +545,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   if (rejected.length) return { kind: "draft", draftRejected: rejected };
   const version = ctx.db.select().from(schema.drafts).where(and(eq(schema.drafts.candidateId, c.id), eq(schema.drafts.channel, channel), eq(schema.drafts.lang, lang))).all().length + 1;
   const draftId = Number(ctx.db.insert(schema.drafts).values({ ownerId, candidateId: c.id, channel, lang, version, sourceExcerpt: origin ?? null, purpose: args.draftPurpose ?? null, sourceScope: args.sourceScope ?? null, title: title ?? null, body, mediaHint: spec.mediaHint || null, lint, status: "proposed", model: args.model, voice: settings.voice.preset, styleKey: styleKeyOf(settings.voice), createdAt: now, updatedAt: now }).run().lastInsertRowid);
-  ctx.db.update(schema.candidates).set({ status: c.status === "published" || (c.status === "deferred" && editorDeferred(ctx, c.latestJudgmentId)) ? c.status : "drafted", updatedAt: now }).where(eq(schema.candidates.id, c.id)).run();
+  ctx.db.update(schema.candidates).set({ status: c.status === "published" || keepDeferred ? c.status : "drafted", updatedAt: now }).where(eq(schema.candidates.id, c.id)).run();
   emit(ctx, ownerId, { resource: "drafts", id: draftId });
   emit(ctx, ownerId, { resource: "candidates", id: c.id });
   return { kind: "draft", draftId };

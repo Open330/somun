@@ -9,7 +9,7 @@ import { loadConfig } from "../server/config.js";
 import { ASKED_RESERVED_EMPTY_REASON, ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, reasonLine, RESERVED_REASON } from "../shared/held.js";
 import type { AppContext } from "./context.js";
 import { processServerJob } from "./generation-worker.js";
-import { retryGeneration } from "./jobs.js";
+import { claimJob, completeJob, retryGeneration } from "./jobs.js";
 import { processNewCandidates, queueStep } from "./pipeline.js";
 import { updateSettings } from "./settings.js";
 
@@ -56,6 +56,106 @@ it("does not move the story to deferred while the requested draft is still being
   await processServerJob(ctx); // judge
   expect(decision()).toBe("defer");
   expect(candidate().status).toBe("judged");
+});
+
+const setStatus = (status: string) => request(`/api/candidates/${cid}/status`, { status });
+/** 분석까지 끝나고 초안만 남은 상태. */
+const untilDraft = async () => { await prepare(); await processServerJob(ctx); await processServerJob(ctx); };
+
+it.each([[0, "ask"], [1, "defer"], [2, "draft"]])("keeps the story deferred when a requested draft finishes afterwards (score %i, %s)", async (value, expected) => {
+  score = value;
+  await untilDraft();
+  expect([decision(), candidate().status, drafts()]).toEqual([expected, "judged", []]);
+  expect((await setStatus("deferred")).status).toBe(204);
+  await run();
+  expect([drafts(), candidate().status]).toEqual([["x:ko"], "deferred"]);
+});
+
+it("keeps the story deferred after \"write a draft anyway\", and when another draft already exists", async () => {
+  score = 1;
+  await request("/api/candidates/judge", { ids: [cid] });
+  await run();
+  const write = (lang: string) => request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang }] });
+  await request(`/api/candidates/${cid}/override`, { decision: "draft", reason: "other", note: "manual draft request" });
+  expect((await write("ko")).status).toBe(202);
+  await setStatus("deferred");
+  await run();
+  expect([drafts(), candidate().status]).toEqual([["x:ko"], "deferred"]);
+  await setStatus("drafted");
+  expect((await write("en")).status).toBe(202);
+  await setStatus("deferred");
+  await run();
+  expect([drafts(), candidate().status]).toEqual([["x:ko", "x:en"], "deferred"]);
+  // 보류한 뒤 새로 요청한 초안은 검수 대기로 간다.
+  expect((await write("ko")).status).toBe(202);
+  await run();
+  expect(candidate().status).toBe("drafted");
+});
+
+it.each([[0, 0], [0, 1], [2, 0], [2, 1]])("keeps the story deferred through the remaining steps (score %i, deferred after %i steps)", async (value, steps) => {
+  score = value;
+  await prepare();
+  for (let i = 0; i < steps; i++) await processServerJob(ctx);
+  await setStatus("deferred");
+  await run();
+  expect([drafts(), candidate().status]).toEqual([["x:ko"], "deferred"]);
+});
+
+it.each([0, 1, 2])("reviews a draft requested after the deferral, or whose deferral was lifted (score %i)", async (value) => {
+  score = value;
+  const redraft = () => request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }] });
+  await untilDraft();
+  await setStatus("deferred");
+  await run();
+  expect(candidate().status).toBe("deferred");
+  await redraft();
+  await run();
+  expect(candidate().status).toBe("drafted");
+  // 쓰는 중에 보류했다가 풀고, 다른 이유로 다시 보류 상태가 되어도 옛 표시를 따르지 않는다.
+  await redraft();
+  await setStatus("deferred");
+  await setStatus("judged");
+  ctx.db.update(schema.candidates).set({ status: "deferred" }).run();
+  await run();
+  expect(candidate().status).toBe("drafted");
+  // 쓰는 중에 보류하고 같은 초안을 다시 요청했다.
+  await redraft();
+  await setStatus("deferred");
+  await redraft();
+  await run();
+  expect(candidate().status).toBe("drafted");
+});
+
+it("keeps the draft request when it joins an analysis that was running when the story was deferred", async () => {
+  await request("/api/candidates/judge", { ids: [cid] });
+  await setStatus("deferred");
+  await prepare();
+  await run();
+  expect([drafts(), candidate().status]).toEqual([["x:ko"], "drafted"]);
+});
+
+it("does not hold a draft requested after the deferral when the older analysis picks the same one", async () => {
+  score = 2;
+  await request("/api/candidates/judge", { ids: [cid] });
+  await processServerJob(ctx); // digest
+  await setStatus("deferred"); // judge가 대기 중
+  const judge = ctx.db.select().from(schema.llmJobs).all().find((j) => j.kind === "judge")!;
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }] });
+  const { claimToken } = claimJob(ctx, "local", judge.id, "test", "server");
+  expect(completeJob(ctx, "local", judge.id, { claimToken: claimToken!, resultJson: JSON.stringify({ scores: { runnable: 2, numbers: 2, lesson: 2, novelty: 2, audience: 2 }, reasoning: "r", suggestedChannels: ["x"], angle: "" }) }, "server")).toEqual({ applied: true });
+  expect(ctx.db.select().from(schema.llmJobs).all().filter((j) => j.kind === "draft")).toHaveLength(1);
+  expect(candidate().status).toBe("deferred");
+  await run();
+  expect(candidate().status).toBe("drafted");
+});
+
+it("forgets the deferral when the user overrides the judgment to a draft", async () => {
+  await untilDraft();
+  await setStatus("deferred");
+  await request(`/api/candidates/${cid}/override`, { decision: "draft", reason: "other" });
+  ctx.db.update(schema.candidates).set({ status: "deferred" }).run(); // 다른 판단이 점수로 보류했다.
+  await run();
+  expect(candidate().status).toBe("drafted");
 });
 
 it("writes the draft even if the only enabled channel is a launch channel the judge did not suggest", async () => {
