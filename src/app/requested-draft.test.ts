@@ -92,15 +92,36 @@ it("keeps the story deferred after \"write a draft anyway\", and when another dr
   expect(candidate().status).toBe("drafted");
 });
 
-it("sends the running draft to review when the deferral was lifted or the same draft was asked for again", async () => {
+it.each([[0, 0], [0, 1], [2, 0], [2, 1]])("keeps the story deferred through the remaining steps (score %i, deferred after %i steps)", async (value, steps) => {
+  score = value;
+  await prepare();
+  for (let i = 0; i < steps; i++) await processServerJob(ctx);
+  await setStatus("deferred");
+  await run();
+  expect([drafts(), candidate().status]).toEqual([["x:ko"], "deferred"]);
+});
+
+it.each([0, 1, 2])("reviews a draft requested after the deferral, or whose deferral was lifted (score %i)", async (value) => {
+  score = value;
+  const redraft = () => request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }] });
   await untilDraft();
   await setStatus("deferred");
-  await setStatus("judged");
+  await run();
+  expect(candidate().status).toBe("deferred");
+  await redraft();
   await run();
   expect(candidate().status).toBe("drafted");
-  queueStep(ctx, "local", "draft", cid, "x", "ko");
+  // 쓰는 중에 보류했다가 풀고, 다른 이유로 다시 보류 상태가 되어도 옛 표시를 따르지 않는다.
+  await redraft();
   await setStatus("deferred");
-  queueStep(ctx, "local", "draft", cid, "x", "ko");
+  await setStatus("judged");
+  ctx.db.update(schema.candidates).set({ status: "deferred" }).run();
+  await run();
+  expect(candidate().status).toBe("drafted");
+  // 쓰는 중에 보류하고 같은 초안을 다시 요청했다.
+  await redraft();
+  await setStatus("deferred");
+  await redraft();
   await run();
   expect(candidate().status).toBe("drafted");
 });
