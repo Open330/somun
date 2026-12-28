@@ -98,3 +98,17 @@ describe("disquiet lint", () => {
     expect(channelSpec("disquiet").rules).toContain("never claim authorship");
   });
 });
+
+it("asks LinkedIn updates only for what Facts says about the change, and leaves other uses alone", () => {
+  const spec = channelSpec("linkedin");
+  expect(spec.identity?.structure).toContain("시사점");
+  expect(draftChannelSpec(spec, "update").identity?.structure).not.toContain("시사점");
+  expect(draftChannelSpec(spec, "update").identity).toMatchObject({ audience: spec.identity?.audience, tone: spec.identity?.tone });
+  expect(draftChannelSpec(spec, "introduction")).toEqual(spec);
+  expect(draftChannelSpec(spec)).toEqual(spec);
+  const custom = { ...spec, id: "custom_work" as const, identity: { ...spec.identity!, structure: "내가 정한 구성" } };
+  expect(draftChannelSpec(custom, "update")).toEqual(custom);
+  // 영어를 고르면 구성 설명에 한국어가 섞이지 않는다.
+  for (const purpose of ["introduction", "update", undefined] as const) expect(JSON.stringify(draftChannelSpec(spec, purpose, "en").identity)).not.toMatch(/[가-힣]/);
+  expect(draftChannelSpec(custom, "update", "en")).toEqual(custom);
+});
