@@ -171,13 +171,25 @@ export async function assertSharedCall(ctx: AppContext, ownerId: string, config:
 export const recheckNeeded = (ctx: AppContext, ownerId: string) => blocked(ctx, ownerId, "recheck");
 
 /**
- * 다른 글감에서 온 재료(예시 글, 피드백, 제목)를 프롬프트에 넣어도 되는가. 공유 모델이면 공개로 확인한 저장소의 것만 넣고,
- * 넣은 저장소를 used에 남긴다(부르기 직전에 다시 확인한다).
+ * 다른 글감에서 온 재료(예시 글, 피드백, 제목)를 프롬프트에 넣어도 되는가. 공유 모델이면 공개로 확인한 저장소의 것만 고르고(allows),
+ * 실제로 넣은 것의 저장소만 used에 남긴다(부르기 직전에 다시 확인한다). 고르지 않은 저장소까지 남기면 그 저장소가 사라졌을 때 작업이 멈춘다.
  */
-export function crossRepo(ctx: AppContext, ownerId: string): { allows: (repo: string | undefined) => boolean; used: Set<string> } {
+export type CrossRepo = { allows: (repo: string | undefined) => boolean; use: (repo: string | undefined) => void; used: Set<string> };
+export function crossRepo(ctx: AppContext, ownerId: string): CrossRepo {
   const shared = usesSharedModel(ctx, ownerId), used = new Set<string>();
-  return { used, allows: (repo) => { if (!shared) return true; if (knownVisibility(ctx, ownerId, repo) !== "public") return false; used.add(repo!); return true; } };
+  return { used, allows: (repo) => !shared || knownVisibility(ctx, ownerId, repo) === "public", use: (repo) => { if (shared && repo) used.add(repo); } };
 }
+/** 가리지 않는다(화면 표시처럼 모델로 보내지 않는 곳). */
+export const anyRepo = (): CrossRepo => ({ allows: () => true, use: () => {}, used: new Set() });
+
+/**
+ * 작업에 남기는 공유 모델 기준. 요청 밖에서 넣은 작업(예약 작업과 그 다음 단계)은 scheduled로 표시해 부르기 직전에 지역을 다시 본다.
+ * 자동 작업 몫(background)과는 다르다: 예약으로 시작한 판단·초안도 한도는 지금까지처럼 센다.
+ */
+export const sharedMeta = (repos: string[]): { repos: string[]; scheduled?: true } => ({ repos, ...(request.getStore() ? {} : { scheduled: true as const }) });
+
+/** 저장하거나 로그에 남기는 이유. 어디에서 접속했는지 드러나지 않게 지역 이유는 하나로 줄인다. 화면의 자세한 이유는 지금 접속으로 다시 정한다. */
+export const storedReason = (err: SharedModelBlockedError) => `shared_${err.reason === "europe" || err.reason === "unknown_region" ? "region" : err.reason}` as const;
 
 /** 초안의 글감 저장소. 초안이나 글감이 지워졌으면 undefined. */
 export const repoOfDraft = (ctx: AppContext, draftId: number): string | undefined =>

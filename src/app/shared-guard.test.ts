@@ -134,6 +134,57 @@ describe("private repositories", () => {
     expect(buildPrompt(ctx, ME, "draft", open, "x", "ko").user).toContain("SECRET-EXAMPLE");
   });
 
+  it("treats examples saved before their origin was recorded as private until the story proves otherwise", () => {
+    const open = add("me/open"), closed = add("me/closed"), other = add("me/other");
+    noteRepoVisibility(ctx, ME, "me/closed", true); noteRepoVisibility(ctx, ME, "me/other", false);
+    const example = (body: string, over: Partial<typeof schema.examples.$inferInsert>) => ctx.db.insert(schema.examples).values({ ownerId: ME, channel: "x", lang: "ko", body, source: "edited", active: true, createdAt: Date.UTC(2026, 8, 1), ...over }).run();
+    const text = () => buildPrompt(ctx, ME, "draft", open, "x", "ko");
+    example("OLD-NOTED", { note: `candidate ${closed} v2` });
+    example("OLD-UNNOTED", { source: "approved" });
+    example("DELETED-STORY", { note: "candidate 9999 v1", createdAt: Date.now() });
+    expect(text().user).not.toMatch(/OLD-|DELETED/);
+    example("OLD-PUBLIC", { note: `candidate ${other} v1` });
+    example("HAND-WRITTEN", { source: "approved", createdAt: Date.now() });
+    expect(text().user).toContain("OLD-PUBLIC");
+    expect(text().user).toContain("HAND-WRITTEN");
+    expect(text().otherRepos).toEqual(["me/other"]);
+    ctx.db.delete(schema.examples).where(eq(schema.examples.body, "OLD-PUBLIC")).run();
+    updateSettings(ctx, ME, { llm: { provider: "gemini", apiKey: "own" } });
+    ctx.db.delete(schema.examples).where(eq(schema.examples.body, "HAND-WRITTEN")).run();
+    expect(text().user).toContain("OLD-UNNOTED");
+  });
+
+  it("checks only the repositories whose content is in the prompt", async () => {
+    const open = add("me/open");
+    for (let i = 1; i <= 12; i++) {
+      github[`me/r${i}`] = false; noteRepoVisibility(ctx, ME, `me/r${i}`, false);
+      const candidateId = add(`me/r${i}`);
+      const draftId = Number(ctx.db.insert(schema.drafts).values({ ownerId: ME, candidateId, channel: "x", lang: "ko", version: 1, body: "b", lint: [], status: "copied", model: "t", createdAt: 1, updatedAt: 1 }).run().lastInsertRowid);
+      ctx.db.insert(schema.examples).values({ ownerId: ME, channel: "x", lang: "ko", body: `BODY-${i}-`, draftId, source: "edited", active: true, createdAt: i }).run();
+    }
+    const id = queueStep(ctx, ME, "draft", open, "x", "ko");
+    expect(job(id).meta?.shared?.repos).toEqual(["me/r12", "me/r11", "me/r10"]);
+    expect(job(id).user).not.toContain("BODY-9-");
+    delete github["me/r1"];
+    await drain();
+    expect(job(id).status).toBe("done");
+    expect(asked).not.toContain("me/r1");
+  });
+
+  it("reads the story and settings again after asking GitHub", async () => {
+    updateSettings(ctx, ME, { watch: { mode: "auto", recentDays: 30 } });
+    ctx.db.delete(schema.candidates).run();
+    for (const change of [() => { ctx.db.update(schema.candidates).set({ status: "drafted" }).run(); }, () => { updateSettings(ctx, ME, { watch: { mode: "manual", recentDays: 30 } }); }]) {
+      ctx.db.delete(schema.candidates).run();
+      const repo = `me/open${Math.random().toString(36).slice(2)}`; github[repo] = false; add(repo, { status: "new" });
+      const sweep = processNewCandidates(ctx); // GitHub의 답을 기다리는 동안
+      change();
+      expect(await sweep).toBe(0);
+      expect(asked).toContain(repo);
+      expect(jobs()).toEqual([]);
+    }
+  });
+
   it("keeps private titles out of the judge prompt", () => {
     const open = add("me/open"), closed = add("me/closed", { title: "SECRET-TITLE" });
     ctx.db.insert(schema.publications).values({ ownerId: ME, candidateId: closed, channel: "x", url: "https://x.com/a/1", publishedAt: Date.now() } as typeof schema.publications.$inferInsert).run();
@@ -223,8 +274,31 @@ describe("regions", () => {
     noteVisit(ctx, ME, "europe", now);
     await drain();
     // 넣은 뒤 유럽에서 접속했다. 예약 작업은 부르기 직전에 다시 확인한다.
-    expect(jobs()[0]).toMatchObject({ meta: { background: true }, error: "shared_europe" });
+    expect(jobs()[0]).toMatchObject({ meta: { background: true }, error: "shared_region" });
     expect(calls()).toBe(0);
+  });
+
+  it("checks the region again at every stage of scheduled work and never stores which one it was", async () => {
+    updateSettings(ctx, ME, { watch: { mode: "auto", recentDays: 30 } });
+    ctx.db.update(schema.candidates).set({ status: "new" }).run();
+    noteVisit(ctx, ME, "ok");
+    expect(await processNewCandidates(ctx, ME)).toBe(1);
+    await processServerJob(ctx);
+    expect(jobs().map((j) => [j.kind, j.status])).toEqual([["judge", "done"], ["draft", "pending"]]);
+    const sent = calls();
+    noteVisit(ctx, ME, "europe");
+    await drain();
+    expect(calls()).toBe(sent);
+    expect(jobs().at(-1)).toMatchObject({ kind: "draft", status: "failed", error: "shared_region" });
+    // 다시 시도는 이용자의 요청이다. 그때의 접속으로 확인하고, 화면에 보이는 이유도 저장한 코드에서 나라를 알 수 없다.
+    const shown = generationStatus(ctx, ME, cid).map((j) => j.error).filter(Boolean).join();
+    expect(shown).toContain("다시 시도하면");
+    expect(shown).not.toMatch(/유럽|국가/);
+    const retried = withRegion("ok", () => retryGeneration(ctx, ME, jobs().at(-1)!.id));
+    expect(job(retried).meta?.shared?.scheduled).toBeUndefined();
+    await drain();
+    expect(calls()).toBeGreaterThan(sent);
+    expect(jobs().at(-1)).toMatchObject({ kind: "draft", status: "done" });
   });
 
   it("asks for the age check before any use of the shared model, scheduled work included", async () => {

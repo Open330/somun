@@ -4,7 +4,7 @@ import type { SharedBlock } from "../shared/types.js";
 import { say } from "./i18n.js";
 
 /** 값이 섞이지 않는 실패 이유. DB에는 코드로 남기고 읽을 때 계정 언어의 문장으로 바꾼다. */
-export type JobFailure = AgentFailure | "unknown" | "missing_key" | "rejected_key" | "unreachable" | "unreachable_address" | "refused" | "not_api" | "not_api_address" | "missing_repo" | "worker_lost" | `shared_${SharedBlock | "recheck"}`;
+export type JobFailure = AgentFailure | "unknown" | "missing_key" | "rejected_key" | "unreachable" | "unreachable_address" | "refused" | "not_api" | "not_api_address" | "missing_repo" | "worker_lost" | `shared_${SharedBlock | "region" | "recheck"}`;
 const TEXT: Record<JobFailure, readonly [ko: string, en: string]> = {
   unknown: ["작업을 완료하지 못했습니다. 다시 시도하고, 계속되면 설정의 모델을 확인해 주세요.", "The job could not be completed. Try again, and if it keeps happening, check the model in settings."],
   missing_key: ["모델을 호출할 API 키가 등록되어 있지 않습니다. 설정에서 키를 등록하거나 로컬 워커를 선택해 주세요.", "No API key is set for the model. Add a key in settings, or choose a local worker."],
@@ -20,6 +20,7 @@ const TEXT: Record<JobFailure, readonly [ko: string, en: string]> = {
   shared_unknown_repo: ["저장소가 공개인지 확인하지 못해 공유 모델로 보내지 않았습니다. 잠시 뒤 다시 시도하거나, 설정에서 본인 AI 키를 넣거나 로컬 에이전트를 골라 주세요.", "Could not confirm that the repository is public, so nothing was sent to the shared model. Try again later, or add your own AI key or choose the local agent in settings."],
   shared_europe: ["유럽 경제 지역(EEA)·영국·스위스에서는 공유 모델을 쓸 수 없습니다. 설정에서 본인 AI 키를 넣거나 로컬 에이전트를 골라 주세요.", "The shared model is not available in the EEA, the UK, or Switzerland. Add your own AI key in settings, or choose the local agent."],
   shared_unknown_region: ["접속한 국가를 확인하지 못해 공유 모델을 쓰지 않았습니다. 다시 접속해 시도하거나, 설정에서 본인 AI 키를 넣거나 로컬 에이전트를 골라 주세요.", "Your country could not be confirmed, so the shared model was not used. Reconnect and try again, or add your own AI key or choose the local agent in settings."],
+  shared_region: ["공유 모델을 쓸 수 있는 접속인지 확인되지 않아 멈췄습니다. 다시 시도하면 지금 접속으로 확인합니다. 설정에서 본인 AI 키를 넣거나 로컬 에이전트를 골라도 됩니다.", "Stopped because this account's access to the shared model was not confirmed. Try again to check with your current connection, or add your own AI key or choose the local agent in settings."],
   shared_age: ["공유 모델은 만 18세 이상만 쓸 수 있습니다. 화면에서 만 18세 이상인지 한 번 확인하거나, 설정에서 본인 AI 키를 넣거나 로컬 에이전트를 골라 주세요.", "The shared model is for people aged 18 or older. Confirm your age once in Somun, or add your own AI key or choose the local agent in settings."],
   shared_recheck: ["공유 모델로 보내도 되는 내용인지 다시 확인해야 해서 멈췄습니다. 다시 시도해 주세요.", "Stopped because the content must be checked again before it is sent to the shared model. Please try again."],
   worker_lost: ["작업이 여러 번 도중에 끊겨 중단했습니다. 로컬 워커를 쓴다면 켜져 있는지 확인한 뒤 다시 시도해 주세요.", "The job was interrupted several times, so it stopped. If you use a local worker, check that it is running, then try again."],

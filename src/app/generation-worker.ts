@@ -1,5 +1,5 @@
 import { callModel, notSent } from "./model-call.js";
-import { outsideRequest, recheckNeeded, SharedModelBlockedError, withRegion } from "./shared-guard.js";
+import { outsideRequest, recheckNeeded, SharedModelBlockedError, storedReason, withRegion } from "./shared-guard.js";
 import { SharedQuotaError, usesSharedModel } from "./shared-quota.js";
 import { isBetterRepair } from "../core/draft-repair.js";
 import { judgmentTextIssues } from "../core/judgment-text.js";
@@ -185,7 +185,7 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
     const modelKind = (job.kind === "lesson" ? "digest" : job.kind) as "digest" | "judge" | "draft";
     let mainRecorded = false;
     // 프롬프트에 내용이 들어간 저장소. 글감이 지워진 작업은 저장소를 알 수 없어 공유 모델로 보내지 않는다.
-    const repos = [candidate?.repo ?? job.repo, ...(job.shared?.repos ?? [])], admitted = Boolean(job.shared && !job.background);
+    const repos = [candidate?.repo ?? job.repo, ...(job.shared?.repos ?? [])], admitted = Boolean(job.shared && !job.shared.scheduled && !job.background);
     try {
       // 확인 없이 들어온 작업(기준이 생기기 전, 본인 키로 넣은 뒤 공유 모델로 바꾼 것)은 다른 저장소의 내용이 섞였는지 알 수 없다.
       if (!job.shared && usesSharedModel(ctx, ownerId, config)) throw recheckNeeded(ctx, ownerId);
@@ -244,7 +244,7 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
       const failure: JobFailure | undefined = rejectedKey ? "rejected_key" : address && kind === "unreachable" ? "unreachable_address" : address && kind === "not_api" ? "not_api_address" : kind;
       // 제한 시간을 넘긴 원인이 모델의 서버 오류(503 등)였다면 그렇게 알린다. "다시 시도"만으로는 사용자가 기다릴지 모델을 바꿀지 판단할 수 없다.
       const upstream = config.provider === "gemini" && !config.apiKey ? recentUpstreamFailure(ctx, modelFor(config, modelKind)) : undefined;
-      const error = err instanceof SharedModelBlockedError ? `shared_${err.reason}` : err instanceof SharedQuotaError ? err.message : err instanceof Error && ["TimeoutError", "AbortError"].includes(err.name)
+      const error = err instanceof SharedModelBlockedError ? storedReason(err) : err instanceof SharedQuotaError ? err.message : err instanceof Error && ["TimeoutError", "AbortError"].includes(err.name)
         ? upstream
           ? say(lc, `${modelFor(config, modelKind)} 모델이 서버 오류(HTTP ${upstream})로 응답하지 않아 생성 제한 시간을 넘겼습니다. 몇 분 뒤 다시 시도하거나 설정에서 다른 모델을 골라 주세요.`, `${modelFor(config, modelKind)} kept returning a server error (HTTP ${upstream}), so generation timed out. Try again in a few minutes or pick another model in settings.`)
           : say(lc, "생성 제한 시간을 넘겼거나 서버가 종료되었습니다. 다시 시도해 주세요.", "Generation timed out or the server stopped. Please try again.")

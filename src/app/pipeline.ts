@@ -1,6 +1,6 @@
 import { digestSourceHash as sourceHash } from "./digest-cache.js";
 import { assertSharedQueueCapacity, hasBackgroundCapacity, SharedQuotaError, usesSharedModel } from "./shared-quota.js";
-import { assertSharedAdmission, checkVisibility, crossRepo, accountBlock, repoOfDraft, repoOfJudgment, SharedModelBlockedError } from "./shared-guard.js";
+import { assertSharedAdmission, checkVisibility, anyRepo, crossRepo, accountBlock, repoOfDraft, repoOfJudgment, sharedMeta, SharedModelBlockedError, storedReason, type CrossRepo } from "./shared-guard.js";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { representative } from "../core/releases.js";
 import { sourceCopyBodies } from "../core/source-copy.js";
@@ -85,11 +85,24 @@ export function exampleOrigin(e: { source: string; draftId: number | null }): Ex
   return e.source === "approved" && e.draftId !== null ? "accepted" : "authored";
 }
 
+/** 예시에 초안 번호를 남기기 시작한 때(drizzle/0009, 2026-09-23)보다 넉넉히 뒤. 이보다 앞선 예시는 출처가 빠져 있을 수 있다. */
+const EXAMPLE_ORIGIN_SINCE = Date.UTC(2026, 9, 1);
+/**
+ * 예시가 어느 저장소의 내용인가. 직접 써 넣은 글이면 null, 저장소의 내용인지 알 수 없으면 undefined.
+ * 예전 예시는 초안 번호 없이 메모("candidate 12 v3")에만 글감이 남았거나, 직접 쓴 글과 구분할 기록이 없다.
+ */
+function exampleRepo(ctx: AppContext, e: { ownerId: string; draftId: number | null; note: string | null; source: string; createdAt: number }): string | null | undefined {
+  if (e.draftId !== null) return repoOfDraft(ctx, e.draftId);
+  const candidate = /^candidate (\d+) v\d+$/.exec(e.note ?? "")?.[1];
+  if (candidate) return ctx.db.select({ repo: schema.candidates.repo }).from(schema.candidates).where(and(eq(schema.candidates.id, Number(candidate)), eq(schema.candidates.ownerId, e.ownerId))).get()?.repo;
+  return e.source !== "seed" && e.createdAt < EXAMPLE_ORIGIN_SINCE ? undefined : null;
+}
+
 /** 문체 예시. 작성자의 글이 2개 이상이면 그것만(최근 3개), 모자라면 참고 예시, 그다음 고치지 않고 승인한 초안으로 채운다. */
-export function examplesFor(ctx: AppContext, ownerId: string, channel: Channel, lang: string, limit: number, allows: (repo: string | undefined) => boolean = () => true): { source: ExampleOrigin; title?: string; body: string }[] {
+export function examplesFor(ctx: AppContext, ownerId: string, channel: Channel, lang: string, limit: number, cross: CrossRepo = anyRepo()): { source: ExampleOrigin; title?: string; body: string }[] {
   const rows = ctx.db.select().from(schema.examples).where(and(eq(schema.examples.ownerId, ownerId), eq(schema.examples.channel, channel), eq(schema.examples.lang, lang), eq(schema.examples.active, true))).orderBy(desc(schema.examples.createdAt), desc(schema.examples.id)).limit(50).all()
     // 초안에서 온 예시는 그 저장소의 내용이다. 직접 써 넣은 예시는 저장소와 이어져 있지 않다.
-    .filter((r) => r.draftId === null || allows(repoOfDraft(ctx, r.draftId)));
+    .filter((r) => { const repo = exampleRepo(ctx, r); return repo === null || cross.allows(repo); });
   const of = (origin: ExampleOrigin) => rows.filter((r) => exampleOrigin(r) === origin);
   const authored = of("authored");
   let picked = authored.length >= 2 ? authored.slice(0, Math.min(3, limit)) : [...authored, ...of("seed"), ...of("accepted")].slice(0, limit);
@@ -99,6 +112,7 @@ export function examplesFor(ctx: AppContext, ownerId: string, channel: Channel, 
     const best = bestPerforming(ctx, ownerId, authored);
     if (best && !picked.includes(best)) picked = [...picked.slice(0, -1), best];
   }
+  for (const e of picked) cross.use(exampleRepo(ctx, e) ?? undefined);
   return picked.map((e) => ({ source: exampleOrigin(e), title: e.title ?? undefined, body: e.body }));
 }
 
@@ -125,9 +139,11 @@ function bestPerforming<T extends { draftId: number | null }>(ctx: AppContext, o
   return pool.sort((a, b) => b.score! - a.score!)[0]?.e;
 }
 
-function recentFeedback(ctx: AppContext, ownerId: string, limit: number, allows: (repo: string | undefined) => boolean) {
+function recentFeedback(ctx: AppContext, ownerId: string, limit: number, cross: CrossRepo) {
   const rows = ctx.db.select().from(schema.feedback).where(eq(schema.feedback.ownerId, ownerId)).orderBy(desc(schema.feedback.createdAt)).limit(limit * 5).all();
-  return rows.filter((f) => allows((f.targetType === "draft" ? repoOfDraft : repoOfJudgment)(ctx, Number(f.targetId)))).slice(0, limit).map((f) => ({ targetType: f.targetType, reason: f.reason, note: f.note ?? undefined }));
+  const picked = rows.map((f) => ({ f, repo: (f.targetType === "draft" ? repoOfDraft : repoOfJudgment)(ctx, Number(f.targetId)) })).filter(({ repo }) => cross.allows(repo)).slice(0, limit);
+  for (const { repo } of picked) cross.use(repo);
+  return picked.map(({ f }) => ({ targetType: f.targetType, reason: f.reason, note: f.note ?? undefined }));
 }
 
 /**
@@ -246,7 +262,7 @@ export function buildPrompt(ctx: AppContext, ownerId: string, kind: JobKind, can
   const cross = crossRepo(ctx, ownerId);
   if (kind === "digest") return { ...digestPrompt(c, { profile, alreadyTold: alreadyTold(ctx, ownerId, row.repo, { excludeCandidateId: candidateId }).filter((t) => !disputed.includes(t.text)).map((t) => t.text), disputed }), digestSourceHash: sourceHash(row.evidence) };
   // 판단 프롬프트의 소개 절은 결정 규칙(introductionJudgment)과 같은 기준으로 붙인다. 소개 기준으로 점수를 매기게 하고 일반 기준으로 결정하면 안 된다.
-  if (kind === "judge") { const prompt: PromptSpec = { ...judgePrompt(c, { recentPublished: recentPublishedTitles(ctx, ownerId, 30, cross.allows), enabledChannels: [...new Set(enabledTargets(settings.channelLangs, settings.customChannels).map((t) => t.channel))], channelPresets: [...new Set(enabledTargets(settings.channelLangs, settings.customChannels).map((t) => t.channel))].map((ch) => channelSpec(ch, settings.customChannels)), feedback: recentFeedback(ctx, ownerId, 10, cross.allows), profile, alreadyPublished: alreadyPublished(ctx, ownerId, row.repo), repoDrops: repoDropCount(ctx, ownerId, row.repo), channelResults: channelResultsForJudge(ctx, ownerId), locale: settings.ui?.locale, introduction: introductionJudgment(ctx, ownerId, row.repo, candidateId), overrides: recentOverrides(ctx, ownerId, 5, cross.allows) }), draftPurpose: introductionJudgment(ctx, ownerId, row.repo, candidateId) ? "introduction" : "update", digestRevision: (row.evidence as Evidence).digestRevision, digestSourceHash: (row.evidence as Evidence).digestSourceHash }; return { ...prompt, otherRepos: [...cross.used] }; }
+  if (kind === "judge") { const prompt: PromptSpec = { ...judgePrompt(c, { recentPublished: recentPublishedTitles(ctx, ownerId, 30, cross), enabledChannels: [...new Set(enabledTargets(settings.channelLangs, settings.customChannels).map((t) => t.channel))], channelPresets: [...new Set(enabledTargets(settings.channelLangs, settings.customChannels).map((t) => t.channel))].map((ch) => channelSpec(ch, settings.customChannels)), feedback: recentFeedback(ctx, ownerId, 10, cross), profile, alreadyPublished: alreadyPublished(ctx, ownerId, row.repo), repoDrops: repoDropCount(ctx, ownerId, row.repo), channelResults: channelResultsForJudge(ctx, ownerId), locale: settings.ui?.locale, introduction: introductionJudgment(ctx, ownerId, row.repo, candidateId), overrides: recentOverrides(ctx, ownerId, 5, cross) }), draftPurpose: introductionJudgment(ctx, ownerId, row.repo, candidateId) ? "introduction" : "update", digestRevision: (row.evidence as Evidence).digestRevision, digestSourceHash: (row.evidence as Evidence).digestSourceHash }; return { ...prompt, otherRepos: [...cross.used] }; }
   if (!channel || !lang) throw new Error("draft needs a channel and a language");
   if (!knownChannel(channel, settings.customChannels)) throw new Error("Unknown channel for this account");
   // 제목 다시 짓기 글감의 블로그 초안은 다시 쓸 때도 같은 요청으로 제목 후보를 만든다(app/blog-retitle).
@@ -266,7 +282,7 @@ export function buildPrompt(ctx: AppContext, ownerId: string, kind: JobKind, can
   // 첫 소개는 README·프로필을 근거로 쓴다. 판단의 각도는 그 창의 변경(버그 수정 PR 등)에 끌려가 소개를 변경 알림으로 바꿨다(2026-11-12 oh-my-prompt).
   const angle = requested || staleAngle || introduction ? undefined : judgment?.angle ?? undefined;
   // 문체는 설정의 프리셋·지침이 정한다. 예시는 켜져 있을 때만 참고로 붙인다. 다시 쓸 때는 직전 판을 보여줘 같은 문장을 반복하지 않게 한다.
-  const prompt: PromptSpec = draftPrompt(c, channel, lang, settings.voice.useExamples ? examplesFor(ctx, ownerId, channel, lang, 4, cross.allows) : [], angle, {
+  const prompt: PromptSpec = draftPrompt(c, channel, lang, settings.voice.useExamples ? examplesFor(ctx, ownerId, channel, lang, 4, cross) : [], angle, {
     channelSpec: channelSpec(channel, settings.customChannels),
     guide: voiceGuideFor(settings.voice, lang, channel),
     profile,
@@ -333,8 +349,8 @@ export async function processNewCandidates(ctx: AppContext, ownerId?: string): P
   const settingsByOwner = new Map<string, ReturnType<typeof getSettings>>();
   const now = Date.now();
   let n = 0;
-  for (const c of rows) {
-    const s = settingsByOwner.get(c.ownerId) ?? getSettings(ctx, c.ownerId);
+  for (let c of rows) {
+    let s = settingsByOwner.get(c.ownerId) ?? getSettings(ctx, c.ownerId);
     settingsByOwner.set(c.ownerId, s);
     if (s.watch.mode !== "auto" || !enabledTargets(s.channelLangs, s.customChannels).length) continue;
     // 자동 작업 몫이 다 찼으면 넣지 않는다(넣어도 실패로 쌓이고, 실패 횟수 때문에 다음 날에도 다시 시도하지 않게 된다).
@@ -343,7 +359,17 @@ export async function processNewCandidates(ctx: AppContext, ownerId?: string): P
     if (s.llm.provider === "local-agent" && pendingProfileJob(ctx, c.ownerId, c.repo)) continue;
     if (c.updatedAt < now - s.watch.recentDays * 86400e3) continue;
     // 공유 모델로 보낼 수 없는 글감은 넣지 않는다. 실패로 쌓이지 않아야 본인 키를 넣었을 때 바로 이어진다.
-    if (usesSharedModel(ctx, c.ownerId, s.llm) && (accountBlock(ctx, c.ownerId) || (await checkVisibility(ctx, c.ownerId, c.repo, 10 * 60_000)) !== "public")) continue;
+    if (usesSharedModel(ctx, c.ownerId, s.llm)) {
+      if (accountBlock(ctx, c.ownerId) || (await checkVisibility(ctx, c.ownerId, c.repo, 10 * 60_000)) !== "public") continue;
+      // GitHub의 답을 기다리는 사이 글감이나 설정이 바뀌었을 수 있다. 다시 읽어 위의 조건을 확인한다.
+      const fresh = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, c.id), eq(schema.candidates.status, "new"))).get();
+      if (!fresh) continue;
+      c = fresh;
+      s = getSettings(ctx, c.ownerId);
+      settingsByOwner.set(c.ownerId, s);
+      if (s.watch.mode !== "auto" || !enabledTargets(s.channelLangs, s.customChannels).length || c.updatedAt < now - s.watch.recentDays * 86400e3) continue;
+      if (!hasBackgroundCapacity(ctx, c.ownerId, 1, s.llm, now)) continue;
+    }
     // 다이제스트 뒤에 새 신호가 합쳐졌으면(updatedAt이 더 늦음) 요약이 낡았으므로 다이제스트부터 다시 한다.
     const kind: JobKind = digestCurrent(c) ? "judge" : "digest";
     const all = ctx.db.select({ id: schema.llmJobs.id, kind: schema.llmJobs.kind, status: schema.llmJobs.status, finishedAt: schema.llmJobs.finishedAt, error: schema.llmJobs.error, meta: schema.llmJobs.meta }).from(schema.llmJobs).where(eq(schema.llmJobs.candidateId, c.id)).all();
@@ -400,9 +426,9 @@ export function enqueueJob(ctx: AppContext, ownerId: string, kind: JobKind, cand
     try { assertSharedAdmission(ctx, ownerId, getCandidateRow(ctx, ownerId, candidateId).repo); assertSharedQueueCapacity(ctx, ownerId); }
     catch (err) {
       if (!recordQuotaFailure || !(err instanceof SharedQuotaError || err instanceof SharedModelBlockedError)) throw err;
-      refused = err instanceof SharedModelBlockedError ? `shared_${err.reason}` : err.message;
+      refused = err instanceof SharedModelBlockedError ? storedReason(err) : err.message;
     }
-    const shared = usesSharedModel(ctx, ownerId) ? { repos: prompt.otherRepos ?? [] } : undefined;
+    const shared = usesSharedModel(ctx, ownerId) ? sharedMeta(prompt.otherRepos ?? []) : undefined;
     const id = Number(ctx.db.insert(schema.llmJobs).values({ ownerId, kind, candidateId, channel: channel ?? null, lang: lang ?? null, system: prompt.system, user: prompt.user, schemaJson: JSON.stringify(prompt.schema), meta: shared || prompt.editorInstruction !== undefined || prompt.approvedLine !== undefined || prompt.digestSourceHash || prompt.digestRevision || prompt.draftPurpose || prompt.sourceExcerpt || prompt.sourceScope || prompt.requested || background ? { ...(shared ? { shared } : {}), ...(prompt.requested ? { requested: true } : {}), ...(prompt.sourceScope ? { sourceScope: prompt.sourceScope } : {}), ...(prompt.editorInstruction !== undefined ? { editorInstruction: prompt.editorInstruction } : {}), ...(prompt.approvedLine !== undefined ? { approvedLine: prompt.approvedLine } : {}), ...(prompt.digestSourceHash ? { digestSourceHash: prompt.digestSourceHash } : {}), ...(prompt.digestRevision ? { digestRevision: prompt.digestRevision } : {}), ...(prompt.draftPurpose ? { draftPurpose: prompt.draftPurpose } : {}), ...(prompt.sourceExcerpt ? { sourceExcerpt: prompt.sourceExcerpt } : {}), ...(background ? { background: true } : {}) } : null, executor: getSettings(ctx, ownerId).llm.provider === "local-agent" ? "local" : "server", continuation: continuation ?? null, status: refused ? "failed" : "pending", error: refused, finishedAt: refused ? Date.now() : null, createdAt: Date.now() }).run().lastInsertRowid);
     emit(ctx, ownerId, { resource: "jobs", id });
     return id;

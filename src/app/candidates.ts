@@ -9,7 +9,7 @@ import { crossLangNumberDiff, sourceConditionReview } from "../core/lint.js";
 import { sourceConditionPrNumbers } from "../core/prompts.js";
 import { localeOf } from "./i18n.js";
 import { conditionReviewState } from "./condition-review.js";
-import { sharedPrivate } from "./shared-guard.js";
+import { anyRepo, sharedPrivate, type CrossRepo } from "./shared-guard.js";
 
 const DAY = 24 * 3600 * 1000;
 
@@ -150,9 +150,10 @@ export function overrideJudgment(ctx: AppContext, ownerId: string, id: number, d
  * 최근의 판단 번복. 글감 제목·점수·판단·사용자의 결정을 함께 넘겨, 판단이 "어떤 글감을 왜 뒤집었는지"를 보고 기준을 맞추게 한다.
  * (예전에는 "other: manual draft request" 한 줄만 남아 무엇을 뒤집었는지 알 수 없었다.) 가중치는 자동으로 바꾸지 않는다.
  */
-export function recentOverrides(ctx: AppContext, ownerId: string, limit = 5, allows: (repo: string) => boolean = () => true): string[] {
+export function recentOverrides(ctx: AppContext, ownerId: string, limit = 5, cross: CrossRepo = anyRepo()): string[] {
   const rows = ctx.db.select({ j: schema.judgments, title: schema.candidates.title, repo: schema.candidates.repo }).from(schema.judgments).innerJoin(schema.candidates, eq(schema.candidates.id, schema.judgments.candidateId))
-    .where(and(eq(schema.judgments.ownerId, ownerId), isNotNull(schema.judgments.overriddenDecision))).orderBy(desc(schema.judgments.id)).limit(limit * 5).all().filter((r) => allows(r.repo)).slice(0, limit);
+    .where(and(eq(schema.judgments.ownerId, ownerId), isNotNull(schema.judgments.overriddenDecision))).orderBy(desc(schema.judgments.id)).limit(limit * 5).all().filter((r) => cross.allows(r.repo)).slice(0, limit);
+  for (const r of rows) cross.use(r.repo);
   return rows.map(({ j, title }) => {
     const s = j.scores as Record<string, number>;
     const scores = ["runnable", "numbers", "lesson", "novelty", "audience"].map((k) => `${k} ${s[k] ?? 0}`).join(", ");
@@ -167,12 +168,14 @@ export function listByStatus(ctx: AppContext, status: CandidateStatus, ownerId?:
   return ctx.db.select().from(schema.candidates).where(where).all();
 }
 
-export function recentPublishedTitles(ctx: AppContext, ownerId: string, days: number, allows: (repo: string) => boolean = () => true): string[] {
+export function recentPublishedTitles(ctx: AppContext, ownerId: string, days: number, cross: CrossRepo = anyRepo()): string[] {
   const since = Date.now() - days * DAY;
   const pubs = ctx.db.select().from(schema.publications).where(and(eq(schema.publications.ownerId, ownerId), gte(schema.publications.publishedAt, since))).all();
   return pubs.map((p) => {
     const c = ctx.db.select().from(schema.candidates).where(eq(schema.candidates.id, p.candidateId)).get();
-    return c && allows(c.repo) ? `${c.title} (${p.channel})` : null;
+    if (!c || !cross.allows(c.repo)) return null;
+    cross.use(c.repo);
+    return `${c.title} (${p.channel})`;
   }).filter((x): x is string => Boolean(x));
 }
 

@@ -7,7 +7,7 @@ import { schema } from "../infra/db/index.js";
 import { crossedThreshold, DOWNLOAD_THRESHOLDS, STAR_THRESHOLDS } from "../core/cluster.js";
 import { GitHubClient, GitHubRateLimitError, type GhPull, type GhRelease, type GhRepo } from "../infra/github/client.js";
 import { githubAccess } from "./github-access.js";
-import { noteRepoVisibility, SharedModelBlockedError } from "./shared-guard.js";
+import { noteRepoVisibility, SharedModelBlockedError, storedReason } from "./shared-guard.js";
 import type { Evidence } from "../shared/types.js";
 import { getCandidateRow, refreshEvidence } from "./candidates.js";
 import { backfillStarPoints, hasPrePostTrend } from "../core/metrics.js";
@@ -425,7 +425,7 @@ export async function collectGithubSource(ctx: AppContext, sourceId: number, opt
           // 한도에 닿으면 이번 수집의 나머지 프로필은 시도하지 않는다(저장소마다 같은 실패 로그가 쌓이지 않게).
           // 한도나 자동 작업 몫(shared-quota backgroundReserve)에 닿으면 이번 수집의 나머지 프로필은 시도하지 않는다.
           if (e instanceof SharedQuotaError) { profileBudget = 0; ctx.log.info({ repo: name }, "profile skipped: shared model limit or reserve reached"); }
-          else if (e instanceof SharedModelBlockedError) ctx.log.info({ repo: name, reason: e.reason }, "profile skipped: shared model not allowed");
+          else if (e instanceof SharedModelBlockedError) ctx.log.info({ repo: name, reason: storedReason(e) }, "profile skipped: shared model not allowed");
           else ctx.log.warn({ repo: name, err: (e as Error).message }, "profile failed");
         }
       }
