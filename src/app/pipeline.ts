@@ -386,7 +386,7 @@ export async function judgeCandidates(ctx: AppContext, ownerId: string, ids: num
   return { started };
 }
 
-export function queueStep(ctx: AppContext, ownerId: string, kind: JobKind, candidateId: number, channel?: Channel, lang?: string, opts: { introduction?: boolean; instruction?: string; continuation?: GenerationPlan; automatic?: boolean; background?: boolean; requested?: boolean } = {}): number {
+export function queueStep(ctx: AppContext, ownerId: string, kind: JobKind, candidateId: number, channel?: Channel, lang?: string, opts: { deferred?: boolean; introduction?: boolean; instruction?: string; continuation?: GenerationPlan; automatic?: boolean; background?: boolean; requested?: boolean } = {}): number {
   return ctx.db.$client.transaction(() => {
     const c = getCandidateRow(ctx, ownerId, candidateId);
     if (c.status === "dropped" || (c.status === "published" && kind !== "draft" && !(kind === "digest" && opts.continuation))) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "보관되거나 발행된 글감은 다시 생성할 수 없습니다. 먼저 글감을 복원해 주세요.", "Archived or published candidates cannot be generated again. Restore the candidate first."));
@@ -394,7 +394,7 @@ export function queueStep(ctx: AppContext, ownerId: string, kind: JobKind, candi
     // 제목 다시 짓기 글감은 blog 제목 후보만 만든다(다른 채널 글·재분석은 이미 게시한 글에서 새 홍보 글을 만든다).
     if (evidence.retitle && !(kind === "draft" && channel === "blog")) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "제목 다시 짓기 글감은 블로그 제목 후보만 만들 수 있습니다.", "A retitle request only generates blog title candidates."));
     if (kind === "draft" && !requestedIntroduction(ctx, ownerId, candidateId, channel, lang, opts.introduction) && evidence.highlightsAt && lacksMaterial(c.repo, evidence)) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "알릴 만한 변경 근거가 없습니다. 소스를 추가한 뒤 다시 분석해 주세요.", "There is no change worth announcing yet. Add a source and analyze again."));
-    return enqueueJob(ctx, ownerId, kind, candidateId, channel, lang, { ...buildPrompt(ctx, ownerId, kind, candidateId, channel, lang, opts), ...(opts.requested ? { requested: true } : {}) }, opts.continuation, opts.automatic, opts.background);
+    return enqueueJob(ctx, ownerId, kind, candidateId, channel, lang, { ...buildPrompt(ctx, ownerId, kind, candidateId, channel, lang, opts), ...(opts.requested ? { requested: true } : {}), ...(opts.deferred ? { deferred: true } : {}) }, opts.continuation, opts.automatic, opts.background);
   }).immediate();
 }
 
@@ -408,9 +408,10 @@ export function enqueueJob(ctx: AppContext, ownerId: string, kind: JobKind, cand
       const differs = kind === "draft" && (open.system !== prompt.system || open.user !== prompt.user);
       if (differs || JSON.stringify(open.continuation ?? null) !== JSON.stringify(continuation ?? null)) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "진행 중인 작업이 있습니다. 완료된 뒤 다른 지침으로 다시 요청해 주세요.", "A job is already running. Wait for it to finish, then request again with different instructions."));
       // 자동 처리가 먼저 넣은 분석에 합쳐져도 초안을 달라는 요청은 남긴다.
-      if (prompt.requested && !open.meta?.requested) ctx.db.update(schema.llmJobs).set({ meta: { ...open.meta, requested: true } }).where(eq(schema.llmJobs.id, open.id)).run();
-      // 보류한 뒤 같은 작업을 다시 요청했으면 그 결과는 보려는 것이다.
-      if (open.meta?.deferred && !background) ctx.db.update(schema.llmJobs).set({ meta: { ...open.meta, deferred: false } }).where(eq(schema.llmJobs.id, open.id)).run();
+      const asked = Boolean(prompt.requested) && !open.meta?.requested;
+      // 보류한 뒤 같은 작업을 다시 요청했으면 그 결과는 보려는 것이다. 자동 처리나 보류된 앞 단계가 합쳐질 때는 표시를 그대로 둔다.
+      const lifted = Boolean(open.meta?.deferred) && !background && !prompt.deferred;
+      if (asked || lifted) ctx.db.update(schema.llmJobs).set({ meta: { ...open.meta, ...(asked ? { requested: true } : {}), ...(lifted ? { deferred: false } : {}) } }).where(eq(schema.llmJobs.id, open.id)).run();
       return open.id;
     }
     let refused: string | undefined;
@@ -420,7 +421,7 @@ export function enqueueJob(ctx: AppContext, ownerId: string, kind: JobKind, cand
       refused = err.message;
     }
     const shared = usesSharedModel(ctx, ownerId) ? sharedMeta(prompt.otherRepos ?? []) : undefined;
-    const id = Number(ctx.db.insert(schema.llmJobs).values({ ownerId, kind, candidateId, channel: channel ?? null, lang: lang ?? null, system: prompt.system, user: prompt.user, schemaJson: JSON.stringify(prompt.schema), meta: shared || prompt.editorInstruction !== undefined || prompt.approvedLine !== undefined || prompt.digestSourceHash || prompt.digestRevision || prompt.draftPurpose || prompt.sourceExcerpt || prompt.sourceScope || prompt.requested || background ? { ...(shared ? { shared } : {}), ...(prompt.requested ? { requested: true } : {}), ...(prompt.sourceScope ? { sourceScope: prompt.sourceScope } : {}), ...(prompt.editorInstruction !== undefined ? { editorInstruction: prompt.editorInstruction } : {}), ...(prompt.approvedLine !== undefined ? { approvedLine: prompt.approvedLine } : {}), ...(prompt.digestSourceHash ? { digestSourceHash: prompt.digestSourceHash } : {}), ...(prompt.digestRevision ? { digestRevision: prompt.digestRevision } : {}), ...(prompt.draftPurpose ? { draftPurpose: prompt.draftPurpose } : {}), ...(prompt.sourceExcerpt ? { sourceExcerpt: prompt.sourceExcerpt } : {}), ...(background ? { background: true } : {}) } : null, executor: getSettings(ctx, ownerId).llm.provider === "local-agent" ? "local" : "server", continuation: continuation ?? null, status: refused ? "failed" : "pending", error: refused, finishedAt: refused ? Date.now() : null, createdAt: Date.now() }).run().lastInsertRowid);
+    const id = Number(ctx.db.insert(schema.llmJobs).values({ ownerId, kind, candidateId, channel: channel ?? null, lang: lang ?? null, system: prompt.system, user: prompt.user, schemaJson: JSON.stringify(prompt.schema), meta: shared || prompt.editorInstruction !== undefined || prompt.approvedLine !== undefined || prompt.digestSourceHash || prompt.digestRevision || prompt.draftPurpose || prompt.sourceExcerpt || prompt.sourceScope || prompt.requested || prompt.deferred || background ? { ...(shared ? { shared } : {}), ...(prompt.requested ? { requested: true } : {}), ...(prompt.deferred ? { deferred: true } : {}), ...(prompt.sourceScope ? { sourceScope: prompt.sourceScope } : {}), ...(prompt.editorInstruction !== undefined ? { editorInstruction: prompt.editorInstruction } : {}), ...(prompt.approvedLine !== undefined ? { approvedLine: prompt.approvedLine } : {}), ...(prompt.digestSourceHash ? { digestSourceHash: prompt.digestSourceHash } : {}), ...(prompt.digestRevision ? { digestRevision: prompt.digestRevision } : {}), ...(prompt.draftPurpose ? { draftPurpose: prompt.draftPurpose } : {}), ...(prompt.sourceExcerpt ? { sourceExcerpt: prompt.sourceExcerpt } : {}), ...(background ? { background: true } : {}) } : null, executor: getSettings(ctx, ownerId).llm.provider === "local-agent" ? "local" : "server", continuation: continuation ?? null, status: refused ? "failed" : "pending", error: refused, finishedAt: refused ? Date.now() : null, createdAt: Date.now() }).run().lastInsertRowid);
     emit(ctx, ownerId, { resource: "jobs", id });
     return id;
   }).immediate();
@@ -455,12 +456,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   const ev = c.evidence as Evidence;
   // 도는 동안 사용자가 보류했으면 보류를 지키고, 이어지는 단계에도 같은 표시를 넘긴다.
   const keepDeferred = c.status === "deferred" && Boolean(args.deferred);
-  const hold = (jobId: number) => {
-    if (!keepDeferred) return;
-    const job = ctx.db.select({ meta: schema.llmJobs.meta }).from(schema.llmJobs).where(eq(schema.llmJobs.id, jobId)).get();
-    ctx.db.update(schema.llmJobs).set({ meta: { ...job?.meta, deferred: true } }).where(eq(schema.llmJobs.id, jobId)).run();
-  };
-  const next = (kind: JobKind, channel?: Channel, lang?: string) => hold(enqueueJob(ctx, ownerId, kind, c.id, channel, lang, { ...buildPrompt(ctx, ownerId, kind, c.id, channel, lang), ...(kind === "judge" && args.requested ? { requested: true } : {}) }, undefined, true));
+  const next = (kind: JobKind, channel?: Channel, lang?: string) => enqueueJob(ctx, ownerId, kind, c.id, channel, lang, { ...buildPrompt(ctx, ownerId, kind, c.id, channel, lang), ...(kind === "judge" && args.requested ? { requested: true } : {}), ...(keepDeferred ? { deferred: true } : {}) }, undefined, true);
 
   if (args.kind === "digest") {
     const r = args.result as { highlights?: unknown; limitations?: unknown };
@@ -482,7 +478,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     if (!digestCurrent(getCandidateRow(ctx, ownerId, c.id))) return { kind: "digest", highlights: highlights.length, staleDigest: true };
     recordHighlights(ctx, ownerId, c.repo, c.id, highlights, c.key, now);
     if (continuation) {
-      if (!lacksMaterial(c.repo, { ...ev, highlights }) && !(continuation.background && titleOnlyPost(c.repo, ev))) for (const t of continuation.targets) hold(queueStep(ctx, ownerId, "draft", c.id, t.channel, t.lang, { instruction: continuation.instruction, introduction: continuation.introduction, automatic: true, background: continuation.background }));
+      if (!lacksMaterial(c.repo, { ...ev, highlights }) && !(continuation.background && titleOnlyPost(c.repo, ev))) for (const t of continuation.targets) queueStep(ctx, ownerId, "draft", c.id, t.channel, t.lang, { instruction: continuation.instruction, introduction: continuation.introduction, automatic: true, background: continuation.background, deferred: keepDeferred });
     } else next("judge");
     return { kind: "digest", highlights: highlights.length };
   }

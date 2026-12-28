@@ -9,7 +9,7 @@ import { loadConfig } from "../server/config.js";
 import { ASKED_RESERVED_EMPTY_REASON, ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, reasonLine, RESERVED_REASON } from "../shared/held.js";
 import type { AppContext } from "./context.js";
 import { processServerJob } from "./generation-worker.js";
-import { retryGeneration } from "./jobs.js";
+import { claimJob, completeJob, retryGeneration } from "./jobs.js";
 import { processNewCandidates, queueStep } from "./pipeline.js";
 import { updateSettings } from "./settings.js";
 
@@ -122,6 +122,38 @@ it.each([0, 1, 2])("reviews a draft requested after the deferral, or whose defer
   await redraft();
   await setStatus("deferred");
   await redraft();
+  await run();
+  expect(candidate().status).toBe("drafted");
+});
+
+it("keeps the draft request when it joins an analysis that was running when the story was deferred", async () => {
+  await request("/api/candidates/judge", { ids: [cid] });
+  await setStatus("deferred");
+  await prepare();
+  await run();
+  expect([drafts(), candidate().status]).toEqual([["x:ko"], "drafted"]);
+});
+
+it("does not hold a draft requested after the deferral when the older analysis picks the same one", async () => {
+  score = 2;
+  await request("/api/candidates/judge", { ids: [cid] });
+  await processServerJob(ctx); // digest
+  await setStatus("deferred"); // judge가 대기 중
+  const judge = ctx.db.select().from(schema.llmJobs).all().find((j) => j.kind === "judge")!;
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }] });
+  const { claimToken } = claimJob(ctx, "local", judge.id, "test", "server");
+  expect(completeJob(ctx, "local", judge.id, { claimToken: claimToken!, resultJson: JSON.stringify({ scores: { runnable: 2, numbers: 2, lesson: 2, novelty: 2, audience: 2 }, reasoning: "r", suggestedChannels: ["x"], angle: "" }) }, "server")).toEqual({ applied: true });
+  expect(ctx.db.select().from(schema.llmJobs).all().filter((j) => j.kind === "draft")).toHaveLength(1);
+  expect(candidate().status).toBe("deferred");
+  await run();
+  expect(candidate().status).toBe("drafted");
+});
+
+it("forgets the deferral when the user overrides the judgment to a draft", async () => {
+  await untilDraft();
+  await setStatus("deferred");
+  await request(`/api/candidates/${cid}/override`, { decision: "draft", reason: "other" });
+  ctx.db.update(schema.candidates).set({ status: "deferred" }).run(); // 다른 판단이 점수로 보류했다.
   await run();
   expect(candidate().status).toBe("drafted");
 });

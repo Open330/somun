@@ -121,6 +121,13 @@ export function getCandidateDetail(ctx: AppContext, ownerId: string, id: number)
 
 const DEFERRED_BY_EDITOR = "deferred by editor";
 
+/** 이미 돌고 있던 분석·초안이 끝나면서 보류를 풀지 않게 한다. 보류한 뒤 새로 요청한 작업은 표시가 없어 평소처럼 반영된다. */
+function markRunningJobs(ctx: AppContext, ownerId: string, id: number, deferred: boolean): void {
+  const running = ctx.db.select({ id: schema.llmJobs.id, meta: schema.llmJobs.meta }).from(schema.llmJobs)
+    .where(and(eq(schema.llmJobs.ownerId, ownerId), eq(schema.llmJobs.candidateId, id), inArray(schema.llmJobs.kind, ["digest", "judge", "draft"]), inArray(schema.llmJobs.status, ["pending", "claimed"]))).all();
+  for (const job of running) if (Boolean(job.meta?.deferred) !== deferred) ctx.db.update(schema.llmJobs).set({ meta: { ...job.meta, deferred } }).where(eq(schema.llmJobs.id, job.id)).run();
+}
+
 export function setCandidateStatus(ctx: AppContext, ownerId: string, id: number, status: CandidateStatus): void {
   const c = getCandidateRow(ctx, ownerId, id);
   // 판단이 "초안"이라 한 글감을, 초안을 보기 전에(judged) 보류하면 판단 번복이다. 다음 판단이 사용자의 기준을 알도록 남긴다.
@@ -134,10 +141,7 @@ export function setCandidateStatus(ctx: AppContext, ownerId: string, id: number,
     ctx.db.update(schema.judgments).set({ overriddenDecision: null, overrideReason: null }).where(eq(schema.judgments.id, judgment.id)).run();
     ctx.db.delete(schema.feedback).where(and(eq(schema.feedback.ownerId, ownerId), eq(schema.feedback.targetType, "judgment"), eq(schema.feedback.targetId, String(judgment.id)), eq(schema.feedback.note, DEFERRED_BY_EDITOR))).run();
   }
-  // 이미 돌고 있던 분석·초안이 끝나면서 보류를 풀지 않게 한다. 보류한 뒤 새로 요청한 작업은 표시가 없어 평소처럼 반영된다.
-  const running = ctx.db.select({ id: schema.llmJobs.id, meta: schema.llmJobs.meta }).from(schema.llmJobs)
-    .where(and(eq(schema.llmJobs.ownerId, ownerId), eq(schema.llmJobs.candidateId, id), inArray(schema.llmJobs.kind, ["digest", "judge", "draft"]), inArray(schema.llmJobs.status, ["pending", "claimed"]))).all();
-  for (const job of running) if (Boolean(job.meta?.deferred) !== (status === "deferred")) ctx.db.update(schema.llmJobs).set({ meta: { ...job.meta, deferred: status === "deferred" } }).where(eq(schema.llmJobs.id, job.id)).run();
+  markRunningJobs(ctx, ownerId, id, status === "deferred");
   ctx.db.update(schema.candidates).set({ status, updatedAt: Date.now() }).where(eq(schema.candidates.id, id)).run();
   emit(ctx, ownerId, { resource: "candidates", id });
 }
@@ -147,6 +151,7 @@ export function overrideJudgment(ctx: AppContext, ownerId: string, id: number, d
   const c = getCandidateRow(ctx, ownerId, id);
   if (c.latestJudgmentId) ctx.db.update(schema.judgments).set({ overriddenDecision: decision, overrideReason: note ?? reason }).where(eq(schema.judgments.id, c.latestJudgmentId)).run();
   ctx.db.insert(schema.feedback).values({ ownerId, targetType: "judgment", targetId: String(c.latestJudgmentId ?? id), reason, note: note ?? null, createdAt: Date.now() }).run();
+  markRunningJobs(ctx, ownerId, id, false);
   ctx.db.update(schema.candidates).set({ status: decision === "drop" ? "dropped" : "judged", updatedAt: Date.now() }).where(eq(schema.candidates.id, id)).run();
   emit(ctx, ownerId, { resource: "candidates", id });
 }
