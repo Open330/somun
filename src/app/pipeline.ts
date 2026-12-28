@@ -23,7 +23,7 @@ import { voiceGuideFor } from "../core/voice.js";
 import { readmeOnlyIntroduction } from "../core/condition-review.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { blogHost } from "../shared/blog.js";
-import { ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, RESERVED_REASON } from "../shared/held.js";
+import { ASKED_RESERVED_EMPTY_REASON, ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, RESERVED_REASON } from "../shared/held.js";
 import { fixPostLink, linkAndTagsApart, linkOnOwnLine } from "../core/links.js";
 
 /**
@@ -314,8 +314,11 @@ export function digestUsable(c: { repo: string; updatedAt: number; evidence: unk
 }
 
 /** 최근 자료를 정리했지만 알릴 변경이 없다. 이때 소개가 아닌 초안 요청은 queueStep이 거절하므로, 화면은 그 버튼을 보이지 않는다. */
-export function nothingToAnnounce(c: { repo: string; updatedAt: number; evidence: unknown }, judgedAt?: number): boolean {
-  return digestCurrent(c, judgedAt) && lacksMaterial(c.repo, c.evidence as Evidence);
+export function nothingToAnnounce(ctx: AppContext, ownerId: string, c: { id: number; repo: string; status: string; updatedAt: number; evidence: unknown }, judgedAt?: number): { rewritable: string[] } | undefined {
+  if (!digestCurrent(c, judgedAt) || !lacksMaterial(c.repo, c.evidence as Evidence)) return undefined;
+  if (c.status === "dropped") return { rewritable: [] };
+  const targets = ctx.db.selectDistinct({ channel: schema.drafts.channel, lang: schema.drafts.lang }).from(schema.drafts).where(and(eq(schema.drafts.ownerId, ownerId), eq(schema.drafts.candidateId, c.id))).all();
+  return { rewritable: targets.filter((t) => requestedIntroduction(ctx, ownerId, c.id, t.channel as Channel, t.lang)).map((t) => `${t.channel}:${t.lang}`) };
 }
 
 export async function processNewCandidates(ctx: AppContext, ownerId?: string): Promise<number> {
@@ -474,7 +477,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     // 두 번째 글감은 판단 프롬프트가 이미 업데이트 기준이라 reserved가 아니다. 점수가 낮은데 직접 시켰다고 쓰면 소개 초안이 하나 더 생긴다.
     const held = Boolean(args.requested) && !reserved && !noChanges && decision !== "draft" && !eligible && blogHost(c.repo) === undefined && !hasAnnounced(ctx, ownerId, c.repo);
     // 초안이 없는 이유를 첫 줄에 둔다. 글감 목록은 첫 줄만 보여 준다.
-    const blocked = reserved && args.requested ? (decision === "draft" ? say(localeOf(ctx, ownerId), ...ASKED_RESERVED_READY_REASON) : say(localeOf(ctx, ownerId), ...ASKED_RESERVED_REASON)) : reserved ? say(localeOf(ctx, ownerId), ...RESERVED_REASON) : held ? say(localeOf(ctx, ownerId), ...HELD_REASON) : "";
+    const blocked = reserved && args.requested ? lacksMaterial(c.repo, ev) ? say(localeOf(ctx, ownerId), ...ASKED_RESERVED_EMPTY_REASON) : (decision === "draft" ? say(localeOf(ctx, ownerId), ...ASKED_RESERVED_READY_REASON) : say(localeOf(ctx, ownerId), ...ASKED_RESERVED_REASON)) : reserved ? say(localeOf(ctx, ownerId), ...RESERVED_REASON) : held ? say(localeOf(ctx, ownerId), ...HELD_REASON) : "";
     const reasoning = blocked ? `${blocked}\n\n${reasoningText}` : reasoningText;
     const angle = noChanges ? null : String(r.angle ?? "").trim() || null;
     // 사용자가 직접 시킨 초안은 점수로 막지 않는다. 쓸 재료가 없거나 같은 저장소의 다른 글감이 소개를 맡았을 때만 쓰지 않는다.

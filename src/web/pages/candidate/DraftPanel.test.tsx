@@ -24,7 +24,7 @@ const draft = (overrides: Partial<Draft> = {}): Draft => ({
   updatedAt: 1,
   ...overrides,
 });
-const show = (drafts: Draft[]) =>
+const show = (drafts: Draft[], channel: Draft["channel"] = "x") =>
   render(
     <RouterProvider
       router={createMemoryRouter([
@@ -33,7 +33,7 @@ const show = (drafts: Draft[]) =>
           element: (
             <DraftPanel
               cid={1}
-              channel="x"
+              channel={channel}
               lang="ko"
               langs={["ko"]}
               onLang={() => undefined}
@@ -127,4 +127,13 @@ it("prefills the X composer only with a copied version, never with an edited one
   // 복사한 뒤 고쳐 저장한 판(edited)은 확인 전 내용이므로 빈 작성 화면을 연다.
   show([draft({ status: "edited", body: "고친 뒤 복사하지 않은 본문입니다." })]);
   expect(screen.getByRole("link", { name: /X 작성 화면 열기/ }).getAttribute("href")).toBe("https://x.com/compose/post");
+});
+
+it.each([
+  ["x", "비워 두면 게시 링크에서 읽습니다."],
+  ["threads", "비워 두면 게시 링크에서 읽습니다."],
+  ["linkedin", "비워 두면 발행 기록에 계정이 남지 않습니다."],
+] as const)("says what really happens when the account is left empty on %s", (channel, hint) => {
+  show([draft({ channel })], channel);
+  expect(screen.getByLabelText(/게시한 계정/).closest("label")!.textContent).toContain(hint);
 });

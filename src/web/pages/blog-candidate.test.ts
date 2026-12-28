@@ -2,7 +2,7 @@
 import { createElement, useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Draft } from "../../shared/types";
 import { DEFAULT_SETTINGS } from "../../app/settings";
 import Candidate from "./Candidate";
@@ -101,7 +101,16 @@ it.each([
   expect(open(1)).not.toContain(before);
 });
 
-it("offers only what can work when there is no change to announce", () => {
+describe("when there is no change to announce", () => {
+  const names = [
+    "그래도 초안 쓰기",
+    "초안 쓰기",
+    "변경 소식으로 쓰기",
+    "모든 채널 다시 쓰기",
+    "다시 쓰기",
+    "서비스 처음 소개하기",
+    "다시 분석하기",
+  ];
   const story = {
     ...candidate,
     repo: "a/b",
@@ -120,35 +129,75 @@ it("offers only what can work when there is no change to announce", () => {
     model: "m",
     createdAt: 1,
   };
-  const open = (nothingToAnnounce: boolean, drafts: object[] = []) => {
+  const open = (rewritable?: string[], drafts: object[] = [], over: object = {}, judged: object = {}) => {
     cleanup();
     resources.set("/candidates/1", {
-      candidate: story,
-      judgments: [judgment],
+      candidate: { ...story, ...over },
+      judgments: [{ ...judgment, ...judged }],
       drafts,
       publications: [],
       told: [],
       consistency: [],
-      nothingToAnnounce,
+      ...(rewritable ? { nothingToAnnounce: { rewritable } } : {}),
     });
     show(createElement(Candidate), "/c/1", "/c/:id");
     for (const menu of screen.getAllByRole("button", { name: "더 보기" })) fireEvent.click(menu);
-    return ["그래도 초안 쓰기", "초안 쓰기", "변경 소식으로 쓰기", "모든 채널 다시 쓰기", "서비스 처음 소개하기", "다시 분석하기"].filter(
-      (name) => screen.queryByText(name)?.closest("button")?.disabled === false,
-    );
+    return names.filter((name) => screen.queryAllByText(name).some((el) => el.closest("button")?.disabled === false));
   };
-  expect(open(false)).toEqual([
-    "그래도 초안 쓰기",
-    "초안 쓰기",
-    "변경 소식으로 쓰기",
-    "모든 채널 다시 쓰기",
-    "서비스 처음 소개하기",
-    "다시 분석하기",
-  ]);
-  expect(screen.queryByText(/점수와 관계없이/)).toBeNull();
-  expect(open(true)).toEqual(["서비스 처음 소개하기", "다시 분석하기"]);
-  expect(screen.getByText(/점수와 관계없이/)).toBeTruthy();
-  expect(open(true, [draft])).not.toContain("변경 소식으로 쓰기");
+  const why = () => screen.queryByText(/점수와 관계없이/)?.textContent;
+
+  it("offers only what the server accepts", () => {
+    expect(open()).toEqual(names.filter((name) => name !== "다시 쓰기"));
+    expect(why()).toBeUndefined();
+    expect(open([])).toEqual(["서비스 처음 소개하기", "다시 분석하기"]);
+    expect(why()).toContain("알릴 만한 변경을 찾지 못해");
+    expect(open([], [draft])).toEqual(["서비스 처음 소개하기", "다시 분석하기"]);
+    expect(screen.getByText(/지금은 다시 쓸 수 없습니다/)).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: "r" });
+    expect(screen.queryByText("같은 문체로 다시 쓰기")).toBeNull();
+    expect(open(["x:ko"], [{ ...draft, purpose: "introduction" }])).toEqual([
+      "모든 채널 다시 쓰기",
+      "다시 쓰기",
+      "서비스 처음 소개하기",
+      "다시 분석하기",
+    ]);
+    fireEvent.keyDown(document.body, { key: "r" });
+    expect(screen.getByText("같은 문체로 다시 쓰기")).toBeTruthy();
+  });
+
+  it("rewrites only the drafts that can be rewritten", async () => {
+    resources.set("/settings", { ...DEFAULT_SETTINGS, channelLangs: { x: ["ko"], linkedin: ["ko"] } });
+    open(["x:ko"], [{ ...draft, purpose: "introduction" }]);
+    fireEvent.click(screen.getByText("모든 채널 다시 쓰기"));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/candidates/1/redraft", expect.objectContaining({ targets: [{ channel: "x", lang: "ko" }] })),
+    );
+  });
+
+  it("does not say that no draft was written while one is being written or when the score decided", () => {
+    resources.set("/jobs/status?candidateId=1", [{ ...job, kind: "draft" }]);
+    open([]);
+    expect(why()).toBeUndefined();
+    resources.delete("/jobs/status?candidateId=1");
+    open([], [], {}, { purpose: "introduction" });
+    expect(why()).toBeUndefined();
+    open([], [{ ...draft, status: "dropped" }]);
+    expect(why()).toBeTruthy();
+  });
+
+  it("points to what helps in each state", () => {
+    const text = () => document.querySelector(".draft-empty")!.textContent;
+    open([]);
+    expect(text()).toContain("새 변경이 모이면");
+    open([], [], { evidence: { ...story.evidence, unverifiedHighlights: [{ text: "90% 빨라짐", numbers: ["90"] }] } });
+    expect(text()).toContain("원자료에 수치를 적은 뒤");
+    expect(why()).toContain("수치를 원자료에서 확인하지 못해");
+    open([], [], { status: "published" });
+    expect(text()).not.toContain("다시 분석하기");
+    open([], [], { status: "dropped" });
+    expect(text()).toContain("먼저 글감을 복원해 주세요");
+    expect(text()).not.toContain("서비스 처음 소개하기");
+  });
 });
 
 it("tells someone with only a blog what to do about an empty feed, without repository advice", () => {

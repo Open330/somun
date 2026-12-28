@@ -540,8 +540,20 @@ export const en: Record<string, string> = {
   "무엇이 달라졌나": "What changed",
   "점수와 관계없이, 알릴 만한 변경을 찾지 못해 초안을 쓰지 않았습니다.":
     "Whatever the score, no draft was written because there was no change worth announcing.",
-  "알릴 만한 변경이 없어 {target} 변경 소식은 쓸 수 없습니다. 서비스를 소개하는 글은 지금 쓸 수 있습니다. 새 변경이 모이면 ⋯ 메뉴의 ‘다시 분석하기’를 눌러 주세요.":
-    "There is no change worth announcing, so an update for {target} can’t be written. You can write a post that introduces the service now. When new changes come in, choose “Analyze again” in the ⋯ menu.",
+  "점수와 관계없이, 찾은 변경의 수치를 원자료에서 확인하지 못해 초안을 쓰지 않았습니다.":
+    "Whatever the score, no draft was written because the numbers in the changes we found aren't in the raw material.",
+  "찾은 내용의 수치를 원자료에서 확인하지 못했습니다.": "The numbers in what we found aren't in the raw material.",
+  "알릴 만한 변경이 없어 {target} 변경 소식은 쓸 수 없습니다.":
+    "There is no change worth announcing, so an update for {target} can’t be written.",
+  "찾은 변경의 수치를 원자료에서 확인하지 못해 {target} 변경 소식은 쓸 수 없습니다.":
+    "The numbers in the changes we found aren't in the raw material, so an update for {target} can’t be written.",
+  "서비스를 소개하는 글은 지금 쓸 수 있습니다.": "You can write a post that introduces the service now.",
+  "서비스를 소개하는 글을 쓰려면 먼저 글감을 복원해 주세요.": "To write a post that introduces the service, restore this story first.",
+  "새 변경이 모이면 ⋯ 메뉴의 ‘다시 분석하기’를 눌러 주세요.": "When new changes come in, choose “Analyze again” in the ⋯ menu.",
+  "원자료에 수치를 적은 뒤 ⋯ 메뉴의 ‘다시 분석하기’를 눌러 주세요.":
+    "Add the numbers to the raw material, then choose “Analyze again” in the ⋯ menu.",
+  "새로 알릴 변경이 없어 지금은 다시 쓸 수 없습니다. 직접 고치려면 ‘수정’을 눌러 주세요.":
+    "There is no new change to announce, so this draft can’t be rewritten now. To change it yourself, choose “Edit”.",
   "다이제스트를 만드는 중입니다.": "Building the digest.",
   "초안 쓰기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.": "Choose Write draft to summarize what changed first.",
   "자료를 정리했지만 알릴 만한 변경을 찾지 못했습니다.": "We went through the material but found no change worth announcing.",
@@ -1131,6 +1143,7 @@ export const en: Record<string, string> = {
   "게시한 계정": "Posted from account",
   "예: @open330dev": "e.g. @open330dev",
   "비워 두면 게시 링크에서 읽습니다.": "Leave it empty to read it from the post link.",
+  "비워 두면 발행 기록에 계정이 남지 않습니다.": "If you leave it empty, the record won't show an account.",
   계정별: "By account",
   "이 소스만 가져오기": "Collect this source only",
   "가져오지 못한 변경이 있습니다. 아래 소스의 안내를 확인한 뒤 다시 시도해 주세요.":

@@ -449,7 +449,13 @@ export function Menu({
       {error && (
         <span className="menu-error">
           <span role="alert">{error}</span>
-          <button className="ghost sm" onClick={() => setError(null)}>
+          <button
+            className="ghost sm"
+            onClick={() => {
+              setError(null);
+              trigger.current?.focus();
+            }}
+          >
             {t("닫기")}
           </button>
         </span>

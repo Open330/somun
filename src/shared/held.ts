@@ -5,9 +5,11 @@ export const HELD_REASON = ["같은 저장소의 다른 글감에 소개 초안�
 export const ASKED_RESERVED_REASON = ["같은 저장소의 다른 글감이 소개 초안을 맡고 있습니다. 그 초안을 먼저 확인해 주세요. 이 글감으로도 쓰려면 글감 화면에서 ‘그래도 초안 쓰기’를 눌러 주세요.", "Another story from this repository is handling the introduction draft. Check that draft first. To write from this story too, choose “Write draft anyway” on the story page."] as const;
 /** 위와 같지만 점수가 기준을 넘은 글감. 이때 글감 화면에는 ‘그래도 초안 쓰기’가 없고 ‘초안 쓰기’만 있다. */
 export const ASKED_RESERVED_READY_REASON = ["같은 저장소의 다른 글감이 소개 초안을 맡고 있습니다. 그 초안을 먼저 확인해 주세요. 이 글감으로도 쓰려면 글감 화면에서 ‘초안 쓰기’를 눌러 주세요.", "Another story from this repository is handling the introduction draft. Check that draft first. To write from this story too, choose “Write draft” on the story page."] as const;
+/** 위와 같지만 알릴 변경이 없는 글감. 이때는 소개 글만 쓸 수 있어 글감 화면에 다른 초안 버튼이 없다. */
+export const ASKED_RESERVED_EMPTY_REASON = ["같은 저장소의 다른 글감이 소개 초안을 맡고 있습니다. 그 초안을 먼저 확인해 주세요. 이 글감으로도 쓰려면 글감 화면에서 ‘서비스 처음 소개하기’를 눌러 주세요.", "Another story from this repository is handling the introduction draft. Check that draft first. To write from this story too, choose “Introduce the service” on the story page."] as const;
 /** 2026-12-28 전에 저장한 판단에 남아 있는 옛 문구("글감을 열어 …")를 지금 문구로 바꾼다. */
 const current = (line: string) => line.replace("글감을 열어 ‘", "글감 화면에서 ‘").replace(/open it and choose (“[^”]+”)\.$/, "choose $1 on the story page.");
-const HELD = new Set<string>([...RESERVED_REASON, ...HELD_REASON, ...ASKED_RESERVED_REASON, ...ASKED_RESERVED_READY_REASON]);
+const HELD = new Set<string>([...RESERVED_REASON, ...HELD_REASON, ...ASKED_RESERVED_REASON, ...ASKED_RESERVED_READY_REASON, ...ASKED_RESERVED_EMPTY_REASON]);
 
 /** 목록에 보일 판단 이유 한 줄. 초안이 이미 있으면 "초안을 쓰지 않은 이유"는 건너뛴다. */
 export function reasonLine(reasoning: string | undefined, hasDraft: boolean): string {

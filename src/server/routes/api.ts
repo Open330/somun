@@ -147,7 +147,7 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
   app.get("/pr-progress", (c) => c.json(prProgress(ctx, c.get("ownerId"))));
   app.get("/candidates/:id", (c) => {
     const detail = getCandidateDetail(ctx, c.get("ownerId"), id(c.req.param("id"))), cand = detail.candidate;
-    return c.json({ ...detail, nothingToAnnounce: nothingToAnnounce(cand, detail.judgments.find((j) => j.id === cand.latestJudgmentId)?.createdAt) });
+    return c.json({ ...detail, nothingToAnnounce: nothingToAnnounce(ctx, c.get("ownerId"), cand, detail.judgments.find((j) => j.id === cand.latestJudgmentId)?.createdAt) });
   });
   app.post("/candidates/:id/status", async (c) => { setCandidateStatus(ctx, c.get("ownerId"), id(c.req.param("id")), (await body(c, z.object({ status: z.enum(["new", "judged", "drafted", "published", "dropped", "deferred"]) }))).status); return c.body(null, 204); });
   app.post("/candidates/:id/override", async (c) => { const i = await body(c, z.object({ decision: z.enum(["draft", "drop"]), reason, note: z.string().optional() })); overrideJudgment(ctx, c.get("ownerId"), id(c.req.param("id")), i.decision, i.reason, i.note); return c.body(null, 204); });

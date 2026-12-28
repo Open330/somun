@@ -151,6 +151,9 @@ export default function Candidate() {
   );
   // 서버가 거절할 초안 버튼은 보이지 않는다. 소개 글은 변경이 없어도 쓸 수 있다.
   const nothingNew = Boolean(data.nothingToAnnounce);
+  const rewritable = (key: string | null) => !data.nothingToAnnounce || (key !== null && data.nothingToAnnounce.rewritable.includes(key));
+  // 찾은 변경이 모두 원자료에 없는 수치라 빠졌다. 새 변경을 기다릴 일이 아니라 원자료를 고칠 일이다.
+  const allUnverified = nothingNew && Boolean(e.unverifiedHighlights?.length);
   const curLangs = tab ? langsOf(tab as Channel) : [];
   const curLang = tab ? (langByCh[tab] && curLangs.includes(langByCh[tab]) ? langByCh[tab] : curLangs[0]) : undefined;
   const current = tab && curLang ? { channel: tab as Channel, lang: curLang } : null;
@@ -231,7 +234,7 @@ export default function Candidate() {
       : undefined;
     const targets = retitleLang
       ? [{ channel: "blog" as Channel, lang: retitleLang }]
-      : enabledTargets(settings?.channelLangs ?? {}, settings?.customChannels);
+      : enabledTargets(settings?.channelLangs ?? {}, settings?.customChannels).filter((x) => rewritable(targetKey(x.channel, x.lang)));
     if (!targets.length) {
       setGenerationNotice({ text: t("초안을 만들 채널과 언어를 먼저 선택해 주세요."), error: true, channels: true });
       return Promise.resolve(false);
@@ -328,7 +331,9 @@ export default function Candidate() {
                     }
                   },
                 },
-                ...(nothingNew && !data.drafts.length ? [] : [{ label: t("모든 채널 다시 쓰기"), onClick: redraftAll }]),
+                ...(data.nothingToAnnounce && !data.nothingToAnnounce.rewritable.length
+                  ? []
+                  : [{ label: t("모든 채널 다시 쓰기"), onClick: redraftAll }]),
                 {
                   label: t("보류"),
                   onClick: () => decide("status", { status: "deferred" }, t("보류했습니다")),
@@ -364,8 +369,12 @@ export default function Candidate() {
                 {j.overriddenDecision ? ` · ${t("수동")} ${j.overriddenDecision}` : ""}
               </span>
             </div>
-            {nothingNew && !data.drafts.length && (
-              <p className="small muted">{t("점수와 관계없이, 알릴 만한 변경을 찾지 못해 초안을 쓰지 않았습니다.")}</p>
+            {nothingNew && !preparing && j.purpose !== "introduction" && !data.drafts.some((draft) => draft.status !== "dropped") && (
+              <p className="small muted">
+                {allUnverified
+                  ? t("점수와 관계없이, 찾은 변경의 수치를 원자료에서 확인하지 못해 초안을 쓰지 않았습니다.")
+                  : t("점수와 관계없이, 알릴 만한 변경을 찾지 못해 초안을 쓰지 않았습니다.")}
+              </p>
             )}
             {lowScoreDraft && (
               <p className="small muted">{t("추천 기준보다 점수가 낮은 글감입니다. 초안을 올리기 전에 판단 이유를 확인해 보세요.")}</p>
@@ -524,6 +533,8 @@ export default function Candidate() {
               showToast={tell}
               evidence={e}
               nothingNew={nothingNew}
+              canRewrite={rewritable(curKey)}
+              status={c.status}
               sourceLink={e.repoUrl}
               homepage={e.homepage}
               track={settings?.trackLinks !== false}
@@ -553,13 +564,15 @@ export default function Candidate() {
               <p className="small muted m-0">
                 {stage.busy
                   ? t("다이제스트를 만드는 중입니다.")
-                  : e.highlightsAt
-                    ? isBlog
-                      ? t("글을 정리했지만 알릴 만한 요점을 찾지 못했습니다.")
-                      : t("자료를 정리했지만 알릴 만한 변경을 찾지 못했습니다.")
-                    : isBlog
-                      ? t("초안 쓰기를 누르면 글의 요점을 먼저 정리합니다.")
-                      : t("초안 쓰기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.")}
+                  : e.highlightsAt && e.unverifiedHighlights?.length
+                    ? t("찾은 내용의 수치를 원자료에서 확인하지 못했습니다.")
+                    : e.highlightsAt
+                      ? isBlog
+                        ? t("글을 정리했지만 알릴 만한 요점을 찾지 못했습니다.")
+                        : t("자료를 정리했지만 알릴 만한 변경을 찾지 못했습니다.")
+                      : isBlog
+                        ? t("초안 쓰기를 누르면 글의 요점을 먼저 정리합니다.")
+                        : t("초안 쓰기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.")}
               </p>
             )}
             {e.unverifiedHighlights?.length ? (

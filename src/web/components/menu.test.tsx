@@ -25,4 +25,6 @@ it("lets the user close a failure that covers the page", async () => {
   await screen.findByRole("alert");
   fireEvent.click(screen.getByRole("button", { name: "닫기" }));
   expect(screen.queryByRole("alert")).toBeNull();
+  // 닫기 버튼이 사라져도 키보드로 쓰던 자리를 잃지 않는다.
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "더 보기" }));
 });
