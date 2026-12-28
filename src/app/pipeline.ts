@@ -8,7 +8,7 @@ import { prepareIntroduction } from "../core/introduction-edit.js";
 import { channelSpec, knownChannel, enabledTargets, submittedTitle, type Channel } from "../core/channels.js";
 import { draftLintFacts, lintDraft, unsupportedNumbers } from "../core/lint.js";
 import { retitlePrompt } from "../core/retitle.js";
-import { DIGEST_REVISION, digestGroundingFromPrompt, digestPrompt, draftPrompt, groundingText, judgePrompt, withoutFalseFirstClaims, type PromptSpec } from "../core/prompts.js";
+import { DIGEST_REVISION, digestGroundingFromPrompt, digestPrompt, draftPrompt, groundingText, judgePrompt, withoutFalseFirstClaims, withoutUnseenComparisons, type PromptSpec } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
 import type { Decision, DraftPurpose, Evidence, GenerationKind, GenerationPlan, JobKind, SourceExcerptOrigin } from "../shared/types.js";
 import { getCandidateRow, recentOverrides, recentPublishedTitles } from "./candidates.js";
@@ -23,7 +23,7 @@ import { voiceGuideFor } from "../core/voice.js";
 import { readmeOnlyIntroduction } from "../core/condition-review.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { blogHost } from "../shared/blog.js";
-import { HELD_REASON, RESERVED_REASON } from "../shared/held.js";
+import { ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, RESERVED_REASON } from "../shared/held.js";
 import { fixPostLink, linkOnOwnLine } from "../core/links.js";
 
 /**
@@ -460,11 +460,15 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     const decision: Decision = noChanges ? "ask" : total >= settings.draftThreshold ? "draft" : total >= settings.deferThreshold ? "defer" : "ask";
     const targets = enabledTargets(settings.channelLangs, settings.customChannels);
     const suggested = (Array.isArray(r.suggestedChannels) ? r.suggestedChannels : []).filter((ch): ch is Channel => targets.some((t) => t.channel === ch));
-    const reasoningText = titleOnly && noChanges ? say(localeOf(ctx, ownerId), "블로그 피드에 제목만 있고 글 내용이 없어 초안을 자동으로 쓰지 않았습니다. 제목만으로도 쓰려면 ‘그래도 초안 쓰기’를 누르고, 내용은 원문과 비교해 주세요.", "The blog feed has only the title, not the text, so no draft was written automatically. To write from the title anyway, choose “Write draft anyway” and compare it with the post.") : noChanges ? say(localeOf(ctx, ownerId), "요약에서 알릴 만한 변경 근거를 찾지 못했습니다. 변경 내용이 있는 소스를 추가한 뒤 다시 분석해 주세요.", "The digest found no change worth announcing. Add a source with real changes and analyze again.") : withoutFalseFirstClaims(String(r.reasoning ?? ""), ev.releaseCount);
+    const material = [groundingText({ title: c.title, type: c.type, evidence: ev }, getProfile(ctx, ownerId, c.repo)?.profile), args.promptText ?? ""].join("\n");
+    const written = withoutFalseFirstClaims(String(r.reasoning ?? ""), ev.releaseCount);
+    // 문장이 하나뿐이었으면 지운 뒤 "판단 이유" 칸이 비어 보인다.
+    const checkedReasoning = withoutUnseenComparisons(written, material) || (written ? say(localeOf(ctx, ownerId), "AI가 쓴 이유가 자료에서 확인되지 않아 지웠습니다. 점수를 참고해 주세요.", "The AI's reason could not be confirmed in the source material, so it was removed. See the scores instead.") : "");
+    const reasoningText = titleOnly && noChanges ? say(localeOf(ctx, ownerId), "블로그 피드에 제목만 있고 글 내용이 없어 초안을 자동으로 쓰지 않았습니다. 제목만으로도 쓰려면 ‘그래도 초안 쓰기’를 누르고, 내용은 원문과 비교해 주세요.", "The blog feed has only the title, not the text, so no draft was written automatically. To write from the title anyway, choose “Write draft anyway” and compare it with the post.") : noChanges ? say(localeOf(ctx, ownerId), "요약에서 알릴 만한 변경 근거를 찾지 못했습니다. 변경 내용이 있는 소스를 추가한 뒤 다시 분석해 주세요.", "The digest found no change worth announcing. Add a source with real changes and analyze again.") : checkedReasoning;
     // 두 번째 글감은 판단 프롬프트가 이미 업데이트 기준이라 reserved가 아니다. 점수가 낮은데 직접 시켰다고 쓰면 소개 초안이 하나 더 생긴다.
     const held = Boolean(args.requested) && !reserved && !noChanges && decision !== "draft" && !eligible && blogHost(c.repo) === undefined && !hasAnnounced(ctx, ownerId, c.repo);
     // 초안이 없는 이유를 첫 줄에 둔다. 글감 목록은 첫 줄만 보여 준다.
-    const blocked = reserved ? say(localeOf(ctx, ownerId), ...RESERVED_REASON) : held ? say(localeOf(ctx, ownerId), ...HELD_REASON) : "";
+    const blocked = reserved && args.requested ? (decision === "draft" ? say(localeOf(ctx, ownerId), ...ASKED_RESERVED_READY_REASON) : say(localeOf(ctx, ownerId), ...ASKED_RESERVED_REASON)) : reserved ? say(localeOf(ctx, ownerId), ...RESERVED_REASON) : held ? say(localeOf(ctx, ownerId), ...HELD_REASON) : "";
     const reasoning = blocked ? `${blocked}\n\n${reasoningText}` : reasoningText;
     const angle = noChanges ? null : String(r.angle ?? "").trim() || null;
     // 사용자가 직접 시킨 초안은 점수로 막지 않는다. 쓸 재료가 없거나 같은 저장소의 다른 글감이 소개를 맡았을 때만 쓰지 않는다.

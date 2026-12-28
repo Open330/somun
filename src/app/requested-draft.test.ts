@@ -6,7 +6,7 @@ import { openDb, schema } from "../infra/db/index.js";
 import { runLlm, type LlmResult } from "../infra/llm/providers.js";
 import { createApp } from "../server/app.js";
 import { loadConfig } from "../server/config.js";
-import { HELD_REASON, reasonLine, RESERVED_REASON } from "../shared/held.js";
+import { ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, reasonLine, RESERVED_REASON } from "../shared/held.js";
 import type { AppContext } from "./context.js";
 import { processServerJob } from "./generation-worker.js";
 import { retryGeneration } from "./jobs.js";
@@ -128,7 +128,30 @@ it("puts the reason first when two stories of one repository are asked for at on
   await request("/api/candidates/judge", { ids: [cid, second], draft: true });
   await run();
   expect(drafts()).toEqual(["x:ko"]);
-  expect(ctx.db.select().from(schema.judgments).all().filter((j) => /소개 초안|introduction draft/.test(j.reasoning.split("\n")[0]))).toHaveLength(1);
+  // 직접 눌렀으므로 "자동으로 만들지 않았다"고 하지 않고 다음에 할 일을 알린다.
+  const firstLines = () => ctx.db.select().from(schema.judgments).all().map((j) => j.reasoning.split("\n")[0]);
+  expect(firstLines().filter((line) => (ASKED_RESERVED_REASON as readonly string[]).includes(line))).toHaveLength(1);
+  expect(firstLines().join()).not.toMatch(/자동으로 만들지|created automatically/);
+});
+
+it("names the button that story really has when its own score is over the bar", async () => {
+  score = 2;
+  const second = Number(ctx.db.insert(schema.candidates).values({ ...candidate(), id: undefined, key: "second" }).run().lastInsertRowid);
+  await request("/api/candidates/judge", { ids: [cid, second], draft: true });
+  await run();
+  expect(drafts()).toEqual(["x:ko"]);
+  // 판단이 "초안"이면 글감 화면에 '그래도 초안 쓰기'가 나오지 않는다.
+  const held = ctx.db.select().from(schema.judgments).all().filter((j) => (ASKED_RESERVED_READY_REASON as readonly string[]).includes(j.reasoning.split("\n")[0]));
+  expect(held.map((j) => j.decision)).toEqual(["draft"]);
+});
+
+it("keeps the automatic wording when nobody asked for the draft", async () => {
+  score = 2;
+  const second = Number(ctx.db.insert(schema.candidates).values({ ...candidate(), id: undefined, key: "second" }).run().lastInsertRowid);
+  await request("/api/candidates/judge", { ids: [cid, second] });
+  await run();
+  expect(drafts()).toEqual(["x:ko"]);
+  expect(ctx.db.select().from(schema.judgments).all().filter((j) => (RESERVED_REASON as readonly string[]).includes(j.reasoning.split("\n")[0]))).toHaveLength(1);
 });
 
 it("keeps the request when the automatic sweep retries the failed step", async () => {
@@ -164,9 +187,25 @@ it("does not carry an old request into later automatic processing, but keeps it 
 });
 
 it("skips the reason for not writing once a draft exists", () => {
-  for (const reason of [...RESERVED_REASON, ...HELD_REASON]) {
+  for (const reason of [...RESERVED_REASON, ...HELD_REASON, ...ASKED_RESERVED_REASON, ...ASKED_RESERVED_READY_REASON]) {
     expect(reasonLine(`${reason}\n\nUseful.`, false)).toBe(reason);
     expect(reasonLine(`${reason}\n\nUseful.`, true)).toBe("Useful.");
   }
   expect([reasonLine("Useful.\nMore", true), reasonLine(undefined, true)]).toEqual(["Useful.", ""]);
+});
+
+it("keeps the score but drops a judgment sentence about similar tools that nothing in the material shows", async () => {
+  vi.mocked(runLlm).mockImplementation(async (_config, _prompt, kind) => output(kind === "digest" ? { highlights, limitations: [] } : { scores: { runnable: 1, numbers: 0, lesson: 0, novelty: 1, audience: 1 }, reasoning: "작은 수정입니다. 이미 유사한 도구가 많아 관심을 끌기 어렵습니다.", suggestedChannels: [], angle: "" }));
+  await request("/api/candidates/judge", { ids: [cid] });
+  await run();
+  const saved = ctx.db.select().from(schema.judgments).get()!;
+  expect(saved.reasoning).toBe("작은 수정입니다.");
+  expect(saved.scores).toMatchObject({ runnable: 1, novelty: 1, audience: 1 });
+});
+
+it("says why the reason is missing when its only sentence was about unseen tools", async () => {
+  vi.mocked(runLlm).mockImplementation(async (_config, _prompt, kind) => output(kind === "digest" ? { highlights, limitations: [] } : { scores: { runnable: 1, numbers: 0, lesson: 0, novelty: 1, audience: 1 }, reasoning: "작은 수정이며 유사한 도구가 이미 많아 알릴 가치가 낮습니다.", suggestedChannels: [], angle: "" }));
+  await request("/api/candidates/judge", { ids: [cid] });
+  await run();
+  expect(ctx.db.select().from(schema.judgments).get()!.reasoning).toMatch(/자료에서 확인되지 않아 지웠습니다|could not be confirmed/);
 });

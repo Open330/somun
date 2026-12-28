@@ -1,7 +1,7 @@
 import { channelSpec } from "./channels.js";
 import { describe, expect, it } from "vitest";
 import { unsupportedNumbers } from "./lint.js";
-import { angleLine, digestGroundingFromPrompt, digestPrompt, draftCoverageGuide, draftPrompt, draftPurposeOf, factsBlock, groundingText, instructionOf, judgePrompt, prConditionsBlock, prSourceBlock, profilePrompt, sourceConditionParagraphs, withoutFalseFirstClaims } from "./prompts.js";
+import { angleLine, digestGroundingFromPrompt, digestPrompt, draftCoverageGuide, draftPrompt, draftPurposeOf, factsBlock, groundingText, instructionOf, judgePrompt, prConditionsBlock, prSourceBlock, profilePrompt, sourceConditionParagraphs, withoutFalseFirstClaims, withoutUnseenComparisons } from "./prompts.js";
 
 const candidate = { title: "A release", type: "release", evidence: { repo: "test/tool", repoUrl: "https://github.com/test/tool", highlights: ["CRLF positions are corrected.", "Only whole node_modules path segments are dependencies.", "Proxy matchers are pre-compiled."] } };
 
@@ -129,6 +129,35 @@ it("does not feed repository bookkeeping to introduction writers while preservin
   expect(introduction.user).not.toContain("releases: 12");
   expect(introduction.user).toContain("Public project name: tool");
   expect(draftPrompt(input, "show_hn", "en", []).user).toContain("commits: 90");
+});
+
+describe("work the maintainers did", () => {
+  const candidate = { title: "a/b v1", type: "release", evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", highlights: ["Rename the cache_dir key to cache_path."] } };
+  it("tells every update draft not to turn it into a reader action", () => {
+    for (const channel of ["x", "threads", "linkedin", "disquiet"] as const) expect(draftCoverageGuide(candidate, channel)).toContain("Never present that work as something the reader can do");
+    expect(draftCoverageGuide(candidate, "x", true)).not.toContain("Never present that work");
+  });
+  it("removes only the sentences that claim similar tools already exist, unless the material says so", () => {
+    const first = "단순한 셸 스크립트입니다.";
+    for (const claim of ["수치가 없고, 이미 유사한 도구가 많아 관심을 끌기 어렵습니다.", "지난 30일 이내에 이미 유사한 도구들이 다수 노출되어 새로움이 없습니다.", "이미 널리 알려진 유사한 자동화 방법들에 비해 참신함이 떨어집니다."]) {
+      expect(withoutUnseenComparisons(`${first} ${claim} 링크는 있습니다.`, "bare facts")).toBe(`${first} 링크는 있습니다.`);
+      expect(withoutUnseenComparisons(`${first} ${claim}`, "비슷한 도구와 달리 폴더를 만듭니다.")).toBe(`${first} ${claim}`);
+    }
+    expect(withoutUnseenComparisons("It runs today. Many similar CLI tools already exist.", "bare facts")).toBe("It runs today.");
+    for (const claim of ["유사한 CLI 도구가 이미 많습니다.", "유사 도구가 이미 존재합니다.", "Many similar open-source CLI tools already exist.", "Similar tools are already common.", "It adds little compared to similar tools."]) expect(withoutUnseenComparisons(`${first} ${claim}`, "bare facts")).toBe(first);
+    for (const fine of [
+      "비슷한 변경을 이미 알렸습니다.",
+      "비슷한 도구를 찾는 사람에게 맞습니다.",
+      "비슷한 도구를 찾는 많은 개발자에게 유용합니다.",
+      "비슷한 도구가 필요한 많은 개발자에게 맞습니다.",
+      "지난 30일에 비슷한 서비스 변경을 이미 알렸습니다.",
+      "비슷한 프로젝트를 준비해 온 개발자에게 맞습니다.",
+      "비슷한 서비스를 운영하며 흔적을 추적하는 사람에게 맞습니다.",
+      "It suits readers of similar tools.",
+      "Developers who already use similar tools can switch in a minute.",
+      "A similar project update was already published last week.",
+    ]) expect(withoutUnseenComparisons(fine, "bare facts")).toBe(fine);
+  });
 });
 
 describe("digest grounding", () => {
