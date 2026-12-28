@@ -31,11 +31,7 @@ export default function Privacy() {
       </nav>
       <main>
         <h1>{t("개인정보 안내")}</h1>
-        {PRIVACY_EFFECTIVE_DATE ? (
-          <p className="muted">{t("시행일 {date}", { date: PRIVACY_EFFECTIVE_DATE })}</p>
-        ) : (
-          <p className="inline-notice">{t("공개 전 초안입니다. 시행일은 아직 정하지 않았습니다.")}</p>
-        )}
+        <p className="muted">{t("시행일 {date}", { date: PRIVACY_EFFECTIVE_DATE })}</p>
         {PRIVACY[locale].map((s) => (
           <section key={s.id} id={s.id}>
             <h2>{s.title}</h2>

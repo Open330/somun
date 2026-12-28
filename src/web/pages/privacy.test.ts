@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import * as schema from "../../infra/db/schema";
 import { setLocale } from "../i18n";
-import { PRIVACY } from "../i18n/privacy";
+import { PRIVACY, PRIVACY_EFFECTIVE_DATE } from "../i18n/privacy";
 
 afterEach(() => {
   cleanup();
@@ -33,17 +33,25 @@ it("is reviewed whenever a table is added or removed", () => {
   );
 });
 
+/** 계정 로그인 서버와 토큰 모드 서버 모두 "로그인하지 않음"으로 답한다. */
+const signedOut = async () => Response.json({ error: "unauthorized" }, { status: 401 });
+const offline = () => Promise.reject(new TypeError("offline"));
 const WHO = { operator: "예시 운영자", contact: "privacy@example.com" };
 /** 서버가 붙이는 표시(server/seo.ts)와 /api/privacy 응답을 흉내 낸다. */
 const open = async (
   path: string,
-  { on = true, answer = async () => Response.json(WHO) }: { on?: boolean; answer?: () => Promise<Response> } = {},
+  {
+    on = true,
+    authUrl = "",
+    other = offline,
+    answer = async () => Response.json(WHO),
+  }: { on?: boolean; authUrl?: string; other?: () => Promise<Response>; answer?: () => Promise<Response> } = {},
 ) => {
   document.head.innerHTML = on ? '<meta name="somun-privacy" content="on" />' : "";
-  vi.stubEnv("VITE_AUTH_URL", "");
+  vi.stubEnv("VITE_AUTH_URL", authUrl);
   vi.stubGlobal(
     "fetch",
-    vi.fn((url: string) => (String(url).endsWith("/api/privacy") ? answer() : Promise.reject(new TypeError("offline")))),
+    vi.fn((url: string) => (String(url).endsWith("/api/privacy") ? answer() : other())),
   );
   const [{ default: App }, { AuthProvider }] = await Promise.all([import("../App"), import("../lib/auth/context")]);
   render(createElement(MemoryRouter, { initialEntries: [path] }, createElement(AuthProvider, null, createElement(App))));
@@ -52,8 +60,48 @@ const open = async (
 it.each(["/privacy", "/Privacy/"])("opens %s without signing in", async (path) => {
   await open(path);
   expect(await screen.findByRole("heading", { level: 1, name: "개인정보 안내" })).toBeTruthy();
+  expect(screen.getByText("시행일 2026-12-29")).toBeTruthy();
   expect(await screen.findByText(WHO.operator)).toBeTruthy();
   expect(screen.getByRole("link", { name: WHO.contact }).getAttribute("href")).toBe(`mailto:${WHO.contact}`);
+});
+
+it("says what the shared model never receives, in both languages", () => {
+  expect(PRIVACY_EFFECTIVE_DATE).toBe("2026-12-29");
+  const text = (l: "ko" | "en") => JSON.stringify(PRIVACY[l]);
+  for (const s of [
+    "비공개 저장소의 내용은 공유 모델로 보내지 않습니다",
+    "영국, 스위스에서는 공유 모델을 쓸 수 없습니다",
+    "국가 코드와 IP 주소를 저장하지 않습니다",
+    "최근 14일 안의 마지막 접속",
+    "만 14세 이상만",
+  ])
+    expect(text("ko")).toContain(s);
+  for (const s of [
+    "do not send private repository content to the shared model",
+    "the United Kingdom or Switzerland",
+    "does not store this country code or your IP address",
+    "last visit within the past 14 days",
+    "14 or older",
+  ])
+    expect(text("en")).toContain(s);
+  expect(text("ko") + text("en")).not.toContain("—");
+});
+
+const AGE = "만 14세 이상만 로그인할 수 있습니다.";
+it.each([true, false])("tells the age limit next to account sign-in (notice open: %s)", async (on) => {
+  await open("/", { on, authUrl: "https://auth.example.com", other: signedOut });
+  const note = await screen.findByText(AGE, { exact: false });
+  expect(screen.getByRole("button", { name: "GitHub로 시작하기" }).closest(".hero-copy")?.contains(note)).toBe(true);
+  expect(note.querySelector('a[href="/privacy"]') !== null).toBe(on);
+});
+
+it.each([true, false])("does not show the age limit for token sign-in (notice open: %s)", async (on) => {
+  await open("/", { on, other: signedOut });
+  const enter = await screen.findByRole("button", { name: "토큰으로 들어가기" });
+  expect(document.body.textContent).not.toContain(AGE);
+  fireEvent.click(enter);
+  expect(await screen.findByPlaceholderText("SOMUN_TOKEN")).toBeTruthy();
+  expect(document.body.textContent).not.toContain(AGE);
 });
 
 it("stays closed when the server has no operator and contact", async () => {

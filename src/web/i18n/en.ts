@@ -60,7 +60,7 @@ export const en: Record<string, string> = {
   "개인정보 안내": "Privacy notice",
   "소문 첫 화면": "somun home",
   "시행일 {date}": "Effective {date}",
-  "공개 전 초안입니다. 시행일은 아직 정하지 않았습니다.": "This is a draft, not yet published. No effective date has been set.",
+  "만 14세 이상만 로그인할 수 있습니다.": "You must be 14 or older to sign in.",
   "운영자와 문의처": "Operator and contact",
   운영자: "Operator",
   "개인정보 문의": "Privacy contact",

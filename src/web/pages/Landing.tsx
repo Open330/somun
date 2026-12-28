@@ -59,6 +59,18 @@ export default function Landing({ onToken }: { onToken?: () => void }) {
               {t("어떻게 만드는가 ↓")}
             </a>
           </div>
+          {/* 계정 로그인에만 해당한다. 토큰으로 들어가는 직접 설치 서버에는 보이지 않는다. */}
+          {auth.enabled && (
+            <p className="small muted">
+              {t("만 14세 이상만 로그인할 수 있습니다.")}
+              {privacyEnabled() && (
+                <>
+                  {" "}
+                  <a href="/privacy">{t("개인정보 안내")}</a>
+                </>
+              )}
+            </p>
+          )}
         </div>
         <HeroFilm />
       </section>
