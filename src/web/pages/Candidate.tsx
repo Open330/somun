@@ -145,6 +145,10 @@ export default function Candidate() {
   const reasoning = j?.reasoning,
     angle = j?.angle;
   const decision = j?.overriddenDecision ?? j?.decision;
+  // 점수가 기준보다 낮아도 직접 시킨 초안은 이미 있다. 그 옆에 "그래도 초안 쓰기"를 두면 초안이 아직 없는 것처럼 보인다.
+  const lowScoreDraft = Boolean(
+    j && !j.overriddenDecision && ["ask", "defer"].includes(j.decision) && data.drafts.some((draft) => draft.status !== "dropped"),
+  );
   const curLangs = tab ? langsOf(tab as Channel) : [];
   const curLang = tab ? (langByCh[tab] && curLangs.includes(langByCh[tab]) ? langByCh[tab] : curLangs[0]) : undefined;
   const current = tab && curLang ? { channel: tab as Channel, lang: curLang } : null;
@@ -286,7 +290,7 @@ export default function Candidate() {
                 {t("글감으로 복원")}
               </button>
             )}
-            {decision !== "draft" && j && (
+            {decision !== "draft" && j && !lowScoreDraft && (
               <button
                 className="primary"
                 disabled={busy !== null}
@@ -357,6 +361,9 @@ export default function Candidate() {
                 {j.overriddenDecision ? ` · ${t("수동")} ${j.overriddenDecision}` : ""}
               </span>
             </div>
+            {lowScoreDraft && (
+              <p className="small muted">{t("추천 기준보다 점수가 낮은 글감입니다. 초안을 올리기 전에 판단 이유를 확인해 보세요.")}</p>
+            )}
           </div>
         )}
       </div>

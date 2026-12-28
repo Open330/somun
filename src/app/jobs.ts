@@ -115,7 +115,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
       if (j.kind === "profile") profileApplied = true;
       else if (j.kind === "lesson") { if (j.draftId) applyLesson({ ...ctx, bus }, ownerId, j.draftId, j.lessonKind === "drop" ? "drop" : "edit", parsed as { rule?: string; category?: string }); }
       else if (j.kind === "judge" && (j.meta?.digestRevision !== DIGEST_REVISION || !digestCurrent(judgedCandidate!) || j.meta?.digestSourceHash !== judgedCandidate!.evidence.digestSourceHash)) applied = { kind: "judge", staleDigest: true };
-      else applied = applyResult({ ...ctx, bus }, ownerId, { kind: j.kind as GenerationKind, candidateId: j.candidateId, channel: (j.channel as Channel | null) ?? undefined, lang: j.lang ?? undefined, result: parsed, draftPurpose: j.kind === "draft" ? draftPurposeOf(j.meta, j.user) : j.kind === "judge" ? j.meta?.draftPurpose : undefined, editorInstruction: instructionOf(j.user, j.meta), approvedLine: j.meta?.approvedLine, promptText: j.user, sourceExcerpt: j.meta?.sourceExcerpt, sourceScope: j.kind === "draft" ? j.meta?.sourceScope : undefined, schemaJson: j.schemaJson, digestRevision: j.meta?.digestRevision, digestSourceHash: j.meta?.digestSourceHash, model }, j.continuation ?? undefined);
+      else applied = applyResult({ ...ctx, bus }, ownerId, { kind: j.kind as GenerationKind, candidateId: j.candidateId, channel: (j.channel as Channel | null) ?? undefined, lang: j.lang ?? undefined, result: parsed, draftPurpose: j.kind === "draft" ? draftPurposeOf(j.meta, j.user) : j.kind === "judge" ? j.meta?.draftPurpose : undefined, editorInstruction: instructionOf(j.user, j.meta), approvedLine: j.meta?.approvedLine, promptText: j.user, sourceExcerpt: j.meta?.sourceExcerpt, sourceScope: j.kind === "draft" ? j.meta?.sourceScope : undefined, schemaJson: j.schemaJson, digestRevision: j.meta?.digestRevision, digestSourceHash: j.meta?.digestSourceHash, requested: j.meta?.requested, model }, j.continuation ?? undefined);
       if (applied?.draftRejected?.length) {
         const error = say(localeOf(ctx, ownerId), `초안의 필수 검사(${applied.draftRejected.join(", ")})를 통과하지 못해 새 버전을 저장하지 않았습니다. 기존 초안은 유지됩니다.`, `The draft failed required checks (${applied.draftRejected.join(", ")}). No new version was saved; the existing draft is unchanged.`);
         ctx.db.update(schema.llmJobs).set({ status: "failed", resultJson: input.resultJson, error, finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
@@ -189,7 +189,8 @@ export function retryGeneration(ctx: AppContext, ownerId: string, id: number): n
     }
     const candidate = getCandidateRow(ctx, ownerId, job.candidateId);
     if (candidate.status === "dropped" || (candidate.status === "published" && job.kind !== "draft" && !(job.kind === "digest" && job.continuation))) throw new GenerationConflictError(say(localeOf(ctx, ownerId), "보관되거나 발행된 글감은 다시 생성할 수 없습니다.", "Archived or published candidates cannot be generated again."));
-    if (job.kind === "judge" && !digestCurrent(candidate)) return enqueueJob(ctx, ownerId, "digest", job.candidateId, undefined, undefined, buildPrompt(ctx, ownerId, "digest", job.candidateId), job.continuation ?? undefined);
+    const requested = job.meta?.requested ? { requested: true } : {};
+    if (job.kind === "judge" && !digestCurrent(candidate)) return enqueueJob(ctx, ownerId, "digest", job.candidateId, undefined, undefined, { ...buildPrompt(ctx, ownerId, "digest", job.candidateId), ...requested }, job.continuation ?? undefined);
     // 다이제스트·판단은 지금의 근거와 계정 언어로 다시 만든다. 초안은 요청한 지침이 프롬프트에 들어 있으므로 저장된 것을 그대로 쓴다.
     // 단, 첫 소개로 실패한 초안인데 그 뒤에 저장소를 알렸다면(복사·게시) 낡은 첫 소개 대신 지금 상태로 다시 만든다.
     // 편집 지시는 저장된 프롬프트에서 되찾아 그대로 넘긴다.
@@ -198,7 +199,7 @@ export function retryGeneration(ctx: AppContext, ownerId: string, id: number): n
     if (job.kind === "draft" && job.channel && job.lang && storedPurpose === "introduction" && (blogHost(candidate.repo) !== undefined || announcedSince(ctx, ownerId, job.candidateId, job.createdAt, job.channel as Channel))) {
       return enqueueJob(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, buildPrompt(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, { introduction: false, instruction: instructionOf(job.user, job.meta) }), job.continuation ?? undefined);
     }
-    const prompt = job.kind === "draft" ? { editorInstruction: instructionOf(job.user, job.meta) ?? "", approvedLine: job.meta?.approvedLine, draftPurpose: storedPurpose, sourceExcerpt: job.meta?.sourceExcerpt, sourceScope: job.meta?.sourceScope, system: job.system, user: job.user, schema: JSON.parse(job.schemaJson), schemaName: job.kind } : buildPrompt(ctx, ownerId, job.kind as JobKind, job.candidateId);
+    const prompt = job.kind === "draft" ? { editorInstruction: instructionOf(job.user, job.meta) ?? "", approvedLine: job.meta?.approvedLine, draftPurpose: storedPurpose, sourceExcerpt: job.meta?.sourceExcerpt, sourceScope: job.meta?.sourceScope, system: job.system, user: job.user, schema: JSON.parse(job.schemaJson), schemaName: job.kind } : { ...buildPrompt(ctx, ownerId, job.kind as JobKind, job.candidateId), ...requested };
     return enqueueJob(ctx, ownerId, job.kind as JobKind, job.candidateId, (job.channel ?? undefined) as Channel | undefined, job.lang ?? undefined, prompt, job.continuation ?? undefined);
   }).immediate();
 }
