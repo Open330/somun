@@ -148,3 +148,32 @@ it("shows the server-configured test exception and still displays real usage and
   expect(screen.getByText("테스트 계정 · 일일 한도 없음 · 오늘 107회 · 대기·실행 최대 20개")).toBeTruthy();
   expect(screen.queryByText(/107\/null/)).toBeNull();
 });
+
+it.each([
+  ["europe", /지금 접속한 지역\(EEA·영국·스위스\)/],
+  ["unknown_region", /접속한 국가를 확인하지 못해/],
+] as const)("never looks usable while the shared model is blocked (%s)", async (blocked, reason) => {
+  jobs.data = [{ ...job, status: "failed", error: "x" }];
+  availability.data = {
+    ...availability.data!,
+    blocked,
+    sharedUsage: { used: 1, limit: 20, pendingLimit: 5, resetAt: Date.now() + 60000 },
+    models: [
+      { purpose: "analysis", model: "base", state: "ready", observedAt: Date.now() },
+      { purpose: "draft", model: "draft", state: "waiting", retryAt: Date.now() + 60000 },
+    ],
+  };
+  render(<App />, { wrapper: MemoryRouter });
+  const button = screen.getByRole("button", { name: /^작업/ });
+  expect(button.textContent).toContain("공유 모델 사용 불가");
+  expect(button.textContent).not.toContain("요청 가능");
+  fireEvent.click(button);
+  const section = screen.getByRole("region", { name: "모델 이용 상태" });
+  expect(section.textContent).toMatch(reason);
+  expect(section.textContent).not.toMatch(/요청 가능|재시도 가능|응답 기준|오늘 공유 모델 실행/);
+  expect((screen.getByRole("button", { name: "다시 시도" }) as HTMLButtonElement).disabled).toBe(true);
+  const link = screen.getByRole("link", { name: "본인 AI 키 넣기" });
+  expect(link.getAttribute("href")).toBe("/settings?tab=model");
+  fireEvent.click(link);
+  await waitFor(() => expect(document.querySelector("dialog")!.open).toBe(false));
+});

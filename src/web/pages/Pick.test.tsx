@@ -2,15 +2,18 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { InstallationRepo } from "@shared/types";
+import type { InstallationRepo, ModelAvailability } from "@shared/types";
 import Pick, { firstFilters } from "./Pick";
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), post: vi.fn() }));
+const mocks = vi.hoisted(() => ({ api: vi.fn(), post: vi.fn(), mode: "shared" as ModelAvailability["mode"] }));
 vi.mock("../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/api")>()),
   api: mocks.api,
   post: mocks.post,
-  useResource: () => ({ data: { watch: { mode: "manual", recentDays: 30 } }, reload() {} }),
+  useResource: (path: string) => ({
+    data: path === "/model-availability" ? { mode: mocks.mode, models: [] } : { watch: { mode: "manual", recentDays: 30 } },
+    reload() {},
+  }),
 }));
 
 const DAY = 86_400_000;
@@ -27,6 +30,7 @@ const repo = (fullName: string, days: number, rest: Partial<InstallationRepo> = 
 const mount = () => render(<Pick />, { wrapper: MemoryRouter });
 beforeEach(() => {
   mocks.api.mockReset();
+  mocks.mode = "shared";
   window.history.replaceState(null, "", "/github/pick?installation_id=7");
 });
 afterEach(cleanup);
@@ -191,4 +195,25 @@ it("nudges the scroll once after the keyboard closes, not when the address bar m
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+const PRIVATE = "비공개 저장소는 설정에서 본인 AI 키를 넣거나 로컬 에이전트를 골라야 분석됩니다.";
+it("says a private repository needs an own key only while one is selected, and still lets it be saved", async () => {
+  mocks.api.mockResolvedValue([repo("me/open", 1), repo("me/secret", 1, { isPrivate: true })]);
+  mount();
+  fireEvent.click(await screen.findByRole("checkbox", { name: /me\/open/ }));
+  expect(screen.queryByText(PRIVATE)).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: /me\/secret/ }));
+  expect(screen.getByText(PRIVATE).getAttribute("role")).toBe("status");
+  expect((screen.getByRole("button", { name: "2개 지켜보기" }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByRole("checkbox", { name: /me\/secret/ }));
+  expect(screen.queryByText(PRIVATE)).toBeNull();
+});
+
+it.each(["user", "local"] as const)("does not warn about private repositories for a %s model", async (mode) => {
+  mocks.mode = mode;
+  mocks.api.mockResolvedValue([repo("me/secret", 1, { isPrivate: true })]);
+  mount();
+  expect(((await screen.findByRole("checkbox", { name: /me\/secret/ })) as HTMLInputElement).checked).toBe(true);
+  expect(screen.queryByText(PRIVATE)).toBeNull();
 });

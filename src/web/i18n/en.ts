@@ -1688,4 +1688,17 @@ export const en: Record<string, string> = {
   "설명 중심의 차분한 문장": "Calm, explanatory sentences",
   "제목 후보 3개 → 4~6개 절과 넣을 근거 → 실제 독자 질문":
     "3 title options → 4–6 sections with the evidence to include → real reader questions",
+  "비공개 저장소의 글감은 공유 모델로 분석하거나 초안을 쓸 수 없습니다.":
+    "The shared model can't analyze or draft stories from private repositories.",
+  "지금 접속한 지역(EEA·영국·스위스)에서는 공유 모델을 쓸 수 없습니다.":
+    "The shared model isn't available in your current region (EEA, UK or Switzerland).",
+  "접속한 국가를 확인하지 못해 공유 모델을 쓸 수 없습니다.":
+    "The shared model isn't available because we couldn't confirm which country you're connecting from.",
+  "본인 AI 키를 넣거나 로컬 에이전트를 고르면 쓸 수 있습니다.": "Add your own AI key or choose the local agent to continue.",
+  "본인 AI 키 넣기": "Add your AI key",
+  "공유 모델 사용 불가": "Shared model unavailable",
+  "비공개 저장소는 설정에서 본인 AI 키를 넣거나 로컬 에이전트를 골라야 분석됩니다.":
+    "Private repositories are analyzed only with your own AI key or the local agent, set in Settings.",
+  "서버 키(공유 모델)로는 비공개 저장소를 분석하지 않습니다. EEA·영국·스위스에서 접속하거나 접속한 국가를 확인할 수 없을 때도 쓸 수 없습니다. 본인 키나 로컬 에이전트는 쓸 수 있습니다.":
+    "The server key (shared model) doesn't analyze private repositories. It's also unavailable when you connect from the EEA, UK or Switzerland, or when your country can't be confirmed. Your own key and the local agent still work.",
 };

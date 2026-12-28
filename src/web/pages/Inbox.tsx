@@ -19,6 +19,7 @@ import { ApiError, patch, post, useResource } from "../lib/api";
 import { collectError, collectOutcome, collectStarted, type CollectResponse } from "../lib/collect";
 import { channelCatalog, channelSpec, type Channel } from "@core/channels";
 import { GenerationStatus } from "../components/GenerationStatus";
+import { sharedBlockReason, SharedModelNotice } from "../components/SharedModelNotice";
 import { Onboarding } from "../components/Onboarding";
 import { blogHost, sourceLabel } from "@shared/blog";
 import { reasonLine } from "@shared/held";
@@ -68,6 +69,7 @@ export default function Inbox() {
   // 곁들이는 안내라 불러오지 못하면 보이지 않을 뿐, 화면을 막지 않는다.
   const { data: progress } = useResource<PrProgress[]>("/pr-progress", ["candidates", "sources"]);
   const usage = availability?.sharedUsage;
+  const blocked = availability?.blocked;
   const quotaFull = Boolean(usage && usage.limit !== null && usage.used >= usage.limit && Date.now() < usage.resetAt);
   // 한도가 초기화되는 시각에 다시 받아 "초안 준비"를 켠다(그 사이 다른 이벤트가 없어도).
   useEffect(() => {
@@ -243,11 +245,11 @@ export default function Inbox() {
       reload();
       reloadJobs();
     } catch (err) {
-      // 공유 모델 한도(429)는 연결 문제가 아니다. 모델 설정(개인 키·로컬 워커)으로 안내한다.
+      // 공유 모델 한도(429)나 비공개 저장소라 거절된 요청(409)은 연결 문제가 아니다. 모델 설정(개인 키·로컬 워커)으로 안내한다.
       setMessage({
         text: `${t("요청하지 못했습니다.")} ${(err as Error).message}`,
         error: true,
-        model: err instanceof ApiError && err.status === 429,
+        model: err instanceof ApiError && [409, 429].includes(err.status),
       });
     } finally {
       setRequested((ids) => ids.filter((value) => value !== id));
@@ -354,9 +356,13 @@ export default function Inbox() {
             <button
               className="sm"
               // 작업 목록이 오기 전에는 이미 준비 중인지 모른다. 새로고침 직후 켜져 보이면 같은 글감을 또 누르게 된다.
-              disabled={requested.includes(c.id) || quotaFull || (!jobs && !jobsError)}
+              disabled={requested.includes(c.id) || Boolean(blocked) || quotaFull || (!jobs && !jobsError)}
               title={
-                quotaFull ? t("오늘 공유 모델 실행 한도에 도달했습니다. 모델 설정에서 개인 키나 로컬 워커를 쓸 수 있습니다.") : undefined
+                blocked
+                  ? sharedBlockReason(blocked)
+                  : quotaFull
+                    ? t("오늘 공유 모델 실행 한도에 도달했습니다. 모델 설정에서 개인 키나 로컬 워커를 쓸 수 있습니다.")
+                    : undefined
               }
               onClick={() => void judge(c.id)}
             >
@@ -439,6 +445,7 @@ export default function Inbox() {
         </div>
       )}
       <GenerationStatus onChange={reload} candidateTitles={Object.fromEntries((rows ?? []).map((c) => [c.id, c.title]))} compact />
+      <SharedModelNotice block={blocked} />
       {firstPreparation && settings && (
         <div className="card mb-14">
           <label className="field">

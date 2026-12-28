@@ -310,3 +310,13 @@ it.each([
     setLocale("ko", { choice: false });
   }
 });
+
+it("states the shared model limits only while the server key is the choice", () => {
+  setup();
+  const limits = () => screen.queryByText(/비공개 저장소를 분석하지 않습니다.*EEA·영국·스위스/);
+  expect(limits()).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/^API 키/), { target: { value: "my-key" } });
+  expect(limits()).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "로컬 에이전트" }));
+  expect(limits()).toBeNull();
+});

@@ -69,6 +69,7 @@ export default function DraftPanel({
   drafts,
   publications = [],
   busy,
+  blocked,
   onRedraft,
   showToast,
   expectedModel,
@@ -92,6 +93,8 @@ export default function DraftPanel({
   drafts: Draft[];
   publications?: PublicationLink[];
   busy: boolean;
+  /** 공유 모델을 쓸 수 없는 이유. 있으면 서버가 거절할 생성 버튼만 끈다. 안내는 글감 화면이 보인다. */
+  blocked?: string;
   onRedraft: (instruction?: string, introduction?: boolean) => Promise<boolean>;
   showToast: (m: string) => void;
   expectedModel?: string;
@@ -111,6 +114,7 @@ export default function DraftPanel({
   // 서버는 보관한 글감의 초안을 만들지 않는다.
   const archived = status === "dropped";
   const mayRewrite = canRewrite && !archived;
+  const cannotGenerate = busy || Boolean(blocked);
   const [savedDraft, setSavedDraft] = useState<Draft | null>(null);
   const merged = drafts.map((d) => {
     const sameRevision =
@@ -405,7 +409,7 @@ export default function DraftPanel({
       if (viewId !== null && viewId !== latest.id) return;
       if (ev.key === "c") void copy();
       if (ev.key === "e") beginEdit();
-      if (ev.key === "r" && mayRewrite) setRewriteOpen(true);
+      if (ev.key === "r" && mayRewrite && !cannotGenerate) setRewriteOpen(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -447,7 +451,7 @@ export default function DraftPanel({
         })
       : "");
   const introductionButton = (
-    <button disabled={busy} title={introductionHint} onClick={() => void onRedraft(undefined, true)}>
+    <button disabled={cannotGenerate} title={blocked ?? introductionHint} onClick={() => void onRedraft(undefined, true)}>
       {t("서비스 처음 소개하기")}
     </button>
   );
@@ -479,7 +483,7 @@ export default function DraftPanel({
                 })}
         </p>
         {!nothingNew && !archived && (
-          <button className="primary" disabled={busy} onClick={() => void onRedraft()}>
+          <button className="primary" disabled={cannotGenerate} title={blocked} onClick={() => void onRedraft()}>
             {busy ? t("쓰는 중…") : t("초안 쓰기")}
           </button>
         )}
@@ -487,7 +491,7 @@ export default function DraftPanel({
           <>
             {introductionButton}
             {!nothingNew && (
-              <button disabled={busy} title={updateHint} onClick={() => void onRedraft(undefined, false)}>
+              <button disabled={cannotGenerate} title={blocked ?? updateHint} onClick={() => void onRedraft(undefined, false)}>
                 {t("변경 소식으로 쓰기")}
               </button>
             )}
@@ -605,8 +609,8 @@ export default function DraftPanel({
                   : [
                       {
                         label: t("서비스 처음 소개하기"),
-                        title: introductionHint,
-                        disabled: busy,
+                        title: blocked ?? introductionHint,
+                        disabled: cannotGenerate,
                         onClick: () => onRedraft(undefined, true),
                       },
                       ...(nothingNew
@@ -614,8 +618,8 @@ export default function DraftPanel({
                         : [
                             {
                               label: t("변경 소식으로 쓰기"),
-                              title: updateHint,
-                              disabled: busy,
+                              title: blocked ?? updateHint,
+                              disabled: cannotGenerate,
                               onClick: () => onRedraft(undefined, false),
                             },
                           ]),
@@ -804,9 +808,9 @@ export default function DraftPanel({
                 {mayRewrite && (
                   <button
                     className={rewriteOpen ? "active" : ""}
-                    title={t("단축키 r")}
+                    title={blocked ?? t("단축키 r")}
                     aria-keyshortcuts="r"
-                    disabled={busy}
+                    disabled={cannotGenerate}
                     onClick={() => setRewriteOpen((o) => !o)}
                   >
                     {busy ? t("쓰는 중…") : t("다시 쓰기")}
@@ -843,7 +847,8 @@ export default function DraftPanel({
               <div className="toolbar">
                 <button
                   className="primary"
-                  disabled={busy}
+                  disabled={cannotGenerate}
+                  title={blocked}
                   onClick={async () => {
                     if (await onRedraft(instruction.trim() || undefined)) {
                       setRewriteOpen(false);

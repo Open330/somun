@@ -551,6 +551,13 @@ export default function Settings() {
                       {t("Gemini는 요약·판단·초안 모두 3.5 Flash Lite로 고정됩니다. 다른 모델로 자동 전환하지 않습니다.")}
                     </p>
                   )}
+                  {llm.provider === "gemini" && !keySaved && !llm.apiKey.trim() && (
+                    <p className="small muted">
+                      {t(
+                        "서버 키(공유 모델)로는 비공개 저장소를 분석하지 않습니다. EEA·영국·스위스에서 접속하거나 접속한 국가를 확인할 수 없을 때도 쓸 수 없습니다. 본인 키나 로컬 에이전트는 쓸 수 있습니다.",
+                      )}
+                    </p>
+                  )}
                   <label className="field">
                     <span>
                       {t("API 키")} {llm.provider === "gemini" ? t("(비우면 서버 키)") : t("(필수)")}
