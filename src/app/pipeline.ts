@@ -23,6 +23,7 @@ import { voiceGuideFor } from "../core/voice.js";
 import { readmeOnlyIntroduction } from "../core/condition-review.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { blogHost } from "../shared/blog.js";
+import { HELD_REASON, RESERVED_REASON } from "../shared/held.js";
 import { fixPostLink, linkOnOwnLine } from "../core/links.js";
 
 /**
@@ -329,12 +330,14 @@ export async function processNewCandidates(ctx: AppContext, ownerId?: string): P
     if (c.updatedAt < now - s.watch.recentDays * 86400e3) continue;
     // 다이제스트 뒤에 새 신호가 합쳐졌으면(updatedAt이 더 늦음) 요약이 낡았으므로 다이제스트부터 다시 한다.
     const kind: JobKind = digestCurrent(c) ? "judge" : "digest";
-    const all = ctx.db.select({ kind: schema.llmJobs.kind, status: schema.llmJobs.status, finishedAt: schema.llmJobs.finishedAt, meta: schema.llmJobs.meta }).from(schema.llmJobs).where(eq(schema.llmJobs.candidateId, c.id)).all();
+    const all = ctx.db.select({ id: schema.llmJobs.id, kind: schema.llmJobs.kind, status: schema.llmJobs.status, finishedAt: schema.llmJobs.finishedAt, meta: schema.llmJobs.meta }).from(schema.llmJobs).where(eq(schema.llmJobs.candidateId, c.id)).all();
     // 어떤 단계든 진행 중이면 기다린다(이번 주 한 편처럼 요약 뒤 초안을 잇는 작업에 판단을 겹쳐 초안을 또 만들지 않게).
     if (all.some((j) => j.status === "pending" || j.status === "claimed")) continue;
     const failed = all.filter((j) => j.kind === kind && j.status === "failed");
     if (failed.length >= SWEEP_MAX_FAILURES || failed.some((j) => (j.finishedAt ?? 0) > now - SWEEP_BACKOFF_MS)) continue;
-    try { queueStep(ctx, c.ownerId, kind, c.id, undefined, undefined, { background: true, requested: failed.some((j) => j.meta?.requested) }); n++; }
+    // 직접 시킨 작업이 실패한 채로 남았을 때만 그 요청을 잇는다. 이미 끝난 요청이 나중의 자동 처리까지 바꾸지 않게 마지막 작업만 본다.
+    const last = all.filter((j) => j.kind === "digest" || j.kind === "judge").sort((a, b) => b.id - a.id)[0];
+    try { queueStep(ctx, c.ownerId, kind, c.id, undefined, undefined, { background: true, requested: last?.status === "failed" && Boolean(last.meta?.requested) }); n++; }
     catch (err) { if (!(err instanceof GenerationConflictError) && !(err instanceof SharedQuotaError)) throw err; }
   }
   return n;
@@ -461,7 +464,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     // 두 번째 글감은 판단 프롬프트가 이미 업데이트 기준이라 reserved가 아니다. 점수가 낮은데 직접 시켰다고 쓰면 소개 초안이 하나 더 생긴다.
     const held = Boolean(args.requested) && !reserved && !noChanges && decision !== "draft" && !eligible && blogHost(c.repo) === undefined && !hasAnnounced(ctx, ownerId, c.repo);
     // 초안이 없는 이유를 첫 줄에 둔다. 글감 목록은 첫 줄만 보여 준다.
-    const blocked = reserved ? say(localeOf(ctx, ownerId), "같은 저장소의 다른 글감이 소개 초안을 맡고 있어 이 글감의 초안은 자동으로 만들지 않았습니다.", "Another candidate of this repository already holds the introduction draft, so no draft was created automatically for this one.") : held ? say(localeOf(ctx, ownerId), "같은 저장소의 다른 글감에 소개 초안이 이미 있습니다. 그 초안을 먼저 확인해 주세요. 이 글감으로도 쓰려면 글감을 열어 ‘그래도 초안 쓰기’를 눌러 주세요.", "Another story from this repository already has an introduction draft. Check that draft first. To write from this story too, open it and choose “Write draft anyway”.") : "";
+    const blocked = reserved ? say(localeOf(ctx, ownerId), ...RESERVED_REASON) : held ? say(localeOf(ctx, ownerId), ...HELD_REASON) : "";
     const reasoning = blocked ? `${blocked}\n\n${reasoningText}` : reasoningText;
     const angle = noChanges ? null : String(r.angle ?? "").trim() || null;
     // 사용자가 직접 시킨 초안은 점수로 막지 않는다. 쓸 재료가 없거나 같은 저장소의 다른 글감이 소개를 맡았을 때만 쓰지 않는다.

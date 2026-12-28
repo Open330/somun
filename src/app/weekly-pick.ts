@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { reasonLine } from "../shared/held.js";
 import { enabledTargets, type Channel } from "../core/channels.js";
 import { schema } from "../infra/db/index.js";
 import type { CandidateType, DraftStatus, Evidence, WeeklyPickView } from "../shared/types.js";
@@ -131,7 +132,7 @@ export function weeklyPickView(ctx: AppContext, ownerId: string, now = Date.now(
   const posted = Boolean(ctx.db.select({ id: schema.publications.id }).from(schema.publications).where(and(eq(schema.publications.ownerId, ownerId), eq(schema.publications.candidateId, c.id))).get());
   return {
     candidateId: c.id, week: pick.week, pickedAt: pick.pickedAt, title: c.title, repo: c.repo, type: c.type as CandidateType,
-    total: j?.total, reason: j?.reasoning.split("\n")[0] || (c.evidence as Evidence).highlights?.[0],
+    total: j?.total, reason: reasonLine(j?.reasoning, true) || (c.evidence as Evidence).highlights?.[0],
     draft: draft ? { id: draft.id, channel: draft.channel as Channel, lang: draft.lang, status: draft.status as DraftStatus } : undefined,
     preparing, posted,
   };

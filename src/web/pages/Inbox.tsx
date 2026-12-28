@@ -21,6 +21,7 @@ import { channelCatalog, channelSpec, type Channel } from "@core/channels";
 import { GenerationStatus } from "../components/GenerationStatus";
 import { Onboarding } from "../components/Onboarding";
 import { blogHost, sourceLabel } from "@shared/blog";
+import { reasonLine } from "@shared/held";
 import { t } from "../i18n";
 
 const OPEN = new Set<JobProgress["status"]>(["pending", "claimed"]);
@@ -95,12 +96,14 @@ export default function Inbox() {
     else if (started.current === awaits) setMessage(null);
   }, [awaits, running]);
   // 초안 준비를 누른 글감과 그때까지 끝나 있던 마지막 작업. 여러 개를 잇달아 눌러도 각각의 결과를 알린다.
-  const [asked, setAsked] = useState<Record<number, number>>({});
+  const [asked, setAsked] = useState<Record<number, { job: number; judgment?: number | null }>>({});
   // 재료가 없으면 초안 없이 끝난다. 글감이 말없이 다른 칸으로 옮겨 가면 눌러도 아무 일이 없던 것처럼 보인다.
   // 초안 작업은 판단이 끝나는 순간 함께 생기므로, 요청 뒤 마지막 작업이 끝난 판단이면 초안은 없다.
   const unwritten = (rows ?? []).filter((c) => {
-    if (asked[c.id] === undefined || !c.judgment || c.unpublishedDraftCount) return false;
-    const since = (jobs ?? []).filter((j) => j.candidateId === c.id && j.id > asked[c.id]).sort((a, b) => b.id - a.id);
+    const from = asked[c.id];
+    // 목록이 아직 예전 판단이면 새 이유가 올 때까지 기다린다.
+    if (!from || !c.judgment || c.unpublishedDraftCount || c.latestJudgmentId === from.judgment) return false;
+    const since = (jobs ?? []).filter((j) => j.candidateId === c.id && j.id > from.job).sort((a, b) => b.id - a.id);
     return since[0]?.kind === "judge" && since[0].status === "done";
   });
   // 준비 요청이 되면 그 글감에 상태가 보이니 화면을 옮기지 않는다.
@@ -202,14 +205,17 @@ export default function Inbox() {
       });
       return;
     }
-    const last = Math.max(0, ...(jobs ?? []).filter((j) => j.candidateId === id && !OPEN.has(j.status)).map((j) => j.id));
+    const from = {
+      job: Math.max(0, ...(jobs ?? []).filter((j) => j.candidateId === id && !OPEN.has(j.status)).map((j) => j.id)),
+      judgment: (rows ?? []).find((c) => c.id === id)?.latestJudgmentId,
+    };
     setRequested((ids) => [...ids, id]);
     setMessage(null);
     started.current = undefined;
     try {
       // 누른 사람은 초안을 기다린다. 점수가 기준보다 낮아도 하나는 쓰게 한다.
       await post("/candidates/judge", { ids: [id], draft: true });
-      setAsked((before) => ({ ...before, [id]: last }));
+      setAsked((before) => ({ ...before, [id]: from }));
       setMessage({
         text: t("초안 준비를 요청했습니다. 결과가 도착하면 목록이 갱신됩니다. 오래 기다리면 글감을 열어 상태를 확인해 주세요."),
         awaits: id,
@@ -308,7 +314,7 @@ export default function Inbox() {
           {c.title}
         </Link>
         <p>
-          {c.judgment?.reasoning.split("\n")[0] ||
+          {reasonLine(c.judgment?.reasoning, Boolean(c.unpublishedDraftCount) || ["drafted", "published"].includes(c.status)) ||
             c.evidence.highlights?.[0] ||
             (blogHost(c.repo) !== undefined
               ? t("이 글의 요점을 찾아 소개 글 초안으로 정리할 수 있어요.")

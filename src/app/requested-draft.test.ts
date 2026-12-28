@@ -6,6 +6,7 @@ import { openDb, schema } from "../infra/db/index.js";
 import { runLlm, type LlmResult } from "../infra/llm/providers.js";
 import { createApp } from "../server/app.js";
 import { loadConfig } from "../server/config.js";
+import { HELD_REASON, reasonLine, RESERVED_REASON } from "../shared/held.js";
 import type { AppContext } from "./context.js";
 import { processServerJob } from "./generation-worker.js";
 import { retryGeneration } from "./jobs.js";
@@ -138,4 +139,34 @@ it("keeps the request when the automatic sweep retries the failed step", async (
   expect(await processNewCandidates(ctx, "local")).toBe(1);
   await run();
   expect(drafts()).toEqual(["x:ko"]);
+});
+
+it("does not carry an old request into later automatic processing, but keeps it when the retry starts from another step", async () => {
+  updateSettings(ctx, "local", { watch: { mode: "auto" } } as Parameters<typeof updateSettings>[2]);
+  const reopen = () => ctx.db.update(schema.candidates).set({ status: "new", createdAt: Date.now(), updatedAt: Date.now() }).run();
+  const job = (kind: "digest" | "judge", status: "failed" | "done", requested: boolean) => ctx.db.insert(schema.llmJobs).values({ ownerId: "local", kind, candidateId: cid, system: "", user: "", schemaJson: "{}", meta: requested ? { requested } : null, status, createdAt: 1, finishedAt: 1 }).run();
+  // 요청한 판단이 실패한 뒤 근거가 바뀌어 요약부터 다시 한다.
+  reopen();
+  job("judge", "failed", true);
+  expect(await processNewCandidates(ctx, "local")).toBe(1);
+  await run();
+  expect(drafts()).toEqual(["x:ko"]);
+  // 실패했던 요청이 나중에 끝났다. 새 신호로 다시 열려도 자동 처리의 기준을 따른다.
+  ctx.db.delete(schema.drafts).run();
+  ctx.db.delete(schema.llmJobs).run();
+  job("digest", "failed", true);
+  job("digest", "done", true);
+  job("judge", "done", true);
+  reopen();
+  expect(await processNewCandidates(ctx, "local")).toBe(1);
+  await run();
+  expect(drafts()).toEqual([]);
+});
+
+it("skips the reason for not writing once a draft exists", () => {
+  for (const reason of [...RESERVED_REASON, ...HELD_REASON]) {
+    expect(reasonLine(`${reason}\n\nUseful.`, false)).toBe(reason);
+    expect(reasonLine(`${reason}\n\nUseful.`, true)).toBe("Useful.");
+  }
+  expect([reasonLine("Useful.\nMore", true), reasonLine(undefined, true)]).toEqual(["Useful.", ""]);
 });
