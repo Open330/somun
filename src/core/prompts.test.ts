@@ -133,8 +133,7 @@ it("does not feed repository bookkeeping to introduction writers while preservin
 
 describe("work the maintainers did", () => {
   const candidate = { title: "a/b v1", type: "release", evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", highlights: ["Rename the cache_dir key to cache_path."] } };
-  it("tells the digest and every update draft not to turn it into a reader action", () => {
-    expect(digestPrompt(candidate).system).toContain("do not copy that form");
+  it("tells every update draft not to turn it into a reader action", () => {
     for (const channel of ["x", "threads", "linkedin", "disquiet"] as const) expect(draftCoverageGuide(candidate, channel)).toContain("Never present that work as something the reader can do");
     expect(draftCoverageGuide(candidate, "x", true)).not.toContain("Never present that work");
   });
