@@ -313,6 +313,11 @@ export function digestUsable(c: { repo: string; updatedAt: number; evidence: unk
   return digestCurrent(c, judgedAt) && !lacksMaterial(c.repo, c.evidence as Evidence);
 }
 
+/** 최근 자료를 정리했지만 알릴 변경이 없다. 이때 소개가 아닌 초안 요청은 queueStep이 거절하므로, 화면은 그 버튼을 보이지 않는다. */
+export function nothingToAnnounce(c: { repo: string; updatedAt: number; evidence: unknown }, judgedAt?: number): boolean {
+  return digestCurrent(c, judgedAt) && lacksMaterial(c.repo, c.evidence as Evidence);
+}
+
 export async function processNewCandidates(ctx: AppContext, ownerId?: string): Promise<number> {
   const where = ownerId ? and(eq(schema.candidates.status, "new"), eq(schema.candidates.ownerId, ownerId)) : eq(schema.candidates.status, "new");
   const rows = ctx.db.select().from(schema.candidates).where(where).all();

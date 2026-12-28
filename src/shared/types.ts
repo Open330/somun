@@ -197,7 +197,7 @@ export type ProductRow = { repo: string; name: string; oneLinerKo?: string; oneL
 /** auto: 직접 수정한 칸의 자동 값. 되돌리면 이 값이 된다(모델이 채우지 않는 칸은 비어 있다). */
 export type RepoProfileView = { repo: string; profile: RepoProfile; editedFields: (keyof RepoProfile)[]; auto: Partial<RepoProfile>; model: string; updatedAt: number };
 
-export type CandidateDetail = { unpublishedDraftCount?: number; candidate: Candidate; judgments: Judgment[]; drafts: Draft[]; publications: Publication[]; signals: { id: number; kind: SignalKind; title: string; occurredAt: number }[]; profile?: RepoProfileView; told: { text: string; publishedAt?: number; publishedChannel?: string; candidateId?: number }[]; consistency: { channel: Channel; langs: string[]; onlyIn: { lang: string; numbers: string[] }[] }[] };
+export type CandidateDetail = { unpublishedDraftCount?: number; /** 최근 자료를 정리했지만 알릴 변경이 없다. 소개가 아닌 초안 요청은 거절된다. */ nothingToAnnounce?: boolean; candidate: Candidate; judgments: Judgment[]; drafts: Draft[]; publications: Publication[]; signals: { id: number; kind: SignalKind; title: string; occurredAt: number }[]; profile?: RepoProfileView; told: { text: string; publishedAt?: number; publishedChannel?: string; candidateId?: number }[]; consistency: { channel: Channel; langs: string[]; onlyIn: { lang: string; numbers: string[] }[] }[] };
 
 /** SSE 이벤트: 어느 자원이 바뀌었는지만. 화면은 다시 fetch한다. */
 export type ChangeEvent = { resource: "candidates" | "drafts" | "publications" | "settings" | "sources" | "examples" | "keys" | "jobs" | "reviews"; id?: number };

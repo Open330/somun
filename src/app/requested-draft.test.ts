@@ -104,6 +104,15 @@ it("still refuses to write when the digest found nothing to announce", async () 
   await prepare();
   await run();
   expect([decision(), drafts()]).toEqual(["ask", []]);
+
+  // 화면은 이 값을 보고 거절될 버튼을 숨긴다. 서버의 거절과 어긋나면 안 된다.
+  const nothing = async () => ((await (await app.request(`/api/candidates/${cid}`, { headers: { Authorization: "Bearer test" } })).json()) as { nothingToAnnounce: boolean }).nothingToAnnounce;
+  const write = async (introduction?: boolean) => (await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction })).status;
+  expect([await nothing(), await write(), await write(false), await write(true)]).toEqual([true, 409, 409, 202]);
+  // 새 자료가 들어와 요약이 낡으면 다시 분석하므로 버튼이 돌아온다.
+  const evidence = candidate().evidence as Record<string, unknown>;
+  ctx.db.update(schema.candidates).set({ evidence: { ...evidence, releaseNotes: "Adds a flag." }, updatedAt: Date.now() + 1000 }).where(eq(schema.candidates.id, cid)).run();
+  expect([await nothing(), await write()]).toEqual([false, 202]);
 });
 
 it("does not add a second introduction when the user asks for another low-score story of the same repository, and says why first", async () => {

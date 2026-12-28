@@ -27,7 +27,7 @@ import { ingestSessions } from "../../app/sessions.js";
 import { connectorsView, githubAppConfig, issueInstallLink, listInstallationRepos, recordInstallation, setWatchedRepos } from "../../app/connectors.js";
 import type { Config } from "../config.js";
 import { canConfigureGithubApp, githubAppSetupBlock, startGithubAppSetup } from "./github-app.js";
-import { digestCurrent, queueStep, requestedIntroduction } from "../../app/pipeline.js";
+import { digestCurrent, nothingToAnnounce, queueStep, requestedIntroduction } from "../../app/pipeline.js";
 import { listPublicationsWithMetrics, performanceSummary, registerPublication, removePublication, setManualStats, updatePublication } from "../../app/publications.js";
 import { addExample, dropDraft, importSeeds, listExamples, recordDraftReview, removeExample, saveDraftEdit, setExampleActive } from "../../app/review.js";
 import { getSettings, getSettingsView, updateSettings } from "../../app/settings.js";
@@ -145,7 +145,10 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
   // candidates
   app.get("/candidates", (c) => c.json(listInbox(ctx, c.get("ownerId"))));
   app.get("/pr-progress", (c) => c.json(prProgress(ctx, c.get("ownerId"))));
-  app.get("/candidates/:id", (c) => c.json(getCandidateDetail(ctx, c.get("ownerId"), id(c.req.param("id")))));
+  app.get("/candidates/:id", (c) => {
+    const detail = getCandidateDetail(ctx, c.get("ownerId"), id(c.req.param("id"))), cand = detail.candidate;
+    return c.json({ ...detail, nothingToAnnounce: nothingToAnnounce(cand, detail.judgments.find((j) => j.id === cand.latestJudgmentId)?.createdAt) });
+  });
   app.post("/candidates/:id/status", async (c) => { setCandidateStatus(ctx, c.get("ownerId"), id(c.req.param("id")), (await body(c, z.object({ status: z.enum(["new", "judged", "drafted", "published", "dropped", "deferred"]) }))).status); return c.body(null, 204); });
   app.post("/candidates/:id/override", async (c) => { const i = await body(c, z.object({ decision: z.enum(["draft", "drop"]), reason, note: z.string().optional() })); overrideJudgment(ctx, c.get("ownerId"), id(c.req.param("id")), i.decision, i.reason, i.note); return c.body(null, 204); });
   // Persist first, acknowledge immediately; clients follow the status resource.

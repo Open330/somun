@@ -538,6 +538,10 @@ export const en: Record<string, string> = {
   "채널 선택하기": "Choose channels",
   "프로젝트 배경과 문체 참고": "Project background and voice reference",
   "무엇이 달라졌나": "What changed",
+  "점수와 관계없이, 알릴 만한 변경을 찾지 못해 초안을 쓰지 않았습니다.":
+    "Whatever the score, no draft was written because there was no change worth announcing.",
+  "알릴 만한 변경이 없어 {target} 변경 소식은 쓸 수 없습니다. 서비스를 소개하는 글은 지금 쓸 수 있습니다. 새 변경이 모이면 ⋯ 메뉴의 ‘다시 분석하기’를 눌러 주세요.":
+    "There is no change worth announcing, so an update for {target} can’t be written. You can write a post that introduces the service now. When new changes come in, choose “Analyze again” in the ⋯ menu.",
   "다이제스트를 만드는 중입니다.": "Building the digest.",
   "초안 쓰기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.": "Choose Write draft to summarize what changed first.",
   "자료를 정리했지만 알릴 만한 변경을 찾지 못했습니다.": "We went through the material but found no change worth announcing.",

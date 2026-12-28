@@ -101,6 +101,56 @@ it.each([
   expect(open(1)).not.toContain(before);
 });
 
+it("offers only what can work when there is no change to announce", () => {
+  const story = {
+    ...candidate,
+    repo: "a/b",
+    type: "release",
+    status: "judged",
+    evidence: { ...evidence, repo: "a/b", highlights: [], highlightsAt: 1 },
+  };
+  const judgment = {
+    id: 2,
+    candidateId: 1,
+    scores: { runnable: 2, numbers: 1, lesson: 2, novelty: 1, audience: 2 },
+    total: 8,
+    reasoning: "이유",
+    decision: "ask",
+    suggestedChannels: [],
+    model: "m",
+    createdAt: 1,
+  };
+  const open = (nothingToAnnounce: boolean, drafts: object[] = []) => {
+    cleanup();
+    resources.set("/candidates/1", {
+      candidate: story,
+      judgments: [judgment],
+      drafts,
+      publications: [],
+      told: [],
+      consistency: [],
+      nothingToAnnounce,
+    });
+    show(createElement(Candidate), "/c/1", "/c/:id");
+    for (const menu of screen.getAllByRole("button", { name: "더 보기" })) fireEvent.click(menu);
+    return ["그래도 초안 쓰기", "초안 쓰기", "변경 소식으로 쓰기", "모든 채널 다시 쓰기", "서비스 처음 소개하기", "다시 분석하기"].filter(
+      (name) => screen.queryByText(name)?.closest("button")?.disabled === false,
+    );
+  };
+  expect(open(false)).toEqual([
+    "그래도 초안 쓰기",
+    "초안 쓰기",
+    "변경 소식으로 쓰기",
+    "모든 채널 다시 쓰기",
+    "서비스 처음 소개하기",
+    "다시 분석하기",
+  ]);
+  expect(screen.queryByText(/점수와 관계없이/)).toBeNull();
+  expect(open(true)).toEqual(["서비스 처음 소개하기", "다시 분석하기"]);
+  expect(screen.getByText(/점수와 관계없이/)).toBeTruthy();
+  expect(open(true, [draft])).not.toContain("변경 소식으로 쓰기");
+});
+
 it("tells someone with only a blog what to do about an empty feed, without repository advice", () => {
   resources.set("/candidates", []);
   resources.set("/sources", [{ id: 1, kind: "blog", targets: ["https://blog.test/feed.xml"], enabled: true, lastPolledAt: 5 }]);

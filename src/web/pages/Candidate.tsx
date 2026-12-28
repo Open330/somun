@@ -149,6 +149,8 @@ export default function Candidate() {
   const lowScoreDraft = Boolean(
     j && !j.overriddenDecision && ["ask", "defer"].includes(j.decision) && data.drafts.some((draft) => draft.status !== "dropped"),
   );
+  // 서버가 거절할 초안 버튼은 보이지 않는다. 소개 글은 변경이 없어도 쓸 수 있다.
+  const nothingNew = Boolean(data.nothingToAnnounce);
   const curLangs = tab ? langsOf(tab as Channel) : [];
   const curLang = tab ? (langByCh[tab] && curLangs.includes(langByCh[tab]) ? langByCh[tab] : curLangs[0]) : undefined;
   const current = tab && curLang ? { channel: tab as Channel, lang: curLang } : null;
@@ -290,7 +292,7 @@ export default function Candidate() {
                 {t("글감으로 복원")}
               </button>
             )}
-            {decision !== "draft" && j && !lowScoreDraft && (
+            {decision !== "draft" && j && !lowScoreDraft && !nothingNew && (
               <button
                 className="primary"
                 disabled={busy !== null}
@@ -326,7 +328,7 @@ export default function Candidate() {
                     }
                   },
                 },
-                { label: t("모든 채널 다시 쓰기"), onClick: redraftAll },
+                ...(nothingNew && !data.drafts.length ? [] : [{ label: t("모든 채널 다시 쓰기"), onClick: redraftAll }]),
                 {
                   label: t("보류"),
                   onClick: () => decide("status", { status: "deferred" }, t("보류했습니다")),
@@ -362,6 +364,9 @@ export default function Candidate() {
                 {j.overriddenDecision ? ` · ${t("수동")} ${j.overriddenDecision}` : ""}
               </span>
             </div>
+            {nothingNew && !data.drafts.length && (
+              <p className="small muted">{t("점수와 관계없이, 알릴 만한 변경을 찾지 못해 초안을 쓰지 않았습니다.")}</p>
+            )}
             {lowScoreDraft && (
               <p className="small muted">{t("추천 기준보다 점수가 낮은 글감입니다. 초안을 올리기 전에 판단 이유를 확인해 보세요.")}</p>
             )}
@@ -518,6 +523,7 @@ export default function Candidate() {
               busy={busy === `draft:${curKey}` || busy === "draft"}
               showToast={tell}
               evidence={e}
+              nothingNew={nothingNew}
               sourceLink={e.repoUrl}
               homepage={e.homepage}
               track={settings?.trackLinks !== false}

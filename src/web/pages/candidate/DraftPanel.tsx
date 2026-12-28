@@ -77,6 +77,7 @@ export default function DraftPanel({
   homepage,
   sourceLink,
   evidence,
+  nothingNew = false,
   initialDraftId,
   track = true,
 }: {
@@ -97,6 +98,8 @@ export default function DraftPanel({
   homepage?: string;
   sourceLink?: string;
   evidence?: Evidence;
+  /** 알릴 변경이 없어 소개가 아닌 초안은 서버가 거절한다. */
+  nothingNew?: boolean;
   initialDraftId?: number;
   track?: boolean;
 }) {
@@ -445,19 +448,28 @@ export default function DraftPanel({
       <div className="card draft-empty">
         <LangSeg langs={langs} lang={lang} onLang={onLang} />
         <p className="muted small m-0">
-          {t("{target} 초안이 아직 없습니다. 설정된 문체와 이 글감의 사실만으로 씁니다.", {
-            target: postName,
-          })}
+          {nothingNew
+            ? t(
+                "알릴 만한 변경이 없어 {target} 변경 소식은 쓸 수 없습니다. 서비스를 소개하는 글은 지금 쓸 수 있습니다. 새 변경이 모이면 ⋯ 메뉴의 ‘다시 분석하기’를 눌러 주세요.",
+                { target: postName },
+              )
+            : t("{target} 초안이 아직 없습니다. 설정된 문체와 이 글감의 사실만으로 씁니다.", {
+                target: postName,
+              })}
         </p>
-        <button className="primary" disabled={busy} onClick={() => void onRedraft()}>
-          {busy ? t("쓰는 중…") : t("초안 쓰기")}
-        </button>
+        {!nothingNew && (
+          <button className="primary" disabled={busy} onClick={() => void onRedraft()}>
+            {busy ? t("쓰는 중…") : t("초안 쓰기")}
+          </button>
+        )}
         {!isBlog && (
           <>
             {introductionButton}
-            <button disabled={busy} title={updateHint} onClick={() => void onRedraft(undefined, false)}>
-              {t("변경 소식으로 쓰기")}
-            </button>
+            {!nothingNew && (
+              <button disabled={busy} title={updateHint} onClick={() => void onRedraft(undefined, false)}>
+                {t("변경 소식으로 쓰기")}
+              </button>
+            )}
           </>
         )}
       </div>
@@ -576,7 +588,12 @@ export default function DraftPanel({
                         disabled: busy,
                         onClick: () => onRedraft(undefined, true),
                       },
-                      { label: t("변경 소식으로 쓰기"), title: updateHint, disabled: busy, onClick: () => onRedraft(undefined, false) },
+                      {
+                        label: t("변경 소식으로 쓰기"),
+                        title: updateHint,
+                        disabled: busy || nothingNew,
+                        onClick: () => onRedraft(undefined, false),
+                      },
                     ]),
                 { label: t("버리기 (사유 선택)"), danger: true, onClick: () => setDropOpen(true) },
               ]}
