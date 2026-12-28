@@ -6,6 +6,7 @@ import { useReveal } from "../lib/useReveal";
 import type React from "react";
 import { Lockup, Mark } from "../components/Mark";
 import { GithubButton } from "../components/GithubButton";
+import { privacyEnabled } from "../lib/privacy";
 import { t } from "../i18n";
 import { tr } from "../i18n/rich";
 import { LocaleSwitch } from "../components/LocaleSwitch";
@@ -224,6 +225,12 @@ export default function Landing({ onToken }: { onToken?: () => void }) {
         <span>
           <a href="https://github.com/Open330/somun">{t("소스")}</a> ·{" "}
           <a href="https://github.com/Open330/somun/blob/main/docs/spec.md">{t("기획")}</a>
+          {privacyEnabled() && (
+            <>
+              {" · "}
+              <a href="/privacy">{t("개인정보 안내")}</a>
+            </>
+          )}
         </span>
       </footer>
     </div>

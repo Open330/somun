@@ -3,6 +3,7 @@ import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import type { CandidateListItem, SettingsView } from "@shared/types";
 import { api, ApiError, endSession, legacyToken, startSession, UNAUTHORIZED_EVENT, useResource } from "./lib/api";
 import { useAuth } from "./lib/auth/context";
+import { privacyEnabled } from "./lib/privacy";
 import { AppToastProvider, Skeleton, stageOf } from "./components/ui";
 import { ChunkBoundary } from "./components/ChunkBoundary";
 import { LocaleSwitch, useAccountLocaleSync } from "./components/LocaleSwitch";
@@ -26,6 +27,7 @@ const Settings = lazy(() => import("./pages/Settings"));
 const Voice = lazy(() => import("./pages/Voice"));
 const GithubSetup = lazy(() => import("./pages/GithubSetup"));
 const Pick = lazy(() => import("./pages/Pick"));
+const Privacy = lazy(() => import("./pages/Privacy"));
 const SetupGithubApp = lazy(() => import("./pages/SetupGithubApp"));
 
 /** 인증 확인 중. 빈 화면 대신 로고와 상태를 보여준다. */
@@ -45,7 +47,20 @@ const NAV = [
   ["/settings", "설정"],
 ] as const;
 
+/** 개인정보 안내는 로그인 여부와 상관없이 같은 화면이다. 서버에 운영자와 문의처가 없으면 열지 않는다. */
 export default function App() {
+  const { pathname } = useLocation();
+  if (!privacyEnabled() || !/^\/privacy\/*$/i.test(pathname)) return <Main />;
+  return (
+    <ChunkBoundary resetKey={pathname}>
+      <Suspense fallback={<Booting />}>
+        <Privacy />
+      </Suspense>
+    </ChunkBoundary>
+  );
+}
+
+function Main() {
   const auth = useAuth();
   const [tokenState, setTokenState] = useState<"checking" | "ok" | "need" | "form" | "down">("checking");
   const [attempt, setAttempt] = useState(0);

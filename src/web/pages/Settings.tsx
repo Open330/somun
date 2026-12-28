@@ -1,3 +1,4 @@
+import { privacyEnabled } from "../lib/privacy";
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { channelCatalog, LANGS, type ChannelSpec } from "@core/channels";
@@ -479,6 +480,11 @@ export default function Settings() {
                 </button>
               </div>
             </div>
+            {privacyEnabled() && (
+              <a className="small" href="/privacy" target="_blank" rel="noreferrer">
+                {t("개인정보 안내")}
+              </a>
+            )}
           </div>
         )}
 
