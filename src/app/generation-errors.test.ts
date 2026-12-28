@@ -11,6 +11,9 @@ import { processServerJob } from "./generation-worker.js";
 import { completeJob, generationStatus, JOB_LEASE_MS, MAX_JOB_ATTEMPTS } from "./jobs.js";
 import { AGENT_FAILED_NOTICE } from "../core/agent-errors.js";
 
+// 모델을 부르기 직전에 GitHub에 공개 여부를 묻는다. 이 시험의 저장소는 모두 공개다.
+vi.mock("./github-access.js", () => ({ githubAccess: async () => ({ gh: { get: async () => ({ private: false }) }, publicOnly: true }) }));
+
 // 공급자 코드는 그대로 두고 네트워크만 합성 응답으로 바꿔, 사용자에게 보이는 실패 이유를 본다.
 let ctx: AppContext;
 beforeEach(() => {

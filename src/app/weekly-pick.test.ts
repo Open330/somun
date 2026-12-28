@@ -12,6 +12,9 @@ import { getSettings, updateSettings } from "./settings.js";
 import { ensurePrepared, pickWeek, pickWeekly, pickWeeklyAll, prepareWeeklyPicks, rankForPick, weeklyPickView } from "./weekly-pick.js";
 import { applyResult, processNewCandidates } from "./pipeline.js";
 
+// 모델을 부르기 직전에 GitHub에 공개 여부를 묻는다. 이 시험의 저장소는 모두 공개다.
+vi.mock("./github-access.js", () => ({ githubAccess: async () => ({ gh: { get: async () => ({ private: false }) }, publicOnly: true }) }));
+
 const DAY = 86_400_000;
 // 2026-10-12(월) 08:00 KST
 const MONDAY = Date.UTC(2026, 9, 11, 23, 0);

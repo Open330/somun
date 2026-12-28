@@ -32,6 +32,8 @@ export function startScheduler(ctx: AppContext, pattern: string): { stop: () => 
       if (pruned) ctx.log.info({ n: pruned }, "finished job prompts and install records pruned");
     });
   });
+  // 공개 여부는 메모리에만 있다. 다시 시작한 뒤 화면 안내와 예시 고르기가 다음 정리를 기다리지 않게 한다.
+  void step(ctx, "visibility", () => refreshVisibility(ctx));
   // 쿼터에 막혀 남은 new 후보를 매시간 다시 태운다 (키 쿨다운이 풀리면 이어진다).
   const sweep = new Cron("7 * * * *", { protect: true, timezone: "UTC" }, () => step(ctx, "sweep", async () => {
     await refreshVisibility(ctx);

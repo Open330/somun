@@ -15,6 +15,9 @@ import { updateSettings } from "./settings.js";
 import { registerPublication } from "./publications.js";
 import { reserveSharedExecution } from "./shared-quota.js";
 
+// 모델을 부르기 직전에 GitHub에 공개 여부를 묻는다. 이 시험의 저장소는 모두 공개다.
+vi.mock("./github-access.js", () => ({ githubAccess: async () => ({ gh: { get: async () => ({ private: false }) }, publicOnly: true }) }));
+
 let ctx: AppContext;
 let id: number;
 beforeEach(() => {

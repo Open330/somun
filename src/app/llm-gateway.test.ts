@@ -11,6 +11,9 @@ import { llmCallOptions } from "./llm-gateway.js";
 import { queueStep } from "./pipeline.js";
 import { getSettingsView, updateSettings } from "./settings.js";
 
+// 모델을 부르기 직전에 GitHub에 공개 여부를 묻는다. 이 시험의 저장소는 모두 공개다.
+vi.mock("./github-access.js", () => ({ githubAccess: async () => ({ gh: { get: async () => ({ private: false }) }, publicOnly: true }) }));
+
 const OWNER = "https://api.jiun.dev|665f00000000000000000001";
 const GATEWAY = { url: "http://jiun-api.test:3100/v1", key: "gw-key" };
 const prompt = { system: "s", user: "u", schema: {}, schemaName: "t" };

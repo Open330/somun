@@ -18,6 +18,9 @@ import { processNewCandidates, queueStep } from "./pipeline.js";
 import { updateSettings } from "./settings.js";
 import { channelSpec, type CustomChannel } from "../core/channels.js";
 
+// 모델을 부르기 직전에 GitHub에 공개 여부를 묻는다. 이 시험의 저장소는 모두 공개다.
+vi.mock("./github-access.js", () => ({ githubAccess: async () => ({ gh: { get: async () => ({ private: false }) }, publicOnly: true }) }));
+
 vi.mock("../infra/llm/providers.js", async (original) => ({ ...await original<typeof import("../infra/llm/providers.js")>(), runLlm: vi.fn() }));
 let ctx: AppContext, app: ReturnType<typeof createApp>, cid: number;
 const headers = { Authorization: "Bearer test", "Content-Type": "application/json" };

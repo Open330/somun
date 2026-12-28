@@ -74,8 +74,6 @@ export function accountBlock(ctx: AppContext, ownerId: string, opts: { now?: num
 
 // ── 저장소 공개 여부 ─────────────────────────────────
 
-/** 모델을 부르기 직전에 믿는 확인 결과의 나이. 한 작업의 연속 호출마다 GitHub에 다시 묻지 않게만 한다. */
-const CALL_MAX_AGE_MS = 60_000;
 const visibility = new WeakMap<AppContext["db"], Map<string, { private: boolean; at: number }>>();
 const slot = (ownerId: string, repo: string) => `${ownerId}\n${repo.toLowerCase()}`;
 /** 저장소가 아닌 글감: RSS로 읽은 공개 블로그 글, 이용자가 제목을 다시 지으려고 붙여 넣은 글. */
@@ -164,9 +162,10 @@ export async function assertSharedCall(ctx: AppContext, ownerId: string, config:
   const account = accountBlock(ctx, ownerId, { admitted: input.admitted });
   if (account) throw blocked(ctx, ownerId, account);
   const [own, ...others] = input.repos;
-  const seen = await checkVisibility(ctx, ownerId, own, CALL_MAX_AGE_MS);
+  // 방금 비공개로 바뀐 것도 놓치지 않게 앞선 확인을 다시 쓰지 않고 부를 때마다 묻는다.
+  const [seen, ...rest] = await Promise.all([own, ...new Set(others.filter((repo) => repo !== own))].map((repo) => checkVisibility(ctx, ownerId, repo)));
   if (seen !== "public") throw blocked(ctx, ownerId, seen ?? "unknown_repo");
-  for (const repo of new Set(others)) if (repo !== own && (await checkVisibility(ctx, ownerId, repo, 10 * CALL_MAX_AGE_MS)) !== "public") throw blocked(ctx, ownerId, "recheck");
+  if (rest.some((other) => other !== "public")) throw blocked(ctx, ownerId, "recheck");
 }
 
 export const recheckNeeded = (ctx: AppContext, ownerId: string) => blocked(ctx, ownerId, "recheck");

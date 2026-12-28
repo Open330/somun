@@ -85,8 +85,7 @@ describe("private repositories", () => {
     const before = calls();
     const id = queueStep(ctx, ME, "draft", open, "x", "ko");
     github["me/open"] = true;
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 61_000 });
-    try { await drain(); } finally { vi.useRealTimers(); }
+    await drain();
     expect(job(id).error).toBe("shared_private");
     expect(calls()).toBe(before);
     const detail = getCandidateDetail(ctx, ME, open);
@@ -127,8 +126,7 @@ describe("private repositories", () => {
     const id = queueStep(ctx, ME, "draft", open, "x", "ko");
     expect(job(id).meta?.shared?.repos).toEqual(["me/other"]);
     github["me/other"] = true;
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 11 * 60_000 });
-    try { await drain(); } finally { vi.useRealTimers(); }
+    await drain();
     expect(job(id).error).toBe("shared_recheck");
     expect(calls()).toBe(0);
     // 본인 키를 쓰면 전부 쓴다.
