@@ -216,6 +216,7 @@ describe("first useful outcome", () => {
     expect(screen.getByRole("link", { name: "초안 생성 모델 연결 →" }).getAttribute("href")).toBe("/settings?tab=model");
   });
   it("directs draft preparation to channel setup without sending an empty request", async () => {
+    set("/jobs/status", []);
     set("/settings", { ...DEFAULT_SETTINGS, channelLangs: {} });
     set("/candidates", [{ id: 1, repo: "a/b", title: "A change", type: "release", status: "new", updatedAt: Date.now(), evidence: {} }]);
     render(wrap(createElement(Inbox)));
@@ -1003,6 +1004,7 @@ it("keeps partially published candidates in the review list", () => {
 
 describe("inbox model setup preflight", () => {
   it.each(["missing-key", "settings-error"])("blocks generation and offers the correct recovery for %s", async (condition) => {
+    set("/jobs/status", []);
     set("/candidates", [{ id: 1, title: "A change", repo: "a/x", type: "release", status: "new", evidence: {}, updatedAt: Date.now() }]);
     if (condition === "missing-key")
       set("/settings", { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm, credentialsConfigured: false } });
