@@ -1706,6 +1706,11 @@ export const en: Record<string, string> = {
     "The shared model isn't available because we couldn't confirm which country you're connecting from.",
   "본인 AI 키를 넣거나 로컬 에이전트를 고르면 쓸 수 있습니다.": "Add your own AI key or choose the local agent to continue.",
   "본인 AI 키 넣기": "Add your AI key",
+  "기본으로 제공하는 공유 모델은 만 18세 이상만 쓸 수 있습니다.": "The built-in shared model is only for people aged 18 or older.",
+  "한 번만 확인하며 생년월일은 받지 않습니다. 본인 AI 키나 로컬 에이전트는 확인 없이 쓸 수 있고, 각 회사 약관의 나이 기준을 따릅니다.":
+    "We ask once and never collect your date of birth. Your own AI key and the local agent work without this check; each provider's age requirements apply.",
+  "만 18세 이상입니다": "I am 18 or older",
+  "저장하지 못했습니다. 다시 시도해 주세요.": "Could not save. Please try again.",
   "공유 모델 사용 불가": "Shared model unavailable",
   "비공개 저장소는 설정에서 본인 AI 키를 넣거나 로컬 에이전트를 골라야 분석됩니다.":
     "Private repositories are analyzed only with your own AI key or the local agent, set in Settings.",

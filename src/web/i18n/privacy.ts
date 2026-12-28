@@ -30,7 +30,10 @@ export const PRIVACY: Record<Locale, PrivacySection[]> = {
           "유럽에서 접속할 때",
           "유럽경제지역(EU 27개국, 아이슬란드, 리히텐슈타인, 노르웨이), 영국, 스위스에서는 공유 모델을 쓸 수 없습니다. 내 AI 키나 로컬 에이전트는 쓸 수 있습니다.",
         ],
-        ["이용 나이", "만 14세 이상만 로그인할 수 있습니다. 생년월일은 묻지도 저장하지도 않습니다."],
+        [
+          "이용 나이",
+          "만 14세 이상만 로그인할 수 있습니다. 공유 모델은 만 18세 이상이라고 확인한 뒤에만 쓸 수 있습니다. 내 AI 키와 로컬 에이전트는 이 확인 없이 쓸 수 있고, 각 회사 약관의 나이 기준을 따릅니다. 생년월일은 묻지도 저장하지도 않습니다.",
+        ],
         ["하지 않는 일", "광고를 싣거나 방문 분석 도구를 쓰지 않습니다. 개인정보를 팔지 않습니다."],
       ],
     },
@@ -50,6 +53,7 @@ export const PRIVACY: Record<Locale, PrivacySection[]> = {
           "접속 지역",
           "공유 모델을 쓸 수 있는지 보려고 요청 때 Cloudflare가 알려 주는 국가 코드를 확인합니다. 소문 서버는 이 국가 코드와 IP 주소를 저장하지 않습니다. 예약 작업에 쓰려고 마지막 접속에서 공유 모델을 쓸 수 있었는지만 계정별로 서버 메모리에 둡니다.",
         ],
+        ["나이 확인", "공유 모델을 쓰려고 만 18세 이상이라고 확인하면 확인한 시각만 저장합니다."],
         [
           "GitHub 연결",
           "GitHub App을 설치한 계정 이름과 종류, 접근을 허용한 저장소 목록을 저장합니다. 설치한 본인인지 확인할 때 GitHub 사용자 번호와 이름을 잠시 보관합니다.",
@@ -91,12 +95,12 @@ export const PRIVACY: Record<Locale, PrivacySection[]> = {
           "모델을 부르기 직전에 저장소가 공개인지 GitHub에 다시 묻습니다. 비공개이거나 확인하지 못하면 부르지 않습니다. 다른 글감을 분석할 때도 비공개 저장소 글감의 제목, 피드백, 예시 글은 넣지 않습니다. 직접 적은 문체 지침은 모든 글감에 함께 쓰므로 비공개 내용을 적지 마세요.",
         ],
         [
-          "공유 모델을 쓸 수 없는 지역",
-          "유럽경제지역, 영국, 스위스에서 접속했거나 접속한 국가를 확인할 수 없으면 공유 모델로 보내지 않습니다.",
+          "공유 모델을 쓸 수 없는 지역과 나이",
+          "유럽경제지역, 영국, 스위스에서 접속했거나 접속한 국가를 확인할 수 없으면 공유 모델로 보내지 않습니다. 만 18세 이상이라고 확인하기 전에도 보내지 않습니다.",
         ],
         [
           "예약 작업",
-          "예약 작업은 접속 없이 돌기 때문에 최근 14일 안의 마지막 접속에서 공유 모델을 쓸 수 있었던 계정만 공유 모델로 처리합니다. 그 표시가 없으면 다음 접속 때 이어서 합니다.",
+          "예약 작업은 접속 없이 돌기 때문에 최근 14일 안의 마지막 접속에서 공유 모델을 쓸 수 있었고 만 18세 이상이라고 확인한 계정만 공유 모델로 처리합니다. 그 표시가 없으면 다음 접속 때 이어서 합니다.",
         ],
         [
           "내가 고른 AI",
@@ -209,7 +213,10 @@ export const PRIVACY: Record<Locale, PrivacySection[]> = {
           "Access from Europe",
           "The shared model is not available in the European Economic Area (the 27 EU countries, Iceland, Liechtenstein and Norway), the United Kingdom or Switzerland. Your own AI key and local agents still work.",
         ],
-        ["Age", "You must be 14 or older to sign in. We do not ask for or store your date of birth."],
+        [
+          "Age",
+          "You must be 14 or older to sign in. The shared model works only after you confirm that you are 18 or older. Your own AI key and local agents work without this check, and each provider’s age requirements apply. We do not ask for or store your date of birth.",
+        ],
         ["What we don’t do", "No ads, no visitor analytics, and no selling of personal information."],
       ],
     },
@@ -229,6 +236,7 @@ export const PRIVACY: Record<Locale, PrivacySection[]> = {
           "Access region",
           "To see whether you can use the shared model, we check the country code Cloudflare provides with each request. The somun server does not store this country code or your IP address. For scheduled work, we keep only whether the shared model was available at your last visit, per account, in server memory.",
         ],
+        ["Age check", "If you confirm that you are 18 or older to use the shared model, we store only the time you confirmed."],
         [
           "GitHub connection",
           "We store the name and type of the account where the GitHub App is installed and the repositories you allowed. We briefly keep a GitHub user number and name to confirm who installed it.",
@@ -276,12 +284,12 @@ export const PRIVACY: Record<Locale, PrivacySection[]> = {
           "Right before calling the model, we ask GitHub again whether the repository is public. If it is private or we cannot confirm, we do not call the model. When analyzing other stories, we also leave out titles, feedback and example posts from private repository stories. Voice instructions you write are used for every story, so do not put private details in them.",
         ],
         [
-          "Where the shared model is unavailable",
-          "We do not send anything to the shared model if you connect from the European Economic Area, the United Kingdom or Switzerland, or if we cannot confirm the country.",
+          "When the shared model is unavailable",
+          "We do not send anything to the shared model if you connect from the European Economic Area, the United Kingdom or Switzerland, or if we cannot confirm the country. We also send nothing before you confirm that you are 18 or older.",
         ],
         [
           "Scheduled work",
-          "Scheduled work runs without a visit, so it uses the shared model only for accounts that could use it at their last visit within the past 14 days. Otherwise it continues at your next visit.",
+          "Scheduled work runs without a visit, so it uses the shared model only for accounts that could use it at their last visit within the past 14 days and have confirmed they are 18 or older. Otherwise it continues at your next visit.",
         ],
         [
           "An AI provider you choose",

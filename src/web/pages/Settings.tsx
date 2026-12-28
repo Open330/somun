@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { channelCatalog, LANGS, type ChannelSpec } from "@core/channels";
 import { DEFAULT_MODEL, sameKeyTarget } from "@core/models";
-import type { KeyStatus, SettingsView } from "@shared/types";
+import type { KeyStatus, ModelAvailability, SettingsView } from "@shared/types";
 import {
   channelLabel,
   CRITERIA,
@@ -17,6 +17,7 @@ import {
   startingLangs,
   useFailure,
 } from "../components/ui";
+import { SharedModelNotice } from "../components/SharedModelNotice";
 import { api, patch, post, useResource } from "../lib/api";
 import { dateLocale, getLocale, t } from "../i18n";
 import { tr } from "../i18n/rich";
@@ -50,6 +51,7 @@ type Tab = "judge" | "channels" | "model" | "notify" | "account";
 
 export default function Settings() {
   const { data: remoteSettings, error, reload } = useResource<SettingsView>("/settings", ["settings"]);
+  const { data: availability } = useResource<ModelAvailability>("/model-availability", ["keys", "settings"]);
   const { data: keyStatus } = useResource<KeyStatus[]>("/keys", ["keys"]);
   const [saveError, showSaveError] = useState<string | null>(null);
   const late = useLateNotice(t("설정"));
@@ -563,6 +565,9 @@ export default function Settings() {
                         "서버 키(공유 모델)로는 비공개 저장소를 분석하지 않습니다. EEA·영국·스위스에서 접속하거나 접속한 국가를 확인할 수 없을 때도 쓸 수 없습니다. 본인 키나 로컬 에이전트는 쓸 수 있습니다.",
                       )}
                     </p>
+                  )}
+                  {llm.provider === "gemini" && !keySaved && !llm.apiKey.trim() && availability?.blocked === "age" && (
+                    <SharedModelNotice block="age" />
                   )}
                   <label className="field">
                     <span>

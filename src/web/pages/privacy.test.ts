@@ -74,6 +74,8 @@ it("says what the shared model never receives, in both languages", () => {
     "국가 코드와 IP 주소를 저장하지 않습니다",
     "최근 14일 안의 마지막 접속",
     "만 14세 이상만",
+    "만 18세 이상이라고 확인한 뒤에만",
+    "각 회사 약관의 나이 기준",
   ])
     expect(text("ko")).toContain(s);
   for (const s of [
@@ -82,6 +84,8 @@ it("says what the shared model never receives, in both languages", () => {
     "does not store this country code or your IP address",
     "last visit within the past 14 days",
     "14 or older",
+    "confirm that you are 18 or older",
+    "each provider’s age requirements",
   ])
     expect(text("en")).toContain(s);
   expect(text("ko") + text("en")).not.toContain("—");

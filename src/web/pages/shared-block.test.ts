@@ -128,3 +128,16 @@ it("shows the server's reason and the model settings when a private story is ref
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Refused by the server"));
   expect(screen.getByRole("alert").querySelector("a")!.getAttribute("href")).toBe("/settings?tab=model");
 });
+
+it("asks once for the 18+ check and keeps generation off until then", async () => {
+  open({ judgments: [judgment], drafts: [draft] }, "age");
+  expect(screen.getByText(/공유 모델은 만 18세 이상만/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "본인 AI 키 넣기" }).getAttribute("href")).toBe("/settings?tab=model");
+  post.mockRejectedValueOnce(new ApiError("down", 503));
+  fireEvent.click(button("만 18세 이상입니다"));
+  expect((await screen.findByRole("alert")).textContent).toContain("저장하지 못했습니다");
+  post.mockResolvedValueOnce({});
+  fireEvent.click(button("만 18세 이상입니다"));
+  await waitFor(() => expect(post).toHaveBeenLastCalledWith("/shared-model/adult", { confirmed: true }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
