@@ -471,12 +471,22 @@ export function withoutFalseFirstClaims(reasoning: string, releaseCount: number 
 }
 
 /** 판단 자료에는 남의 도구나 글이 없다. 그런데도 "비슷한 도구가 이미 많다"고 쓰는 문장. 지침으로 막으면 새로움 점수까지 올라가서(2026-12-28 20번 중 18번) 문장만 지운다. */
-const SIMILAR_TOOLS = /(?:유사|비슷)한\s(?:[가-힣]+\s)?(?:도구|프로젝트|스크립트|프로그램|서비스|앱|제품|라이브러리|솔루션|방법|방식)|\b(?:similar|comparable|competing)\s(?:[\w-]+\s)?(?:tools?|projects?|scripts?|apps?|librar(?:y|ies)|utilit(?:y|ies)|solutions?|products?|services?)\b/i;
-const ALREADY_THERE = /이미|많|다수|흔|널리|존재|넘쳐|포화|비해|\b(?:already|many|numerous|common|widely|plenty|exists?|crowded|saturated|abundant)\b/i;
+const KO_SIMILAR = String.raw`(?:유사|비슷)한?\s(?:[\w가-힣-]+\s){0,2}?(?:도구|프로젝트|스크립트|프로그램|서비스|앱|제품|라이브러리|솔루션|방법|방식)(?:들)?`;
+const EN_SIMILAR = String.raw`(?:similar|comparable|competing)\s(?:[\w-]+\s){0,2}?(?:tools?|projects?|scripts?|apps?|librar(?:y|ies)|utilit(?:y|ies)|solutions?|products?|services?)\b`;
+const SIMILAR_TOOLS = new RegExp(String.raw`${KO_SIMILAR}|\b${EN_SIMILAR}`, "i");
+/** 비슷한 도구가 "이미 많다"거나 "그에 비해" 어떻다고 말할 때만. 그런 도구를 찾거나 쓰는 독자, 이미 알린 비슷한 변경을 말하는 문장은 둔다. */
+const UNSEEN_COMPARISON = new RegExp([
+  String.raw`${KO_SIMILAR}(?:이|가|은|는|도)?\s(?:(?:이미|매우|너무|아주|워낙|꽤|상당히|시중에|시장에)\s){0,2}(?:많(?!은\s)|다수|흔하|흔한|흔해|널리|존재|넘쳐|포화)`,
+  String.raw`(?:많은|다수의|수많은|흔한|널리 알려진)\s${KO_SIMILAR}`,
+  String.raw`${KO_SIMILAR}(?:에 비해|[와과] 비교)`,
+  String.raw`\b(?:many|numerous|plenty of|countless|abundant|several)\s(?:[\w-]+\s)?${EN_SIMILAR}`,
+  String.raw`\b${EN_SIMILAR}\s(?:(?:already|also|widely)\s)?(?:exists?\b|(?:is|are)\s(?:already\s)?(?:very\s)?(?:common|widely|abundant|numerous|plentiful|available))`,
+  String.raw`\bcompared\s(?:to|with)\s(?:[\w-]+\s)?${EN_SIMILAR}`,
+].join("|"), "i");
 
 export function withoutUnseenComparisons(reasoning: string, material: string): string {
-  if (!SIMILAR_TOOLS.test(reasoning) || SIMILAR_TOOLS.test(material)) return reasoning;
-  const kept = reasoning.split(/(?<=[.!?。]|다\.)\s+/).filter((sentence) => !(SIMILAR_TOOLS.test(sentence) && ALREADY_THERE.test(sentence)));
+  if (!UNSEEN_COMPARISON.test(reasoning) || SIMILAR_TOOLS.test(material)) return reasoning;
+  const kept = reasoning.split(/(?<=[.!?。]|다\.)\s+/).filter((sentence) => !UNSEEN_COMPARISON.test(sentence));
   return kept.join(" ").trim();
 }
 

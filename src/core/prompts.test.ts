@@ -144,7 +144,19 @@ describe("work the maintainers did", () => {
       expect(withoutUnseenComparisons(`${first} ${claim}`, "비슷한 도구와 달리 폴더를 만듭니다.")).toBe(`${first} ${claim}`);
     }
     expect(withoutUnseenComparisons("It runs today. Many similar CLI tools already exist.", "bare facts")).toBe("It runs today.");
-    for (const fine of ["비슷한 변경을 이미 알렸습니다.", "비슷한 도구를 찾는 사람에게 맞습니다.", "It suits readers of similar tools."]) expect(withoutUnseenComparisons(fine, "bare facts")).toBe(fine);
+    for (const claim of ["유사한 CLI 도구가 이미 많습니다.", "유사 도구가 이미 존재합니다.", "Many similar open-source CLI tools already exist.", "Similar tools are already common.", "It adds little compared to similar tools."]) expect(withoutUnseenComparisons(`${first} ${claim}`, "bare facts")).toBe(first);
+    for (const fine of [
+      "비슷한 변경을 이미 알렸습니다.",
+      "비슷한 도구를 찾는 사람에게 맞습니다.",
+      "비슷한 도구를 찾는 많은 개발자에게 유용합니다.",
+      "비슷한 도구가 필요한 많은 개발자에게 맞습니다.",
+      "지난 30일에 비슷한 서비스 변경을 이미 알렸습니다.",
+      "비슷한 프로젝트를 준비해 온 개발자에게 맞습니다.",
+      "비슷한 서비스를 운영하며 흔적을 추적하는 사람에게 맞습니다.",
+      "It suits readers of similar tools.",
+      "Developers who already use similar tools can switch in a minute.",
+      "A similar project update was already published last week.",
+    ]) expect(withoutUnseenComparisons(fine, "bare facts")).toBe(fine);
   });
 });
 

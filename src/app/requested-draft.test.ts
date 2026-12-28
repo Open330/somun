@@ -179,3 +179,10 @@ it("keeps the score but drops a judgment sentence about similar tools that nothi
   expect(saved.reasoning).toBe("작은 수정입니다.");
   expect(saved.scores).toMatchObject({ runnable: 1, novelty: 1, audience: 1 });
 });
+
+it("says why the reason is missing when its only sentence was about unseen tools", async () => {
+  vi.mocked(runLlm).mockImplementation(async (_config, _prompt, kind) => output(kind === "digest" ? { highlights, limitations: [] } : { scores: { runnable: 1, numbers: 0, lesson: 0, novelty: 1, audience: 1 }, reasoning: "작은 수정이며 유사한 도구가 이미 많아 알릴 가치가 낮습니다.", suggestedChannels: [], angle: "" }));
+  await request("/api/candidates/judge", { ids: [cid] });
+  await run();
+  expect(ctx.db.select().from(schema.judgments).get()!.reasoning).toMatch(/자료에서 확인되지 않아 지웠습니다|could not be confirmed/);
+});
