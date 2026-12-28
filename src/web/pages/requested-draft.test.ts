@@ -156,7 +156,8 @@ it.each([
 it.each([
   ["a requested draft", undefined, 1, false],
   ["no draft", undefined, 0, true],
-  ["an archived story", "drop", 1, true],
+  ["a restored story with a draft", "drop", 1, false],
+  ["a restored story without a draft", "drop", 0, true],
 ])("offers to write anyway only when needed: low score with %s", (_name, overriddenDecision, count, offered) => {
   resources.set("/candidates/1", {
     candidate: { ...candidate, status: "drafted" },
@@ -212,4 +213,11 @@ it.each([
   } finally {
     setLocale("ko");
   }
+});
+
+it("shows a restored story in the same state as before it was archived", () => {
+  const story = { status: "judged", evidence: { ...evidence, highlightsAt: 1 }, latestJudgmentId: 1 };
+  const stage = (overriddenDecision?: string) => stageOf({ ...story, judgment: { ...low, overriddenDecision } } as never);
+  expect(stage("drop")).toEqual(stage());
+  expect(stage("drop").key).toBe("ask");
 });

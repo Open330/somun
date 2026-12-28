@@ -15,6 +15,7 @@ import {
   Meter,
   Skeleton,
   StageChip,
+  activeOverride,
   Toast,
   fmtDate,
   stageOf,
@@ -154,12 +155,11 @@ export default function Candidate() {
   const isBlog = blogHost(c.repo) !== undefined;
   const reasoning = j?.reasoning,
     angle = j?.angle;
-  const decision = j?.overriddenDecision ?? j?.decision;
-  // 복원해도 보관했던 기록은 판단에 남는다. 되돌린 글감을 아직 보관 중이라고 적지 않는다.
-  const shownOverride = j?.overriddenDecision === "drop" && c.status !== "dropped" ? undefined : j?.overriddenDecision;
+  const override = activeOverride(c.status, j);
+  const decision = override ?? j?.decision;
   // 점수가 기준보다 낮아도 직접 시킨 초안은 이미 있다. 그 옆에 "그래도 초안 쓰기"를 두면 초안이 아직 없는 것처럼 보인다.
   const lowScoreDraft = Boolean(
-    j && !j.overriddenDecision && ["ask", "defer"].includes(j.decision) && data.drafts.some((draft) => draft.status !== "dropped"),
+    j && !override && ["ask", "defer"].includes(j.decision) && data.drafts.some((draft) => draft.status !== "dropped"),
   );
   // 서버가 거절할 초안 버튼은 보이지 않는다. 소개 글은 변경이 없어도 쓸 수 있다.
   const nothingNew = Boolean(data.nothingToAnnounce);
@@ -385,12 +385,12 @@ export default function Candidate() {
               <span className="small muted">
                 {t("합 {total} · {decision} · 기준 초안 {draft} / 보류 {defer}", {
                   total: j.total,
-                  decision: decisionLabel(shownOverride ?? j.decision),
+                  decision: decisionLabel(override ?? j.decision),
                   draft: settings?.draftThreshold ?? 6,
                   defer: settings?.deferThreshold ?? 4,
                 })}
                 {j.purpose === "introduction" ? ` · ${t("소개 기준(실행·새로움·청중)")}` : ""}
-                {shownOverride ? ` · ${t("수동 {decision}", { decision: decisionLabel(shownOverride) })}` : ""}
+                {override ? ` · ${t("수동 {decision}", { decision: decisionLabel(override) })}` : ""}
               </span>
             </div>
             {nothingNew && !preparing && j.purpose !== "introduction" && !data.drafts.length && (
