@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { enabledTargets, channelSpec, targetKey, type Channel } from "@core/channels";
 import { DEFAULT_DRAFT_MODEL } from "@core/models";
 import { voicePreset } from "@core/voice";
-import type { CandidateDetail, Draft, JobProgress, KeyStatus, ModelAvailability, SettingsView } from "@shared/types";
+import type { CandidateDetail, Draft, JobProgress, Judgment, KeyStatus, ModelAvailability, SettingsView } from "@shared/types";
 import {
   channelLabel,
   typeLabel,
@@ -15,6 +15,7 @@ import {
   Meter,
   Skeleton,
   StageChip,
+  activeOverride,
   Toast,
   fmtDate,
   stageOf,
@@ -33,6 +34,9 @@ import LaunchCheckBlock from "./candidate/LaunchCheckBlock";
 import NotFound from "./NotFound";
 import { blogHost, sourceLabel } from "@shared/blog";
 import { t } from "../i18n";
+
+const decisionLabel = (decision: Judgment["decision"] | NonNullable<Judgment["overriddenDecision"]>) =>
+  decision === "drop" ? t("보관") : decision === "draft" ? t("초안") : decision === "defer" ? t("보류") : t("추가 근거 필요");
 
 /**
  * 글감 하나.
@@ -151,10 +155,11 @@ export default function Candidate() {
   const isBlog = blogHost(c.repo) !== undefined;
   const reasoning = j?.reasoning,
     angle = j?.angle;
-  const decision = j?.overriddenDecision ?? j?.decision;
+  const override = activeOverride(c.status, j);
+  const decision = override ?? j?.decision;
   // 점수가 기준보다 낮아도 직접 시킨 초안은 이미 있다. 그 옆에 "그래도 초안 쓰기"를 두면 초안이 아직 없는 것처럼 보인다.
   const lowScoreDraft = Boolean(
-    j && !j.overriddenDecision && ["ask", "defer"].includes(j.decision) && data.drafts.some((draft) => draft.status !== "dropped"),
+    j && !override && ["ask", "defer"].includes(j.decision) && data.drafts.some((draft) => draft.status !== "dropped"),
   );
   // 서버가 거절할 초안 버튼은 보이지 않는다. 소개 글은 변경이 없어도 쓸 수 있다.
   const nothingNew = Boolean(data.nothingToAnnounce);
@@ -380,12 +385,12 @@ export default function Candidate() {
               <span className="small muted">
                 {t("합 {total} · {decision} · 기준 초안 {draft} / 보류 {defer}", {
                   total: j.total,
-                  decision: decision === "draft" ? t("초안") : decision === "defer" ? t("보류") : t("추가 근거 필요"),
+                  decision: decisionLabel(override ?? j.decision),
                   draft: settings?.draftThreshold ?? 6,
                   defer: settings?.deferThreshold ?? 4,
                 })}
                 {j.purpose === "introduction" ? ` · ${t("소개 기준(실행·새로움·청중)")}` : ""}
-                {j.overriddenDecision ? ` · ${t("수동")} ${j.overriddenDecision}` : ""}
+                {override ? ` · ${t("수동 {decision}", { decision: decisionLabel(override) })}` : ""}
               </span>
             </div>
             {nothingNew && !preparing && j.purpose !== "introduction" && !data.drafts.length && (

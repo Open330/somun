@@ -139,6 +139,10 @@ export function relTime(ts: number): string {
   return t("{n}일 전", { n: Math.floor(s / 86400) });
 }
 
+/** 지금 유효한 사용자의 결정. 복원해도 보관했던 기록은 판단에 남으므로, 되돌린 글감에서는 없던 것으로 본다. */
+export const activeOverride = (status: Candidate["status"], judgment?: Judgment | null) =>
+  judgment?.overriddenDecision === "drop" && status !== "dropped" ? undefined : judgment?.overriddenDecision;
+
 /** 후보의 한 가지 상태. 배지 하나로 끝낸다. */
 export type Stage = {
   key: "review" | "fresh" | "working" | "deferred" | "ask" | "published" | "dropped";
@@ -150,7 +154,7 @@ export function stageOf(
   c: Pick<Candidate, "status" | "evidence" | "latestJudgmentId"> & { judgment?: Judgment | null; unpublishedDraftCount?: number },
   preparing = false,
 ): Stage {
-  if (c.status === "dropped") return { key: "dropped", label: t("버림"), tone: "bad" };
+  if (c.status === "dropped") return { key: "dropped", label: t("보관"), tone: "bad" };
   if (c.unpublishedDraftCount && c.status !== "deferred") return { key: "review", label: t("검수 대기"), tone: "ok" };
   if (c.status === "published") return { key: "published", label: t("발행됨"), tone: "ok" };
   if (c.status === "drafted") return { key: "review", label: t("검수 대기"), tone: "ok" };
@@ -160,7 +164,7 @@ export function stageOf(
   // 수동 모드에서는 새 후보가 판단 없이 쌓인다. 판단이 시작되면 highlights가 생기며 "처리 중"으로 넘어간다.
   if (!c.evidence.highlightsAt) return { key: "fresh", label: t("새 글감"), tone: "" };
   if (!c.latestJudgmentId) return { key: "working", label: t("판단 결과 없음"), tone: "warn" };
-  const d = c.judgment?.overriddenDecision ?? c.judgment?.decision;
+  const d = activeOverride(c.status, c.judgment) ?? c.judgment?.decision;
   if (d === "ask") return { key: "ask", label: t("추가 근거 필요"), tone: "" };
   return { key: "working", label: t("초안 없음"), tone: "warn" };
 }
