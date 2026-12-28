@@ -539,8 +539,9 @@ export const en: Record<string, string> = {
   "프로젝트 배경과 문체 참고": "Project background and voice reference",
   "무엇이 달라졌나": "What changed",
   "다이제스트를 만드는 중입니다.": "Building the digest.",
-  "초안 만들기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.":
-    "When you create drafts, the changes in this candidate are summarized first.",
+  "초안 쓰기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.": "Choose Write draft to summarize what changed first.",
+  "자료를 정리했지만 알릴 만한 변경을 찾지 못했습니다.": "We went through the material but found no change worth announcing.",
+  "글을 정리했지만 알릴 만한 요점을 찾지 못했습니다.": "We went through the post but found no key point worth sharing.",
   "원자료에서 확인하지 못해 뺀 요약 {n}개":
     "{n} {n|summary|summaries} dropped because {n|it|they} couldn't be verified in the raw material",
   "요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다. 맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적은 뒤 다시 분석해 주세요.":

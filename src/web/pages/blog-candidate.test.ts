@@ -85,6 +85,22 @@ it.each([true, false])("keeps product and repository wording off a blog post (dr
   if (existing) expect(screen.getByRole("link", { name: "블로그 글 열기 ↗" })).toHaveProperty("href", "https://blog.test/p/1");
 });
 
+it.each([
+  ["blog:blog.test", "blog", "글의 요점을 먼저 정리합니다", "알릴 만한 요점을 찾지 못했습니다"],
+  ["a/b", "release", "변경 내용을 먼저 정리합니다", "알릴 만한 변경을 찾지 못했습니다"],
+])("says %s was already gone through instead of promising to summarize it", (repo, type, before, after) => {
+  const open = (highlightsAt?: number) => {
+    const story = { ...candidate, repo, type, evidence: { ...evidence, repo, highlights: [], highlightsAt } };
+    resources.set("/candidates/1", { candidate: story, judgments: [], drafts: [], publications: [], told: [], consistency: [] });
+    const text = show(createElement(Candidate), "/c/1", "/c/:id").container.textContent;
+    cleanup();
+    return text;
+  };
+  expect(open()).toContain(`초안 쓰기를 누르면 ${type === "blog" ? "" : "이 글감의 "}${before}`);
+  expect(open(1)).toContain(after);
+  expect(open(1)).not.toContain(before);
+});
+
 it("tells someone with only a blog what to do about an empty feed, without repository advice", () => {
   resources.set("/candidates", []);
   resources.set("/sources", [{ id: 1, kind: "blog", targets: ["https://blog.test/feed.xml"], enabled: true, lastPolledAt: 5 }]);

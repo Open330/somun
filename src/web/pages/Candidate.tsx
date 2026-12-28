@@ -547,9 +547,13 @@ export default function Candidate() {
               <p className="small muted m-0">
                 {stage.busy
                   ? t("다이제스트를 만드는 중입니다.")
-                  : isBlog
-                    ? t("초안 쓰기를 누르면 글의 요점을 먼저 정리합니다.")
-                    : t("초안 만들기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.")}
+                  : e.highlightsAt
+                    ? isBlog
+                      ? t("글을 정리했지만 알릴 만한 요점을 찾지 못했습니다.")
+                      : t("자료를 정리했지만 알릴 만한 변경을 찾지 못했습니다.")
+                    : isBlog
+                      ? t("초안 쓰기를 누르면 글의 요점을 먼저 정리합니다.")
+                      : t("초안 쓰기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.")}
               </p>
             )}
             {e.unverifiedHighlights?.length ? (
