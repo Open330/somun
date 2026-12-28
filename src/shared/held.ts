@@ -3,7 +3,9 @@ export const RESERVED_REASON = ["같은 저장소의 다른 글감이 소개 초
 export const HELD_REASON = ["같은 저장소의 다른 글감에 소개 초안이 이미 있습니다. 그 초안을 먼저 확인해 주세요. 이 글감으로도 쓰려면 글감을 열어 ‘그래도 초안 쓰기’를 눌러 주세요.", "Another story from this repository already has an introduction draft. Check that draft first. To write from this story too, open it and choose “Write draft anyway”."] as const;
 /** 사용자가 직접 눌렀는데 소개를 맡은 초안이 아직 쓰이는 중일 수 있을 때. "자동으로"라고 하지 않고 다음에 할 일을 알린다. */
 export const ASKED_RESERVED_REASON = ["같은 저장소의 다른 글감이 소개 초안을 맡고 있습니다. 그 초안을 먼저 확인해 주세요. 이 글감으로도 쓰려면 글감을 열어 ‘그래도 초안 쓰기’를 눌러 주세요.", "Another story from this repository is handling the introduction draft. Check that draft first. To write from this story too, open it and choose “Write draft anyway”."] as const;
-const HELD = new Set<string>([...RESERVED_REASON, ...HELD_REASON, ...ASKED_RESERVED_REASON]);
+/** 위와 같지만 점수가 기준을 넘은 글감. 이때 글감 화면에는 ‘그래도 초안 쓰기’가 없고 ‘초안 쓰기’만 있다. */
+export const ASKED_RESERVED_READY_REASON = ["같은 저장소의 다른 글감이 소개 초안을 맡고 있습니다. 그 초안을 먼저 확인해 주세요. 이 글감으로도 쓰려면 글감을 열어 ‘초안 쓰기’를 눌러 주세요.", "Another story from this repository is handling the introduction draft. Check that draft first. To write from this story too, open it and choose “Write draft”."] as const;
+const HELD = new Set<string>([...RESERVED_REASON, ...HELD_REASON, ...ASKED_RESERVED_REASON, ...ASKED_RESERVED_READY_REASON]);
 
 /** 목록에 보일 판단 이유 한 줄. 초안이 이미 있으면 "초안을 쓰지 않은 이유"는 건너뛴다. */
 export function reasonLine(reasoning: string | undefined, hasDraft: boolean): string {
