@@ -46,9 +46,9 @@ export function draftIssues(ctx: AppContext, ownerId: string, job: DraftJob, jso
   const purpose = draftPurposeOf(null, job.user);
   if (!d.body) return null;
   // 저장할 때 바로잡을 글 주소는 다시 쓰게 하지 않는다.
-  d.body = withPostLink(ctx, ownerId, job.candidateId, d.body, instructionOf(job.user, job));
-  // 원문을 그대로 옮기는 발췌(adapted가 아님)는 문장을 바꿀 수 없으므로 말투 규칙을 보정 대상으로 삼지 않는다. 경고는 초안 린트에 남는다.
   const verbatim = Boolean(job.sourceExcerpt && !job.sourceExcerpt.adapted);
+  d.body = withPostLink(ctx, ownerId, job.candidateId, d.body, instructionOf(job.user, job), verbatim ? undefined : channel);
+  // 원문을 그대로 옮기는 발췌(adapted가 아님)는 문장을 바꿀 수 없으므로 말투 규칙을 보정 대상으로 삼지 않는다. 경고는 초안 린트에 남는다.
   const issues = lintDraftFor(ctx, ownerId, job.candidateId, channel, d.title, d.body, purpose, { language: job.lang, editorInstruction: instructionOf(job.user, job), approvedLine: job.approvedLine }).filter((l) => !l.ok && REPAIRABLE.has(l.rule) && !(verbatim && HUMAN_VOICE_RULES.has(l.rule)));
   if (job.sourceExcerpt?.adapted) issues.push(...adaptedSourceIssues(d.body, (json as { sourceBody: string }).sourceBody));
   // A pending editing step, not an automatically detected semantic defect.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkOnOwnLine, trackLinks, trackLinksWithin } from "./links.js";
+import { linkAndTagsApart, linkOnOwnLine, trackLinks, trackLinksWithin } from "./links.js";
 import { postLength } from "./post-length.js";
 
 describe("trackLinks", () => {
@@ -97,6 +97,11 @@ describe("linkOnOwnLine", () => {
     expect(linkOnOwnLine(`원격 캐시를 끄고 배포를 줄였습니다. 빌드 기기가 한 대일 때만 통합니다. ${url}`)).toBe(`원격 캐시를 끄고 배포를 줄였습니다. 빌드 기기가 한 대일 때만 통합니다.\n\n${url}`);
     expect(linkOnOwnLine(`Failed webhooks are retried twice instead of ten times ${url}\n`)).toBe(`Failed webhooks are retried twice instead of ten times\n\n${url}`);
   });
+  it("moves the whole sentence when the link belongs to it", () => {
+    const text = "Failed webhooks are retried twice.";
+    for (const tail of [`Read the full story at ${url}.`, `Check out ${url}`, `자세한 과정은 ${url}`, `hookline ${url}`]) expect(linkOnOwnLine(`${text} ${tail}`)).toBe(`${text}\n\n${tail}`);
+    expect(linkOnOwnLine(`Failed webhooks are now retried twice, as described at ${url}.`)).toBe(`Failed webhooks are now retried twice, as described at ${url}.`);
+  });
   it.each([
     `원격 캐시를 끄고 배포를 줄였습니다.\n\n${url}`,
     `원격 캐시를 끄고 배포를 줄인 과정을 적었습니다. 원문: ${url}`,
@@ -105,4 +110,19 @@ describe("linkOnOwnLine", () => {
     `원격 캐시를 끄고 배포를 줄인 과정입니다 https://a.example 그리고 ${url}`,
     "링크가 없는 글입니다.",
   ])("leaves %s", (body) => expect(linkOnOwnLine(body)).toBe(body));
+});
+
+describe("linkAndTagsApart", () => {
+  const url = "https://github.com/syn/tool", text = "tool에서 장보기 목록을 CSV 파일로 내보낼 수 있습니다.";
+  it("puts the link and the hashtags after it in their own paragraphs", () => {
+    expect(linkAndTagsApart(`${text} ${url}`)).toBe(`${text}\n\n${url}`);
+    expect(linkAndTagsApart(`${text} ${url} #tool #TypeScript\n`)).toBe(`${text}\n\n${url}\n\n#tool #TypeScript`);
+    expect(linkAndTagsApart(`${text} ${url}#usage #tool`)).toBe(`${text}\n\n${url}#usage\n\n#tool`);
+    expect(linkAndTagsApart(`${text}\n\n${url} #tool`)).toBe(`${text}\n\n${url}\n\n#tool`);
+  });
+  it("gives a last sentence with the link inside its own paragraph", () => {
+    for (const tail of [`Check ${url} for details.`, `자세한 내용은 ${url} 에서 확인할 수 있습니다.`, `Check out the project at ${url}.`]) expect(linkAndTagsApart(`${text} ${tail}`)).toBe(`${text}\n\n${tail}`);
+    expect(linkAndTagsApart(`${text} Check out ${url} #tool`)).toBe(`${text}\n\nCheck out ${url}\n\n#tool`);
+  });
+  it.each([`${text}\n\n${url}\n\n#tool`, `${text}\n\n${url}`, `자세한 내용은 ${url} 에서 확인할 수 있습니다.`, `Compare ${url} with https://a.dev #tool`, text, "", `${"문단입니다.\n\n".repeat(6)}${text} ${url}`])("leaves %j", (body) => expect(linkAndTagsApart(body)).toBe(body));
 });
