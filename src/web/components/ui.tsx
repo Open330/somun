@@ -382,12 +382,16 @@ export function Skeleton({ rows = 3 }: { rows?: number }) {
 /** 더 보기 메뉴. 열면 첫 항목에 초점, 위·아래 화살표로 이동, Esc로 닫고 버튼으로 초점을 돌린다. */
 export function Menu({
   items,
+  subject,
 }: {
+  /** 메뉴가 다루는 것의 현재 상태. 바뀌면 앞선 실패 이유는 지난 일이므로 지운다. */
+  subject?: string | number;
   items: { label: string; onClick: () => unknown; danger?: boolean; disabled?: boolean; title?: string }[];
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => setError(null), [subject]);
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {

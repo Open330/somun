@@ -129,13 +129,44 @@ export function fixPostLink(body: string, address: string): string {
   return body.split("\n").map((line) => (line.trim() === links[0] ? post : line)).join("\n");
 }
 
+/** 뒤에 올 링크가 있어야 말이 되는 끝말. 링크만 떼면 "…the project at"처럼 끊긴다. */
+const NEEDS_LINK = /(?:^|\s)(?:at|on|in|to|from|via|out|of|for|by|with|is|see|visit|check|read|the|and|or)$|[가-힣](?:은|는|을|를|에|에서|의|으로)$/i;
+
+/** 마지막 문장이 시작하는 자리. 앞에 끝난 문장이 없으면 -1. */
+function lastSentenceStart(line: string): number {
+  const ends = [...line.matchAll(/(?<!\b(?:e\.g|i\.e|vs|etc))[.!?。！？]["”’')]?[ \t]+(?=\S)/gi)], end = ends[ends.length - 1];
+  return end ? end.index + end[0].length : -1;
+}
+
 /**
  * 마지막 문장 뒤에 붙여 쓴 링크를 다음 단락으로 내린다. 모델은 글 주소를 문장 끝에 이어 쓰는 때가 많은데, 그러면 읽기 어렵고
  * 위의 주소 바로잡기(줄에 링크만 있을 때)도 걸리지 않는다. 링크를 가리키는 이름표("원문: https://…")나 목록 줄은 그대로 둔다.
+ * 링크가 문장의 일부면("Check out the project at https://…") 그 문장째 내리고, 앞에 다른 문장이 없으면 그대로 둔다.
  */
 export function linkOnOwnLine(body: string): string {
   if ((body.match(/https?:\/\//gi) ?? []).length !== 1) return body;
-  const lines = body.trimEnd().split("\n"), m = /^(.*\S)[ \t]+(https?:\/\/\S+)$/i.exec(lines[lines.length - 1]);
+  const lines = body.trimEnd().split("\n"), last = lines[lines.length - 1], m = /^(.*\S)[ \t]+(https?:\/\/\S+)$/i.exec(last);
   if (!m || /^\s*(?:[-*•#>]|\d+[.)])/.test(m[1]) || /[^\p{L}\p{N}.!?。！？"”’')%]$/u.test(m[1]) || m[1].length < 20) return body;
+  const start = lastSentenceStart(last), lead = m[1].slice(Math.max(start, 0));
+  // 앞이 끝난 문장이면 lead는 비어 있다(문장 끝 뒤가 바로 링크).
+  const part = lead !== "" && !/[.!?。！？]["”’')]?$/.test(m[1]) && (/[.!?。！？]$/.test(m[2]) || NEEDS_LINK.test(m[1]) || (start > 0 && !/\s/.test(lead)));
+  if (part) return start > 0 ? [...lines.slice(0, -1), last.slice(0, start).trimEnd(), "", last.slice(start)].join("\n") : body;
   return [...lines.slice(0, -1), m[1], "", m[2]].join("\n");
+}
+
+/**
+ * LinkedIn은 문단을 나눠야 읽힌다. 마지막 문장 끝에 붙은 링크와 그 뒤 해시태그를 각각 따로 둔다. 링크가 마지막 문장 가운데 있으면 그 문장을 따로 둔다.
+ * 링크를 옮길 수 없거나 문단이 7개(LinkedIn 린트의 상한)를 넘게 되면 그대로 둔다.
+ */
+export function linkAndTagsApart(body: string): string {
+  const text = body.trimEnd(), tags = /(?<=https?:\/\/\S+)[ \t]+(#[^\s#]+(?:[ \t]+#[^\s#]+)*)$/i.exec(text);
+  const main = tags ? text.slice(0, tags.index) : text;
+  let apart = linkOnOwnLine(main);
+  if (apart === main && !/(?:^|\n)https?:\/\/\S+$/i.test(main)) {
+    const at = main.lastIndexOf("\n") + 1, line = main.slice(at), start = lastSentenceStart(line);
+    if (start < 20 || /^\s*(?:[-*•#>]|\d+[.)])/.test(line) || (main.match(/https?:\/\//gi) ?? []).length !== 1 || !/\s\(?https?:\/\/\S+[ \t]+\S/i.test(line.slice(start))) return body;
+    apart = `${main.slice(0, at)}${line.slice(0, start).trimEnd()}\n\n${line.slice(start)}`;
+  }
+  const out = tags ? `${apart}\n\n${tags[1]}` : apart;
+  return out === main || out.split(/\n\s*\n/).length > 7 ? body : out;
 }

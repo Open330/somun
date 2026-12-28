@@ -130,9 +130,22 @@ export function lengthInstruction(spec: Pick<ChannelSpec, "id" | "maxChars">): s
     : `Maximum ${spec.maxChars} characters.`;
 }
 
+/** 독자·말투·구성을 한국어로 적어 두면 영어를 골라도 한국어 글이 나온다(2026-12-28 합성 자료 첫 소개 20번 중 16번). */
+const LINKEDIN_IDENTITY_EN: ChannelIdentity = { audience: "colleagues who care about the job and its working context", purpose: "share what changed in the work and experience that the facts support", tone: "calm, specific description of the work", structure: "short hook → facts and their working context → a takeaway the facts support → link" };
+/** 업무 맥락과 시사점을 늘 요구하면 사실이 하나뿐인 변경에 없는 목적이나 쓰임을 채워 넣는다(2026-12-28 합성 자료 30번 중 4번). */
+const LINKEDIN_UPDATE = {
+  ko: "첫 문단: 프로젝트 이름과 바뀐 점을 담아 서술어로 끝나는 완전한 한 문장('기능 추가' 같은 제목으로 쓰지 않음) → 빈 줄 → Facts가 바로 이 변경에 대해 적은 전후 차이, 이유, 조건을 짧은 문단으로. 그런 사실이 없으면 이 문단은 생략 → 빈 줄 → 링크만 있는 마지막 문단. 제품 소개, 이 변경과 상관없는 한계, 쓰임이나 효과는 덧붙이지 않음",
+  en: "First paragraph: one complete sentence with the project name and what changed (not a heading such as 'New export feature') → blank line → a short paragraph with the before/after, reason or condition that Facts gives for this very change; omit this paragraph when Facts gives none → blank line → a last paragraph with only the link. Do not add a product introduction, a limitation unrelated to this change, or a use or benefit",
+};
+
 /** 소개는 변경 알림보다 맥락이 필요하다. 플랫폼 글자 수·링크 위치와 커스텀 프리셋은 보존한다. */
-export function draftChannelSpec(spec: ChannelSpec, purpose?: "introduction" | "update" | "retitle" | null): ChannelSpec {
+export function draftChannelSpec(spec: ChannelSpec, purpose?: "introduction" | "update" | "retitle" | null, lang = "ko"): ChannelSpec {
   if (purpose === "introduction" && spec.id === "show_gn") return showGnIntroduction(spec);
+  if (spec.id === "linkedin" && spec.identity) {
+    const ko = lang.toLowerCase().split("-")[0] === "ko";
+    const identity = ko ? spec.identity : LINKEDIN_IDENTITY_EN;
+    return ko && purpose !== "update" ? spec : { ...spec, identity: purpose === "update" ? { ...identity, structure: ko ? LINKEDIN_UPDATE.ko : LINKEDIN_UPDATE.en } : identity };
+  }
   if (purpose !== "introduction" || (spec.id !== "threads" && spec.id !== "x")) return spec;
   const threads = spec.id === "threads";
   const maxSentences = threads

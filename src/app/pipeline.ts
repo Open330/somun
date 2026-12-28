@@ -24,7 +24,7 @@ import { readmeOnlyIntroduction } from "../core/condition-review.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { blogHost } from "../shared/blog.js";
 import { ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, RESERVED_REASON } from "../shared/held.js";
-import { fixPostLink, linkOnOwnLine } from "../core/links.js";
+import { fixPostLink, linkAndTagsApart, linkOnOwnLine } from "../core/links.js";
 
 /**
  * LLM 파이프라인: 후보 new → digest(원자료→highlights) → judge(highlights만) → draft(채널별).
@@ -390,11 +390,12 @@ export function enqueueJob(ctx: AppContext, ownerId: string, kind: JobKind, cand
 }
 
 /** 초안 하나의 린트. 저장할 때와 생성 직후 보정할 때 같은 기준을 쓴다. */
-/** 블로그 글을 알리는 초안에서 모델이 틀리게 옮긴 글 주소를 바로잡고 문장 끝의 링크를 따로 둔다. 블로그 글이 아니거나 사용자가 편집을 지시했으면 그대로 둔다. */
-export function withPostLink(ctx: AppContext, ownerId: string, candidateId: number, body: string, editorInstruction?: string): string {
+/** 블로그 글을 알리는 초안에서 모델이 틀리게 옮긴 글 주소를 바로잡고 문장 끝의 링크를 따로 둔다. channel이 LinkedIn이면 블로그 글이 아니어도 링크와 해시태그를 따로 둔다. 그 밖의 글이거나 사용자가 편집을 지시했으면 그대로 둔다. */
+export function withPostLink(ctx: AppContext, ownerId: string, candidateId: number, body: string, editorInstruction?: string, channel?: Channel): string {
   if (editorInstruction?.trim()) return body;
   const c = getCandidateRow(ctx, ownerId, candidateId);
-  return blogHost(c.repo) === undefined ? body : fixPostLink(linkOnOwnLine(body), (c.evidence as Evidence).repoUrl ?? "");
+  const post = blogHost(c.repo) !== undefined, apart = channel === "linkedin" ? linkAndTagsApart(body) : post ? linkOnOwnLine(body) : body;
+  return !post ? apart : fixPostLink(apart, (c.evidence as Evidence).repoUrl ?? "");
 }
 
 export function lintDraftFor(ctx: AppContext, ownerId: string, candidateId: number, channel: Channel, title: string | undefined, body: string, purpose?: DraftPurpose | null, writing: { language?: string; editorInstruction?: string; readmeOnly?: boolean; /** 작업을 만들 때 요구한 승인 문장. 그 사이 프로필이 바뀌어도 모델에게 요구한 문장으로 검사한다. */ approvedLine?: string } = {}) {
@@ -494,7 +495,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   const origin = args.sourceExcerpt?.adapted ? { ...args.sourceExcerpt, sourceBody: excerpt!.sourceBody } : args.sourceExcerpt;
   const written = excerpt && !origin?.adapted ? excerpt.body : prepareIntroduction(excerpt?.body ?? String(r.body ?? "").trim(), { channel, language: lang, purpose: origin?.adapted ? "introduction" : args.draftPurpose, tone: spec.identity?.tone, editorInstruction: args.editorInstruction, bannedPhrases: settings.bannedPhrases, approved: args.editorInstruction?.trim() ? undefined : args.approvedLine });
   if (!written) throw new Error("empty draft body");
-  const body = withPostLink(ctx, ownerId, c.id, written, args.editorInstruction);
+  const body = withPostLink(ctx, ownerId, c.id, written, args.editorInstruction, excerpt && !origin?.adapted ? undefined : channel); // 원문 그대로 옮긴 발췌는 문단을 바꾸지 않는다.
   const adaptedIssues = origin?.adapted ? adaptedSourceIssues(body, origin.sourceBody) : [];
   const lint = [...lintDraftFor(ctx, ownerId, c.id, channel, title, body, args.draftPurpose, { language: lang, editorInstruction: args.editorInstruction, readmeOnly: args.sourceScope === "readme", approvedLine: args.approvedLine }), ...adaptedIssues];
   // Known mechanical failures must not create a new version. Human-review

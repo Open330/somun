@@ -491,7 +491,7 @@ export function withoutUnseenComparisons(reasoning: string, material: string): s
 }
 
 export function draftPrompt(c: CandidateLike, channel: Channel, lang: string, examples: { source: string; title?: string; body: string }[], angle?: string, opts: DraftOptions = {}): PromptSpec {
-  const spec = draftChannelSpec(opts.channelSpec ?? channelSpec(channel), opts.introduction ? "introduction" : "update");
+  const spec = draftChannelSpec(opts.channelSpec ?? channelSpec(channel), opts.introduction ? "introduction" : blogHost(c.evidence.repo) === undefined ? "update" : undefined, lang);
   // 일반 소개가 오래된 프로필의 구현 제공자를 현재 제품 사실로 재사용하지 않게 한다.
   // 저장된 프로필과 사실 검사 원문은 보존하고, 제공자 자체가 주제인 글에는 이 필터를 적용하지 않는다.
   const provider = /\b(?:OpenAI|Anthropic|Gemini|Claude|Bedrock|Vertex AI|Ollama)\b/i;

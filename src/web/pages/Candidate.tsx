@@ -312,6 +312,7 @@ export default function Candidate() {
               </button>
             )}
             <Menu
+              subject={`${c.status}:${j?.id ?? ""}:${j?.overriddenDecision ?? ""}`}
               items={[
                 {
                   label: busy === "judge" ? t("판단 중…") : t("다시 분석하기"),

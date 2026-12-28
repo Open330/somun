@@ -175,3 +175,15 @@ it("corrects only a few mistyped letters of the same address", () => {
   expect(ctx.db.select().from(schema.drafts).where(eq(schema.drafts.id, draftId!)).get()!.body).toContain("/posts/sqlit");
   expect(ctx.db.select().from(schema.drafts).where(eq(schema.drafts.id, draftId!)).get()!.body).not.toContain("/posts/sqlite");
 });
+
+it("puts the link of a LinkedIn draft about a repository in its own paragraph, unless the user gave an instruction", () => {
+  const url = "https://github.com/syn/tool", text = "tool에서 장보기 목록을 CSV 파일로 내보낼 수 있습니다.", body = `${text} ${url} #tool`;
+  ctx.db.update(schema.candidates).set({ repo: "syn/tool", evidence: evidence({ repo: "syn/tool", repoUrl: url }) as unknown as Record<string, unknown> }).where(eq(schema.candidates.id, id)).run();
+  const saved = (channel: Channel, editorInstruction?: string) => {
+    applyResult(ctx, "me", { kind: "draft", candidateId: id, channel, lang: "ko", model: "m", draftPurpose: "update", editorInstruction, result: { title: "", body } });
+    return ctx.db.select().from(schema.drafts).all().at(-1)!.body;
+  };
+  expect(saved("linkedin")).toBe(`${text}\n\n${url}\n\n#tool`);
+  expect(saved("linkedin", "한 문단으로 써 주세요")).toBe(body);
+  expect(saved("x")).toBe(body);
+});

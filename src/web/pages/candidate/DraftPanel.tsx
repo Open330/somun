@@ -565,6 +565,7 @@ export default function DraftPanel({
               </button>
             </div>
             <Menu
+              subject={displayed.id}
               items={[
                 ...(isBlog
                   ? []
