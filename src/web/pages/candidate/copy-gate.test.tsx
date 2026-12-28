@@ -103,5 +103,6 @@ it("shows a failure that appears above the button", async () => {
   show();
   fireEvent.click(screen.getByRole("button", { name: "원문 조건을 확인했습니다" }));
   const alert = await screen.findByRole("alert");
-  expect(seen).toHaveBeenLastCalledWith(alert);
+  // 알림이 그려진 뒤의 effect가 화면을 옮긴다. 느린 기기에서는 알림을 찾은 때보다 늦다.
+  await waitFor(() => expect(seen).toHaveBeenLastCalledWith(alert));
 });
