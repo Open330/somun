@@ -156,8 +156,13 @@ export type Example = { id: number; channel: Channel; lang: string; title?: stri
 
 export type KeyStatus = { label: string; todayCount: number; cap: number; cooldownUntil?: number; cooldownReason?: string; lastUsedAt?: number; lastQuotaId?: string };
 /** 현재 계정의 모델 이용 상태. 공유 키 식별자·사용량은 노출하지 않는다. */
+/** 서버 키(공유 모델)를 쓸 수 없는 이유. private: 비공개 저장소, unknown_repo: 공개 여부를 확인하지 못함, europe: EEA·영국·스위스 접속, unknown_region: 접속 국가를 확인하지 못함. */
+export type SharedBlock = "private" | "unknown_repo" | "europe" | "unknown_region";
+
 export type ModelAvailability = {
   mode: "shared" | "user" | "local" | "missing";
+  /** shared일 때만: 지금 접속한 지역에서는 공유 모델을 쓸 수 없다. 본인 키와 로컬 에이전트는 쓸 수 있다. */
+  blocked?: Extract<SharedBlock, "europe" | "unknown_region">;
   sharedUsage?: { used: number; limit: number | null; resetAt: number; pendingLimit: number };
   checkedAt: number;
   models: { purpose: "analysis" | "draft"; model: string; state: "ready" | "waiting" | "degraded" | "substituted" | "unknown" | "local" | "missing"; /** 최근 게이트웨이 응답을 관측한 시각. */ observedAt?: number; /** substituted: 최근 요청에 실제 응답한 모델. */ answeredBy?: string; retryAt?: number; /** degraded: 최근 실패한 HTTP 상태(예: 503). */ lastStatus?: number }[];
@@ -197,7 +202,7 @@ export type ProductRow = { repo: string; name: string; oneLinerKo?: string; oneL
 /** auto: 직접 수정한 칸의 자동 값. 되돌리면 이 값이 된다(모델이 채우지 않는 칸은 비어 있다). */
 export type RepoProfileView = { repo: string; profile: RepoProfile; editedFields: (keyof RepoProfile)[]; auto: Partial<RepoProfile>; model: string; updatedAt: number };
 
-export type CandidateDetail = { unpublishedDraftCount?: number; /** 최근 자료를 정리했지만 알릴 변경이 없다. 소개가 아닌 초안 요청은 거절된다. rewritable은 그래도 다시 쓸 수 있는 "채널:언어"(게시 전 소개 초안이 있는 곳). */ nothingToAnnounce?: { rewritable: string[] }; candidate: Candidate; judgments: Judgment[]; drafts: Draft[]; publications: Publication[]; signals: { id: number; kind: SignalKind; title: string; occurredAt: number }[]; profile?: RepoProfileView; told: { text: string; publishedAt?: number; publishedChannel?: string; candidateId?: number }[]; consistency: { channel: Channel; langs: string[]; onlyIn: { lang: string; numbers: string[] }[] }[] };
+export type CandidateDetail = { /** 공유 모델을 쓰는 계정에서, 이 글감의 저장소가 비공개로 확인되어 공유 모델로는 분석·초안을 만들 수 없다. 이미 만든 요약·초안은 그대로 보인다. */ sharedBlocked?: Extract<SharedBlock, "private">; unpublishedDraftCount?: number; /** 최근 자료를 정리했지만 알릴 변경이 없다. 소개가 아닌 초안 요청은 거절된다. rewritable은 그래도 다시 쓸 수 있는 "채널:언어"(게시 전 소개 초안이 있는 곳). */ nothingToAnnounce?: { rewritable: string[] }; candidate: Candidate; judgments: Judgment[]; drafts: Draft[]; publications: Publication[]; signals: { id: number; kind: SignalKind; title: string; occurredAt: number }[]; profile?: RepoProfileView; told: { text: string; publishedAt?: number; publishedChannel?: string; candidateId?: number }[]; consistency: { channel: Channel; langs: string[]; onlyIn: { lang: string; numbers: string[] }[] }[] };
 
 /** SSE 이벤트: 어느 자원이 바뀌었는지만. 화면은 다시 fetch한다. */
 export type ChangeEvent = { resource: "candidates" | "drafts" | "publications" | "settings" | "sources" | "examples" | "keys" | "jobs" | "reviews"; id?: number };
