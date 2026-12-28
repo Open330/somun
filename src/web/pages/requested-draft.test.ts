@@ -93,6 +93,9 @@ it("stays busy from the press until the job list shows the new job, even if the 
   // 실패하면 다시 누를 수 있다.
   set("/jobs/status", [{ ...job("digest", "failed"), id: 7 }]);
   expect(press()?.textContent).toBe("초안 준비");
+  // 끝난 작업이 목록에서 빠져도 다시 "준비 중"이 되지 않는다.
+  set("/jobs/status", []);
+  expect(press()?.textContent).toBe("초안 준비");
 });
 
 it("gives the button back when the job list cannot be read", async () => {

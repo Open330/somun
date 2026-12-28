@@ -90,6 +90,16 @@ export default function Inbox() {
       }
     return ids;
   }, [jobs, jobsError, asked]);
+  // 한 번 목록에 나왔으면 그 뒤로는 목록만 믿는다. 끝난 작업은 나중에 목록에서 빠질 수 있다.
+  useEffect(() => {
+    const seen = (id: number, queued?: number) => queued !== undefined && jobs?.some((j) => j.candidateId === id && j.id >= queued);
+    if (Object.entries(asked).some(([id, { queued }]) => seen(Number(id), queued)))
+      setAsked((before) =>
+        Object.fromEntries(
+          Object.entries(before).map(([id, from]) => [id, seen(Number(id), from.queued) ? { ...from, queued: undefined } : from]),
+        ),
+      );
+  }, [jobs, asked]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{
     text: string;
