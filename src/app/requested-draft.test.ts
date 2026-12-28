@@ -170,3 +170,12 @@ it("skips the reason for not writing once a draft exists", () => {
   }
   expect([reasonLine("Useful.\nMore", true), reasonLine(undefined, true)]).toEqual(["Useful.", ""]);
 });
+
+it("keeps the score but drops a judgment sentence about similar tools that nothing in the material shows", async () => {
+  vi.mocked(runLlm).mockImplementation(async (_config, _prompt, kind) => output(kind === "digest" ? { highlights, limitations: [] } : { scores: { runnable: 1, numbers: 0, lesson: 0, novelty: 1, audience: 1 }, reasoning: "작은 수정입니다. 이미 유사한 도구가 많아 관심을 끌기 어렵습니다.", suggestedChannels: [], angle: "" }));
+  await request("/api/candidates/judge", { ids: [cid] });
+  await run();
+  const saved = ctx.db.select().from(schema.judgments).get()!;
+  expect(saved.reasoning).toBe("작은 수정입니다.");
+  expect(saved.scores).toMatchObject({ runnable: 1, novelty: 1, audience: 1 });
+});

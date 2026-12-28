@@ -8,7 +8,7 @@ import { prepareIntroduction } from "../core/introduction-edit.js";
 import { channelSpec, knownChannel, enabledTargets, submittedTitle, type Channel } from "../core/channels.js";
 import { draftLintFacts, lintDraft, unsupportedNumbers } from "../core/lint.js";
 import { retitlePrompt } from "../core/retitle.js";
-import { DIGEST_REVISION, digestGroundingFromPrompt, digestPrompt, draftPrompt, groundingText, judgePrompt, withoutFalseFirstClaims, type PromptSpec } from "../core/prompts.js";
+import { DIGEST_REVISION, digestGroundingFromPrompt, digestPrompt, draftPrompt, groundingText, judgePrompt, withoutFalseFirstClaims, withoutUnseenComparisons, type PromptSpec } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
 import type { Decision, DraftPurpose, Evidence, GenerationKind, GenerationPlan, JobKind, SourceExcerptOrigin } from "../shared/types.js";
 import { getCandidateRow, recentOverrides, recentPublishedTitles } from "./candidates.js";
@@ -460,7 +460,8 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     const decision: Decision = noChanges ? "ask" : total >= settings.draftThreshold ? "draft" : total >= settings.deferThreshold ? "defer" : "ask";
     const targets = enabledTargets(settings.channelLangs, settings.customChannels);
     const suggested = (Array.isArray(r.suggestedChannels) ? r.suggestedChannels : []).filter((ch): ch is Channel => targets.some((t) => t.channel === ch));
-    const reasoningText = titleOnly && noChanges ? say(localeOf(ctx, ownerId), "블로그 피드에 제목만 있고 글 내용이 없어 초안을 자동으로 쓰지 않았습니다. 제목만으로도 쓰려면 ‘그래도 초안 쓰기’를 누르고, 내용은 원문과 비교해 주세요.", "The blog feed has only the title, not the text, so no draft was written automatically. To write from the title anyway, choose “Write draft anyway” and compare it with the post.") : noChanges ? say(localeOf(ctx, ownerId), "요약에서 알릴 만한 변경 근거를 찾지 못했습니다. 변경 내용이 있는 소스를 추가한 뒤 다시 분석해 주세요.", "The digest found no change worth announcing. Add a source with real changes and analyze again.") : withoutFalseFirstClaims(String(r.reasoning ?? ""), ev.releaseCount);
+    const material = [groundingText({ title: c.title, type: c.type, evidence: ev }, getProfile(ctx, ownerId, c.repo)?.profile), args.promptText ?? ""].join("\n");
+    const reasoningText = titleOnly && noChanges ? say(localeOf(ctx, ownerId), "블로그 피드에 제목만 있고 글 내용이 없어 초안을 자동으로 쓰지 않았습니다. 제목만으로도 쓰려면 ‘그래도 초안 쓰기’를 누르고, 내용은 원문과 비교해 주세요.", "The blog feed has only the title, not the text, so no draft was written automatically. To write from the title anyway, choose “Write draft anyway” and compare it with the post.") : noChanges ? say(localeOf(ctx, ownerId), "요약에서 알릴 만한 변경 근거를 찾지 못했습니다. 변경 내용이 있는 소스를 추가한 뒤 다시 분석해 주세요.", "The digest found no change worth announcing. Add a source with real changes and analyze again.") : withoutUnseenComparisons(withoutFalseFirstClaims(String(r.reasoning ?? ""), ev.releaseCount), material);
     // 두 번째 글감은 판단 프롬프트가 이미 업데이트 기준이라 reserved가 아니다. 점수가 낮은데 직접 시켰다고 쓰면 소개 초안이 하나 더 생긴다.
     const held = Boolean(args.requested) && !reserved && !noChanges && decision !== "draft" && !eligible && blogHost(c.repo) === undefined && !hasAnnounced(ctx, ownerId, c.repo);
     // 초안이 없는 이유를 첫 줄에 둔다. 글감 목록은 첫 줄만 보여 준다.
