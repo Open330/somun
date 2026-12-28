@@ -76,8 +76,20 @@ export default function Inbox() {
     return () => window.clearTimeout(timer);
   }, [quotaFull, usage, reloadAvailability]);
   const { data: settings, error: settingsError, reload: reloadSettings } = useResource<SettingsView>("/settings", ["settings"]);
-  const { data: jobs } = useResource<JobProgress[]>("/jobs/status", ["jobs"]);
-  const running = useMemo(() => new Set((jobs ?? []).filter((j) => OPEN.has(j.status)).map((j) => j.candidateId)), [jobs]);
+  const { data: jobs, error: jobsError, reload: reloadJobs } = useResource<JobProgress[]>("/jobs/status", ["jobs"]);
+  // 초안 준비를 누른 글감과 그때까지 끝나 있던 마지막 작업, 요청으로 생긴 작업. 여러 개를 잇달아 눌러도 각각의 결과를 알린다.
+  const [asked, setAsked] = useState<Record<number, { job: number; queued?: number; judgment?: number | null }>>({});
+  const running = useMemo(() => {
+    const ids = new Set((jobs ?? []).filter((j) => OPEN.has(j.status)).map((j) => j.candidateId));
+    // 요청은 접수됐지만 작업 목록이 아직 예전 것이다. 그 사이 버튼이 "초안 준비"로 돌아가면 눌리지 않은 것처럼 보인다.
+    // 목록을 받지 못했으면 기다리지 않는다(버튼이 영영 돌아오지 않게 된다).
+    if (!jobsError)
+      for (const [key, { queued }] of Object.entries(asked)) {
+        const id = Number(key);
+        if (queued !== undefined && !jobs?.some((j) => j.candidateId === id && j.id >= queued)) ids.add(id);
+      }
+    return ids;
+  }, [jobs, jobsError, asked]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{
     text: string;
@@ -95,8 +107,6 @@ export default function Inbox() {
     if (running.has(awaits)) started.current = awaits;
     else if (started.current === awaits) setMessage(null);
   }, [awaits, running]);
-  // 초안 준비를 누른 글감과 그때까지 끝나 있던 마지막 작업. 여러 개를 잇달아 눌러도 각각의 결과를 알린다.
-  const [asked, setAsked] = useState<Record<number, { job: number; judgment?: number | null }>>({});
   // 재료가 없으면 초안 없이 끝난다. 글감이 말없이 다른 칸으로 옮겨 가면 눌러도 아무 일이 없던 것처럼 보인다.
   // 초안 작업은 판단이 끝나는 순간 함께 생기므로, 요청 뒤 마지막 작업이 끝난 판단이면 초안은 없다.
   const unwritten = (rows ?? []).filter((c) => {
@@ -214,13 +224,14 @@ export default function Inbox() {
     started.current = undefined;
     try {
       // 누른 사람은 초안을 기다린다. 점수가 기준보다 낮아도 하나는 쓰게 한다.
-      await post("/candidates/judge", { ids: [id], draft: true });
-      setAsked((before) => ({ ...before, [id]: from }));
+      const { jobs: queued } = await post<{ jobs?: number[] }>("/candidates/judge", { ids: [id], draft: true });
+      setAsked((before) => ({ ...before, [id]: { ...from, queued: queued?.[0] } }));
       setMessage({
         text: t("초안 준비를 요청했습니다. 결과가 도착하면 목록이 갱신됩니다. 오래 기다리면 글감을 열어 상태를 확인해 주세요."),
         awaits: id,
       });
       reload();
+      reloadJobs();
     } catch (err) {
       // 공유 모델 한도(429)는 연결 문제가 아니다. 모델 설정(개인 키·로컬 워커)으로 안내한다.
       setMessage({

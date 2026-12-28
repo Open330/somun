@@ -8,7 +8,8 @@ import Candidate from "./Candidate";
 import Inbox from "./Inbox";
 
 /** "초안 준비"를 누른 뒤: 초안을 달라고 요청하고, 초안 없이 끝났으면 이유를 알린다. */
-const { resources, post, listeners } = vi.hoisted(() => ({
+const { resources, post, listeners, reloaded } = vi.hoisted(() => ({
+  reloaded: vi.fn(),
   resources: new Map<string, unknown>(),
   post: vi.fn(),
   listeners: new Set<() => void>(),
@@ -24,7 +25,7 @@ vi.mock("../lib/api", async (original) => {
         listeners.add(again);
         return () => void listeners.delete(again);
       }, []);
-      return { data: resources.get(path), reload: () => undefined };
+      return { data: resources.get(path), error: resources.get(`${path} error`) ?? null, reload: () => reloaded(path) };
     },
   };
 });
@@ -74,6 +75,33 @@ it("asks for a draft and says why when the analysis ended without one", async ()
   expect(screen.queryByText(/초안 준비를 요청했습니다/)).toBeNull();
   fireEvent.click(notice.querySelector("button")!);
   expect(screen.queryByText(/초안을 쓰지 않았습니다/)).toBeNull();
+});
+
+it("stays busy from the press until the job list shows the new job, even if the list is late", async () => {
+  post.mockResolvedValue({ started: 1, jobs: [7] });
+  // 같은 글감의 예전 작업은 이번 요청이 아니다.
+  resources.set("/jobs/status", [{ ...job("digest", "done"), id: 3 }]);
+  show(Inbox);
+  fireEvent.click(screen.getByRole("button", { name: "초안 준비" }));
+  await screen.findByText(/초안 준비를 요청했습니다/);
+  const press = () => screen.queryByRole("button", { name: /초안 준비|요청 중/ });
+  expect(press()).toBeNull();
+  expect(screen.getByText("초안 준비 중")).toBeTruthy();
+  expect(reloaded).toHaveBeenCalledWith("/jobs/status");
+  set("/jobs/status", [{ ...job("digest", "claimed"), id: 7 }]);
+  expect(press()).toBeNull();
+  // 실패하면 다시 누를 수 있다.
+  set("/jobs/status", [{ ...job("digest", "failed"), id: 7 }]);
+  expect(press()?.textContent).toBe("초안 준비");
+});
+
+it("gives the button back when the job list cannot be read", async () => {
+  post.mockResolvedValue({ started: 1, jobs: [7] });
+  show(Inbox);
+  fireEvent.click(screen.getByRole("button", { name: "초안 준비" }));
+  await screen.findByText("초안 준비 중");
+  set("/jobs/status error", "연결하지 못했습니다.");
+  expect(screen.getByRole("button", { name: "초안 준비" })).toBeTruthy();
 });
 
 it("reports each story when two are asked for one after another", async () => {
