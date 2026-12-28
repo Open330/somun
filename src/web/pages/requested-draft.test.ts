@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../../app/settings";
 import Candidate from "./Candidate";
 import Inbox from "./Inbox";
+import { stageOf } from "../components/ui";
+import { loadCatalog, setLocale } from "../i18n";
 
 /** "초안 준비"를 누른 뒤: 초안을 달라고 요청하고, 초안 없이 끝났으면 이유를 알린다. */
 const { resources, post, listeners, reloaded } = vi.hoisted(() => ({
@@ -184,4 +186,30 @@ it("waits for the job list after a reload before offering to prepare a draft aga
   expect(button()).toBeNull();
   set("/jobs/status", []);
   expect(button()!.disabled).toBe(false);
+});
+
+it.each([
+  ["archived", "dropped", "drop", "ko", "합 2 · 보관 · 기준 초안 6 / 보류 4 · 수동 보관"],
+  ["restored after archiving", "judged", "drop", "ko", "합 2 · 추가 근거 필요 · 기준 초안 6 / 보류 4"],
+  ["deferred", "deferred", "defer", "ko", "합 2 · 보류 · 기준 초안 6 / 보류 4 · 수동 보류"],
+  ["asked to be written", "judged", "draft", "ko", "합 2 · 초안 · 기준 초안 6 / 보류 4 · 수동 초안"],
+  ["archived", "dropped", "drop", "en", /· Archived ·.*· Set manually: Archived$/],
+] as const)("names the decision of a story that was %s (%s, %s, %s)", async (_name, status, overriddenDecision, locale, line) => {
+  await loadCatalog(locale);
+  setLocale(locale);
+  try {
+    resources.set("/candidates/1", {
+      candidate: { ...candidate, status },
+      judgments: [{ ...low, overriddenDecision }],
+      consistency: [],
+      told: [],
+      publications: [],
+      drafts: [],
+    });
+    const { container } = show(Candidate, "/c/1", "/c/:id");
+    expect(container.querySelector(".cand-judge .small")!.textContent).toMatch(typeof line === "string" ? new RegExp(`^${line}$`) : line);
+    if (status === "dropped") expect(stageOf({ status, evidence } as never).label).toBe(locale === "ko" ? "보관" : "Archived");
+  } finally {
+    setLocale("ko");
+  }
 });

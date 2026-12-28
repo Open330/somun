@@ -409,7 +409,6 @@ export const en: Record<string, string> = {
   "{n}분 전": "{n} min ago",
   "{n}시간 전": "{n} hr ago",
   "{n}일 전": "{n} {n|day|days} ago",
-  버림: "Dropped",
   발행됨: "Published",
   "검수 대기": "Ready for review",
   보류: "Deferred",
@@ -523,7 +522,7 @@ export const en: Record<string, string> = {
   "아직 어느 채널에도 게시한 기록이 없는 프로젝트라, 이번 변경의 크기가 아니라 프로젝트를 소개할 만한지로 판단했습니다. 숫자·배운 점 점수는 결정에 쓰지 않았습니다.":
     "This project has no recorded post on any channel yet, so it was judged on whether it is worth introducing, not on the size of this change. The numbers and lesson scores did not affect the decision.",
   초안: "Draft",
-  수동: "Manual",
+  "수동 {decision}": "Set manually: {decision}",
   "모델 설정 확인": "Check model settings",
   "안내 닫기": "Dismiss",
   "게시까지의 과정": "Steps to posting",
