@@ -18,13 +18,14 @@ import { seoRoutes } from "./seo.js";
 export function createApp(ctx: AppContext, config: Config) {
   const app = new Hono();
   const tickets = new TicketStore();
-  // 기본 보안 헤더. 스크립트 출처는 막지 않고(인증 서버·CDN 자산), 다른 사이트에 끼워 넣기·MIME 추측·주소 노출만 막는다.
+  // 기본 보안 헤더. 스크립트는 이 서버가 준 파일만 실행한다. 앞단(Cloudflare 등)이 HTML에 끼워 넣는 방문 분석·인라인 스크립트가
+  // 이용자의 브라우저에서 돌지 않게 한다.
   // 공유 이미지(og.png)는 다른 사이트가 불러가야 하므로 교차 출처 리소스 정책을 걸지 않는다.
   app.use("*", secureHeaders({
     strictTransportSecurity: "max-age=31536000; includeSubDomains",
     xFrameOptions: "DENY",
     referrerPolicy: false,
-    contentSecurityPolicy: { frameAncestors: ["'none'"], baseUri: ["'self'"], objectSrc: ["'none'"] },
+    contentSecurityPolicy: { scriptSrc: ["'self'"], frameAncestors: ["'none'"], baseUri: ["'self'"], objectSrc: ["'none'"] },
     crossOriginResourcePolicy: false,
     crossOriginOpenerPolicy: false,
     crossOriginEmbedderPolicy: false,
