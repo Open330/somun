@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import pino from "pino";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openDb, schema } from "../infra/db/index.js";
+import { noteRepoVisibility } from "./shared-guard.js";
 import type { AppContext } from "./context.js";
 import { awaitingPublication } from "./candidates.js";
 import { getSettings, updateSettings } from "./settings.js";
@@ -18,6 +19,7 @@ let ctx: AppContext;
 
 beforeEach(() => {
   ctx = { db: openDb(":memory:"), log: pino({ level: "silent" }), env: { geminiKeys: JSON.stringify({ "free-1": "k" }) }, bus: new EventEmitter(), usage: { record: vi.fn() } as unknown as AppContext["usage"] };
+  noteRepoVisibility(ctx, "me", "me/tool", false);
   updateSettings(ctx, "me", { channelLangs: { x: ["en", "ko"], linkedin: ["ko"] }, ui: { locale: "ko" } });
 });
 afterEach(() => ctx.db.$client.close());

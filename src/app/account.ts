@@ -3,6 +3,7 @@ import { schema } from "../infra/db/index.js";
 import type { AppContext } from "./context.js";
 import { removeVideoRenders } from "./videos.js";
 import { removeBridgeTokens } from "./bridges.js";
+import { forgetSharedGuard } from "./shared-guard.js";
 
 /**
  * 계정 데이터 내보내기·삭제. 소유자(ownerId) 범위의 모든 표.
@@ -35,6 +36,7 @@ export function deleteAccount(ctx: AppContext, ownerId: string): Record<string, 
       counts[name] = tx.delete(t).where(eq(t.ownerId, ownerId)).run().changes;
     }
   });
+  forgetSharedGuard(ctx, ownerId);
   ctx.log.info({ ownerId, counts }, "account deleted");
   // 영상 파일은 영상 서버에 있다. 행을 지운 뒤 따로 지운다.
   void removeVideoRenders(ctx, renders);

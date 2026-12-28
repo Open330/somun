@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openDb, schema } from "../infra/db/index.js";
 import { createApp } from "../server/app.js";
 import { loadConfig } from "../server/config.js";
+import { noteRepoVisibility } from "./shared-guard.js";
 import type { AppContext } from "./context.js";
 import { processServerJob } from "./generation-worker.js";
 import { completeJob, generationStatus, JOB_LEASE_MS, MAX_JOB_ATTEMPTS } from "./jobs.js";
@@ -14,6 +15,7 @@ import { AGENT_FAILED_NOTICE } from "../core/agent-errors.js";
 let ctx: AppContext;
 beforeEach(() => {
   ctx = { db: openDb(":memory:"), log: pino({ level: "silent" }), env: { introductionEditor: false }, bus: new EventEmitter(), usage: { record: vi.fn() } as unknown as AppContext["usage"] };
+  noteRepoVisibility(ctx, "local", "a/b", false);
 });
 afterEach(() => { vi.unstubAllGlobals(); ctx.db.$client.close(); });
 

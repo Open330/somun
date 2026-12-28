@@ -29,7 +29,7 @@ export type DraftPurpose = "introduction" | "update" | "retitle";
 export type SourceExcerptOrigin = { url: string; adapted?: true; sourceBody?: string };
 export type HomepageCopyUnit = { id: string; language: string; heading: string; paragraph: string; parentId?: string };
 /** llm_jobs.meta. 생성 당시 초안 목적 또는 프로필의 저장소·README 해시. */
-export type JobMeta = { /** 사용자가 직접 "초안 준비"를 눌러 시작한 분석. 판단 점수가 기준보다 낮아도 초안 하나를 쓴다. */ requested?: boolean; /** 초안 요청이 그대로 쓰라고 한 승인 문장(PromptSpec.approvedLine). */ approvedLine?: string; /** 초안 프롬프트를 만든 순간의 원문 범위. 완료 때 근거가 바뀌어도 모델이 실제로 본 범위를 초안에 남긴다. */ sourceScope?: "readme"; sourceExcerpt?: SourceExcerptOrigin; /** 재생성 시 빈 줄·Markdown 제목을 포함한 편집 지시 전체. */ editorInstruction?: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; repo?: string; readmeHash?: string; /** 자동 처리(새 글감 순회)가 시작한 작업. 공유 한도의 마지막 몫을 쓰지 않는다. */ background?: boolean; /** 처음 요청한 시각. 다시 시도해도 유지된다. */ queuedAt?: number };
+export type JobMeta = { /** 공유 모델 기준을 확인하고 넣은 작업. repos는 글감 저장소 말고 프롬프트에 내용이 들어간 저장소. 없으면 공유 모델로 돌리지 않는다. */ shared?: { repos: string[] }; /** 사용자가 직접 "초안 준비"를 눌러 시작한 분석. 판단 점수가 기준보다 낮아도 초안 하나를 쓴다. */ requested?: boolean; /** 초안 요청이 그대로 쓰라고 한 승인 문장(PromptSpec.approvedLine). */ approvedLine?: string; /** 초안 프롬프트를 만든 순간의 원문 범위. 완료 때 근거가 바뀌어도 모델이 실제로 본 범위를 초안에 남긴다. */ sourceScope?: "readme"; sourceExcerpt?: SourceExcerptOrigin; /** 재생성 시 빈 줄·Markdown 제목을 포함한 편집 지시 전체. */ editorInstruction?: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; repo?: string; readmeHash?: string; /** 자동 처리(새 글감 순회)가 시작한 작업. 공유 한도의 마지막 몫을 쓰지 않는다. */ background?: boolean; /** 처음 요청한 시각. 다시 시도해도 유지된다. */ queuedAt?: number };
 export type JobStatus = "pending" | "claimed" | "done" | "failed";
 
 export type RubricScores = { runnable: number; numbers: number; lesson: number; novelty: number; audience: number };
@@ -76,6 +76,8 @@ export type LocalUsage = { provider: "anthropic" | "openai"; model: string; star
 export type LlmConfig = { provider: LlmProvider; model?: string; draftModel?: string; apiKey?: string; baseUrl?: string; agentCli?: "claude" | "codex" };
 
 export type Settings = {
+  /** 공유 모델을 쓰려고 만 18세 이상이라고 확인한 시각. 생년월일은 받지 않는다. */
+  sharedModelAdultAt?: number;
   /** 판단 합계의 척도. 10이면 가중 합계를 10점 만점으로 환산한 척도로 기준값을 저장한 것이다. 없으면 예전(가중 원점수) 척도. */
   rubricScale?: 10;
   rubricWeights: RubricScores;
@@ -157,12 +159,12 @@ export type Example = { id: number; channel: Channel; lang: string; title?: stri
 export type KeyStatus = { label: string; todayCount: number; cap: number; cooldownUntil?: number; cooldownReason?: string; lastUsedAt?: number; lastQuotaId?: string };
 /** 현재 계정의 모델 이용 상태. 공유 키 식별자·사용량은 노출하지 않는다. */
 /** 서버 키(공유 모델)를 쓸 수 없는 이유. private: 비공개 저장소, unknown_repo: 공개 여부를 확인하지 못함, europe: EEA·영국·스위스 접속, unknown_region: 접속 국가를 확인하지 못함. */
-export type SharedBlock = "private" | "unknown_repo" | "europe" | "unknown_region";
+export type SharedBlock = "private" | "unknown_repo" | "europe" | "unknown_region" | "age";
 
 export type ModelAvailability = {
   mode: "shared" | "user" | "local" | "missing";
-  /** shared일 때만: 지금 접속한 지역에서는 공유 모델을 쓸 수 없다. 본인 키와 로컬 에이전트는 쓸 수 있다. */
-  blocked?: Extract<SharedBlock, "europe" | "unknown_region">;
+  /** shared일 때만: 지금 접속한 지역이나 나이 확인(age) 때문에 공유 모델을 쓸 수 없다. 본인 키와 로컬 에이전트는 쓸 수 있다. */
+  blocked?: Extract<SharedBlock, "europe" | "unknown_region" | "age">;
   sharedUsage?: { used: number; limit: number | null; resetAt: number; pendingLimit: number };
   checkedAt: number;
   models: { purpose: "analysis" | "draft"; model: string; state: "ready" | "waiting" | "degraded" | "substituted" | "unknown" | "local" | "missing"; /** 최근 게이트웨이 응답을 관측한 시각. */ observedAt?: number; /** substituted: 최근 요청에 실제 응답한 모델. */ answeredBy?: string; retryAt?: number; /** degraded: 최근 실패한 HTTP 상태(예: 503). */ lastStatus?: number }[];
@@ -175,7 +177,7 @@ export type PrProgress = { repo: string; merged: number; needed: number };
 
 export type JobProgress = { id: number; kind: JobKind; candidateId: number; /** profile 작업의 저장소. */ repo?: string; channel?: Channel; lang?: string; status: JobStatus; executor: "local" | "server"; error?: string; createdAt: number; finishedAt?: number };
 
-export type Job = { sourceExcerpt?: SourceExcerptOrigin; editorInstruction?: string; approvedLine?: string; continuation?: GenerationPlan; /** 자동 처리가 시작한 작업(공유 한도의 마지막 몫을 쓰지 않는다). */ background?: boolean; id: number; kind: JobKind; candidateId: number; channel?: Channel; lang?: string; system: string; user: string; schemaJson: string; status: JobStatus; runner?: string; error?: string; createdAt: number };
+export type Job = { sourceExcerpt?: SourceExcerptOrigin; editorInstruction?: string; approvedLine?: string; continuation?: GenerationPlan; /** 공유 모델 기준을 확인하고 넣은 작업(JobMeta.shared). */ shared?: { repos: string[] }; /** 글감이 없는 작업(프로필)의 저장소. */ repo?: string; /** 자동 처리가 시작한 작업(공유 한도의 마지막 몫을 쓰지 않는다). */ background?: boolean; id: number; kind: JobKind; candidateId: number; channel?: Channel; lang?: string; system: string; user: string; schemaJson: string; status: JobStatus; runner?: string; error?: string; createdAt: number };
 
 /** 저장소 프로필: 정체성의 기준선. 다이제스트·판단·초안이 "이 프로젝트는 이런 것"으로 받는다. */
 export type RepoProfile = {

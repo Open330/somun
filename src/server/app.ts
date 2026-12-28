@@ -11,6 +11,7 @@ import { authMiddleware, sessionRoutes, TicketStore } from "./auth.js";
 import { createAccountOwnerResolver } from "./account-owner.js";
 import type { Config } from "./config.js";
 import { apiRoutes } from "./routes/api.js";
+import { regionMiddleware } from "./region.js";
 import { githubWebhook } from "./routes/webhooks.js";
 import { githubAppCreated } from "./routes/github-app.js";
 import { seoRoutes } from "./seo.js";
@@ -48,6 +49,7 @@ export function createApp(ctx: AppContext, config: Config) {
   });
   app.route("/api/session", sessionRoutes(config));
   app.use("/api/*", authMiddleware(config, tickets, createAccountOwnerResolver(ctx)));
+  app.use("/api/*", regionMiddleware(ctx));
   app.route("/api", apiRoutes(ctx, config, tickets));
   app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
   app.onError((err, c) => {

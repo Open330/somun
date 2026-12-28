@@ -31,6 +31,7 @@ import { digestCurrent, nothingToAnnounce, queueStep, requestedIntroduction } fr
 import { listPublicationsWithMetrics, performanceSummary, registerPublication, removePublication, setManualStats, updatePublication } from "../../app/publications.js";
 import { addExample, dropDraft, importSeeds, listExamples, recordDraftReview, removeExample, saveDraftEdit, setExampleActive } from "../../app/review.js";
 import { getSettings, getSettingsView, updateSettings } from "../../app/settings.js";
+import { resumeBackground } from "../region.js";
 import { pickWeekly, weeklyPickView } from "../../app/weekly-pick.js";
 import { assertModelEndpoint } from "../../app/net-policy.js";
 import { prProgress } from "../../app/signals.js";
@@ -82,6 +83,14 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
 
   // settings
   app.get("/settings", (c) => c.json(getSettingsView(ctx, c.get("ownerId"))));
+  // 공유 모델은 만 18세 이상만 쓴다. 한 번 확인한 시각만 저장하고 생년월일은 받지 않는다.
+  app.post("/shared-model/adult", async (c) => {
+    await body(c, z.object({ confirmed: z.literal(true) }));
+    const ownerId = c.get("ownerId");
+    const view = getSettings(ctx, ownerId).sharedModelAdultAt ? getSettingsView(ctx, ownerId) : updateSettings(ctx, ownerId, { sharedModelAdultAt: Date.now() });
+    resumeBackground(ctx, ownerId);
+    return c.json(view);
+  });
   app.patch("/settings", async (c) => {
     const input = await body(c, z.object({
       rubricWeights: z.object({ runnable: z.number().min(0).max(5), numbers: z.number().min(0).max(5), lesson: z.number().min(0).max(5), novelty: z.number().min(0).max(5), audience: z.number().min(0).max(5) })

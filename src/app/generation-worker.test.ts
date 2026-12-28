@@ -10,6 +10,7 @@ import { openDb, schema } from "../infra/db/index.js";
 import { LlmError, runLlm, type LlmResult } from "../infra/llm/providers.js";
 import { createApp } from "../server/app.js";
 import { loadConfig } from "../server/config.js";
+import { noteRepoVisibility } from "./shared-guard.js";
 import type { AppContext } from "./context.js";
 import { processServerJob } from "./generation-worker.js";
 import { generationStatus, pendingJobs, claimJob, JOB_LEASE_MS, completeJob } from "./jobs.js";
@@ -28,6 +29,7 @@ const params = { targets: [{ channel: "x", lang: "en" }] };
 beforeEach(() => {
   // 편집 단계는 아래 전용 테스트에서 켠다. 나머지 테스트는 생성·보정 호출 수를 그대로 본다.
   ctx = { db: openDb(":memory:"), log: pino({ level: "silent" }), env: { introductionEditor: false }, bus: new EventEmitter(), usage: { record: vi.fn() } as unknown as AppContext["usage"] };
+  noteRepoVisibility(ctx, "local", "a/b", false);
   app = createApp(ctx, loadConfig({ SOMUN_TOKEN: "test" }));
   cid = Number(ctx.db.insert(schema.candidates).values({ ownerId: "local", repo: "a/b", title: "Fix", type: "release", key: "test", evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", highlights: ["Fixes CRLF positions."], highlightsAt: 1, digestRevision: DIGEST_REVISION }, status: "judged", createdAt: 1, updatedAt: 1 }).run().lastInsertRowid);
   vi.mocked(runLlm).mockResolvedValue(output(draft));
@@ -198,6 +200,7 @@ it("does not restore an archived candidate when an in-flight generation complete
   let resolve!: (result: LlmResult) => void;
   vi.mocked(runLlm).mockImplementation(() => new Promise((done) => { resolve = done; }));
   const running = processServerJob(ctx);
+  await vi.waitFor(() => expect(runLlm).toHaveBeenCalled());
   ctx.db.update(schema.candidates).set({ status: "dropped" }).run();
   resolve(output(draft)); await running;
   expect(row(id).status).toBe("failed");
