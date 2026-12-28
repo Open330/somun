@@ -23,7 +23,7 @@ import { voiceGuideFor } from "../core/voice.js";
 import { readmeOnlyIntroduction } from "../core/condition-review.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { blogHost } from "../shared/blog.js";
-import { HELD_REASON, RESERVED_REASON } from "../shared/held.js";
+import { ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, RESERVED_REASON } from "../shared/held.js";
 import { fixPostLink, linkOnOwnLine } from "../core/links.js";
 
 /**
@@ -468,7 +468,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     // 두 번째 글감은 판단 프롬프트가 이미 업데이트 기준이라 reserved가 아니다. 점수가 낮은데 직접 시켰다고 쓰면 소개 초안이 하나 더 생긴다.
     const held = Boolean(args.requested) && !reserved && !noChanges && decision !== "draft" && !eligible && blogHost(c.repo) === undefined && !hasAnnounced(ctx, ownerId, c.repo);
     // 초안이 없는 이유를 첫 줄에 둔다. 글감 목록은 첫 줄만 보여 준다.
-    const blocked = reserved ? say(localeOf(ctx, ownerId), ...RESERVED_REASON) : held ? say(localeOf(ctx, ownerId), ...HELD_REASON) : "";
+    const blocked = reserved && args.requested ? (decision === "draft" ? say(localeOf(ctx, ownerId), ...ASKED_RESERVED_READY_REASON) : say(localeOf(ctx, ownerId), ...ASKED_RESERVED_REASON)) : reserved ? say(localeOf(ctx, ownerId), ...RESERVED_REASON) : held ? say(localeOf(ctx, ownerId), ...HELD_REASON) : "";
     const reasoning = blocked ? `${blocked}\n\n${reasoningText}` : reasoningText;
     const angle = noChanges ? null : String(r.angle ?? "").trim() || null;
     // 사용자가 직접 시킨 초안은 점수로 막지 않는다. 쓸 재료가 없거나 같은 저장소의 다른 글감이 소개를 맡았을 때만 쓰지 않는다.
