@@ -1,6 +1,7 @@
 import { accountBlock } from "./shared-guard.js";
 import { sharedUsage } from "./shared-quota.js";
 import { desc, eq, like } from "drizzle-orm";
+import { usesOwnClaude } from "../core/own-writer.js";
 import { classifyGeminiError, nextPtMidnight, ptDayKey, RPD_SOFT_CAP } from "../core/keypool.js";
 import { schema } from "../infra/db/index.js";
 import { freeGeminiKeys, gatewayModel, modelFor, type KeyPoolOps } from "../infra/llm/providers.js";
@@ -58,7 +59,8 @@ export function modelAvailability(ctx: AppContext, ownerId: string, now = Date.n
     return failed ? { purpose, model, state: "degraded", lastStatus: failed } : { purpose, model, state: "ready" };
   });
   const account = mode === "shared" ? accountBlock(ctx, ownerId, { now }) : undefined;
-  return { mode, ...(account ? { blocked: account } : {}), checkedAt: now, models, ...(usage ? { sharedUsage: usage } : {}) };
+  const own = usesOwnClaude(llm) ? { ownClaude: llm.provider === "anthropic" ? ("anthropic" as const) : ("local-agent" as const) } : {};
+  return { mode, ...own, ...(account ? { blocked: account } : {}), checkedAt: now, models, ...(usage ? { sharedUsage: usage } : {}) };
 }
 
 /** 서버 Gemini 무료 키 풀 상태 (AI_API.md 운영 기준). */

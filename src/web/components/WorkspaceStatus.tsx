@@ -5,6 +5,7 @@ import { sourceLabel } from "@shared/blog";
 import { post, useResource } from "../lib/api";
 import { dateLocale, t } from "../i18n";
 import { channelLabel, fmtDate } from "./ui";
+import { OwnModelNotice } from "./OwnModelNotice";
 import { sharedBlockReason, SharedModelNotice } from "./SharedModelNotice";
 export const JOB_LABELS: Record<JobProgress["kind"], string> = {
   digest: "변경 내용 정리",
@@ -334,6 +335,7 @@ export function WorkStatusPanel({ state, candidates }: { state: WorkspaceState; 
             ) : (
               <p className="small muted">{modelExplanation(state.availability.data.mode)}</p>
             )}
+            {state.availability.data.ownClaude && <OwnModelNotice provider={state.availability.data.ownClaude} />}
             {!blocked && state.availability.data.sharedUsage && (
               <p className="small muted">
                 {state.availability.data.sharedUsage.limit === null

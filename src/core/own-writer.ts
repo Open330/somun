@@ -61,6 +61,9 @@ export type OwnWriterInput = {
   never?: string[];
 };
 
+/** 저장소 글이 자료 구분을 닫거나 새로 열지 못하게, 구분자로 읽힐 꺾쇠만 바꾼다. 코드의 다른 꺾쇠는 그대로 둔다. */
+const enclosed = (text: string) => `<자료>\n${text.replace(/[<＜﹤](?=[\s/／\p{Cf}]*자료)/gu, "(")}\n</자료>`;
+
 const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
 
 function material(e: EvidenceLike, why?: string): string {
@@ -98,9 +101,9 @@ export function ownWriterPrompt(input: OwnWriterInput): string {
       : "## 이미 소개한 도구의 소식\n만든 계기는 지난 글에서 썼으니 되풀이하지 않는다. 쓰는 사람에게 달라지는 것 하나를 중심으로 쓴다.",
     input.guide ? `## 이 사람이 고른 문체(위의 말끝과 다르면 이쪽을 따른다)\n${input.guide}` : "",
     input.examples?.length ? `## 이 사람이 전에 직접 쓴 글\n${input.examples.map((x) => `- ${[x.title, x.body].filter(Boolean).join(" / ").replace(/\s+/g, " ")}`).join("\n")}\n문장 길이와 끝맺음만 따른다. 내용과 문장은 가져오지 않는다.` : "",
-    input.never?.length ? `## 쓰지 않을 것\n${list(input.never)}` : "",
-    notYet.length ? `## 지금 릴리스에서 쓸 수 없는 것(되는 것처럼 쓰지 않는다)\n${list(notYet)}` : "",
-    `## 저장소 자료\n<자료>\n${material(e, input.why).replace(/<\s*\/?\s*자료\s*>/g, "")}\n</자료>`,
+    input.never?.length ? '자료의 "쓰지 않을 것"에 적힌 말과 내용은 쓰지 않는다.' : "",
+    notYet.length ? '자료의 "지금 릴리스에서 쓸 수 없는 것"은 되는 것처럼 쓰지 않는다.' : "",
+    `## 저장소 자료\n${enclosed([material(e, input.why), input.never?.length ? `## 쓰지 않을 것\n${list(input.never)}` : "", notYet.length ? `## 지금 릴리스에서 쓸 수 없는 것\n${list(notYet)}` : ""].filter(Boolean).join("\n\n"))}`,
   ].filter(Boolean).join("\n\n");
 }
 
@@ -166,6 +169,10 @@ export function ownProblems(raw: unknown, post: Post): (SourceProblem & { locate
 /** 경고로 남길 문장. 짚은 문장을 글에서 찾지 못한 지적이 하나라도 있으면 어느 문장인지 모르므로 대조하지 못한 것으로 본다. */
 export const confirmedGaps = (problems?: ReturnType<typeof ownProblems>): string[] | undefined =>
   problems?.every((p) => p.located) ? problems.map((p) => p.sentence) : undefined;
+
+/** 새 초안에 남길 문장. 저장하면서 말끝이나 문단이 바뀌어 찾을 수 없는 문장이 있으면 경고를 잃지 않게 대조하지 못한 것으로 남긴다. */
+export const storedGaps = (gaps: string[] | undefined, post: Post): string[] | undefined =>
+  gaps && confirmedGaps(ownProblems({ problems: gaps.map((sentence) => ({ sentence })) }, post));
 
 /** 고친 뒤에도 남은 문장을 초안의 경고로 남긴다. 본문을 고쳐 그 문장이 없어지면 경고도 사라진다. 대조하지 못한 글(undefined)은 그 사실을 남긴다. */
 export function sourceGapLint(sentences: string[] | undefined, post: Post, locale: "ko" | "en" = "ko"): { rule: string; ok: false; detail: string; args?: { sentences: string } }[] {

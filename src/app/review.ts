@@ -38,7 +38,7 @@ export function recordDraftReview(ctx: AppContext, ownerId: string, draftId: num
 /** 채널·언어별로 프롬프트 후보가 되는 내 예시 수. 오래된 것부터 물러난다. */
 export const OWN_EXAMPLE_CAP = 8;
 /** 경고된 근거·표현 오류가 문체 예시로 굳지 않게 한다. 복사 사실과 수정량은 별도로 기록한다. */
-const EXAMPLE_GATE = new Set(["source_gap", "source_unchecked", "source_unchecked", "banned_phrases", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "source_conditions_need_review", "author_role_need_review", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_invented_limit", "repo_name", "mixed_korean_terms", "wrong_language", "register_mismatch", "foreign_script"]);
+const EXAMPLE_GATE = new Set(["source_gap", "source_unchecked", "banned_phrases", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "source_conditions_need_review", "author_role_need_review", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_invented_limit", "repo_name", "mixed_korean_terms", "wrong_language", "register_mismatch", "foreign_script"]);
 
 /** 사용자 예시가 채널당 5개 쌓이면 시드는 비활성화. 내 예시는 최근 OWN_EXAMPLE_CAP개만 활성. */
 function retireSeeds(ctx: AppContext, ownerId: string, channel: string, lang: string) {
@@ -65,7 +65,7 @@ function upsertOwnExample(ctx: AppContext, ownerId: string, d: { id: number; cha
  * base는 편집을 시작할 때 본 본문이다. 그사이 다른 탭에서 본문이 바뀌었으면 덮어쓰지 않고 충돌로 돌려준다.
  */
 /** 복사 전에 사람이 확인해야 하는 경고: 원자료에서 찾지 못한 수치·주장. */
-export const COPY_CONFIRM_RULES = new Set(["source_gap", "source_unchecked", "source_unchecked", "numbers_need_review", "claims_need_review", "source_conditions_need_review"]);
+export const COPY_CONFIRM_RULES = new Set(["source_gap", "source_unchecked", "numbers_need_review", "claims_need_review", "source_conditions_need_review"]);
 
 /**
  * 초안 수정 저장. markCopied는 복사로 기록한다.

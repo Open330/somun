@@ -168,6 +168,8 @@ export type ModelAvailability = {
   /** shared일 때만: 지금 접속한 지역이나 나이 확인(age) 때문에 공유 모델을 쓸 수 없다. 본인 키와 로컬 에이전트는 쓸 수 있다. */
   blocked?: Extract<SharedBlock, "europe" | "unknown_region" | "age">;
   sharedUsage?: { used: number; limit: number | null; resetAt: number; pendingLimit: number };
+  /** 연결한 본인 Claude로 글을 쓸 때만: 사용량이 본인 몫임을 알리는 문구를 고른다. */
+  ownClaude?: "anthropic" | "local-agent";
   checkedAt: number;
   models: { purpose: "analysis" | "draft"; model: string; state: "ready" | "waiting" | "degraded" | "substituted" | "unknown" | "local" | "missing"; /** 최근 게이트웨이 응답을 관측한 시각. */ observedAt?: number; /** substituted: 최근 요청에 실제 응답한 모델. */ answeredBy?: string; retryAt?: number; /** degraded: 최근 실패한 HTTP 상태(예: 503). */ lastStatus?: number }[];
 };

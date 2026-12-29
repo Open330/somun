@@ -177,3 +177,19 @@ it.each([
   fireEvent.click(link);
   await waitFor(() => expect(document.querySelector("dialog")!.open).toBe(false));
 });
+
+it("tells the person whose Claude a retry runs on, and only when it is theirs", () => {
+  const { container, rerender } = render(
+    <MemoryRouter>
+      <App />
+    </MemoryRouter>,
+  );
+  expect(container.querySelector("[data-own-model]")).toBeNull();
+  availability.data = { ...availability.data!, mode: "user", ownClaude: "anthropic" };
+  rerender(
+    <MemoryRouter>
+      <App />
+    </MemoryRouter>,
+  );
+  expect(container.querySelector("[data-own-model]")?.textContent).toContain("본인 Anthropic 계정");
+});

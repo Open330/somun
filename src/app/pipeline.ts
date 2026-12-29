@@ -18,7 +18,7 @@ import { getSettings, styleKeyOf } from "./settings.js";
 import { getProfile, pendingProfileJob } from "./profiles.js";
 import { alreadyPublished, alreadyTold, recordHighlights } from "./ledger.js";
 import { storyRecord, type Story } from "../core/story.js";
-import { isOwnWriterChannel, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM, ownWriterPrompt, sourceGapLint, usesOwnClaude } from "../core/own-writer.js";
+import { isOwnWriterChannel, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM, ownWriterPrompt, sourceGapLint, storedGaps, usesOwnClaude } from "../core/own-writer.js";
 import { introductionLink } from "../core/links.js";
 import { disputedFor, repoDropCount } from "./learning.js";
 import { channelResultsForJudge, hasAnnounced, lastAnnouncedAt } from "./publications.js";
@@ -178,7 +178,11 @@ export function storyEvidence(ctx: AppContext, ownerId: string, row: { id: numbe
 /** 본인 Claude로 쓰는 글의 자료. 릴리스하지 않은 PR은 제목과 스쿼시 커밋으로도 남지 않게 한다. "쓸 수 없는 것"에만 적힌다. */
 function ownWriterEvidence(ctx: AppContext, ownerId: string, row: { id: number; title: string; repo: string; evidence: unknown }): Evidence & { unreleasedPrTitles?: string[] } {
   const ev = storyEvidence(ctx, ownerId, row), unreleasedPrTitles = windowFacts(ctx, ownerId, row.id, row, Infinity).unreleasedPrTitles;
-  const plain = (title: string) => title.replace(/\s*\(#\d+\)\s*$/, "").trim(), hidden = new Set(unreleasedPrTitles?.map(plain)), shipped = (title: string) => !hidden.has(plain(title));
+  // 번호를 아는 PR은 번호로 가린다. 제목이 같은 출시된 PR은 남기고, 제목을 고쳐 스쿼시한 커밋은 뺀다. 일반 병합 안의 커밋은 시각을 저장하지 않아 가릴 수 없다.
+  const plain = (title: string) => title.replace(/\s*\(#\d+\)\s*$/, "").trim(), numberOf = (title: string) => Number(/\(#(\d+)\)\s*$/.exec(title)?.[1]) || undefined;
+  const details = (row.evidence as Evidence).mergedPrDetails ?? [];
+  const hidden = (unreleasedPrTitles ?? []).map((title) => { const same = details.filter((pr) => pr.title === title); return { title: plain(title), number: numberOf(title) ?? (same.length === 1 ? same[0]!.number : undefined) }; });
+  const shipped = (title: string) => !hidden.some((pr) => pr.number && numberOf(title) ? pr.number === numberOf(title) : pr.title === plain(title));
   return { ...ev, unreleasedPrTitles, mergedPrTitles: ev.mergedPrTitles?.filter(shipped), commitSubjects: ev.commitSubjects?.filter(shipped) };
 }
 
@@ -571,7 +575,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   const adaptedIssues = origin?.adapted ? adaptedSourceIssues(body, origin.sourceBody) : [];
   const lint = [...lintDraftFor(ctx, ownerId, c.id, channel, title, body, args.draftPurpose, { language: lang, editorInstruction: args.editorInstruction, readmeOnly: args.sourceScope === "readme", approvedLine: args.approvedLine, ownWriter: args.ownWriter }), ...adaptedIssues];
   if (args.story) lint.push(...storyRecord(body, args.story));
-  if (args.ownWriter) lint.push({ rule: OWN_WRITER_RECORD, ok: true }, ...sourceGapLint(args.gaps, { title, body }, settings.ui?.locale));
+  if (args.ownWriter) lint.push({ rule: OWN_WRITER_RECORD, ok: true }, ...sourceGapLint(storedGaps(args.gaps, { title, body }), { title, body }, settings.ui?.locale));
   // Known mechanical failures must not create a new version. Human-review
   // warnings about factual scope remain visible and do not veto generation.
   const required = new Set(["length", "has_link", "preferred_link", "introduction_name_missing"]);
