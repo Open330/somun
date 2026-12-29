@@ -680,6 +680,15 @@ button.chip { min-height: 28px; }
 .own-model { margin-bottom: 10px; }
 .own-model > summary { cursor: pointer; }
 .post-record > .publication-form { margin-top: 10px; }
+.draft-notes { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+.draft-notes h3 { font-size: 14px; margin: 0 0 8px; }
+.draft-notes ul { list-style: none; margin: 0 0 10px; padding: 0; }
+.draft-notes li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 6px 0; font-size: 14px; overflow-wrap: anywhere; }
+.draft-notes li small { display: block; color: var(--muted); }
+.draft-notes li > .out { color: var(--muted); }
+.draft-notes dl { margin: 8px 0; }
+.draft-notes dt { font-weight: 600; margin-top: 10px; }
+.draft-notes dd { margin: 2px 0 0; color: var(--muted); overflow-wrap: anywhere; }
 .cand-side > .context-details { padding: 12px 0; }
 .cand-side > .context-details[open] > summary { margin-bottom: 12px; }
 .cand-side > .side-block { background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 16px 0; }

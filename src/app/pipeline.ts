@@ -12,14 +12,14 @@ import { draftLintFacts, lintDraft, unsupportedNumbers } from "../core/lint.js";
 import { retitlePrompt } from "../core/retitle.js";
 import { DIGEST_REVISION, DRAFT_SCHEMA, digestGroundingFromPrompt, digestPrompt, draftPrompt, groundingText, judgePrompt, withoutFalseFirstClaims, withoutUnseenComparisons, type PromptSpec } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
-import type { Decision, DraftPurpose, Evidence, GenerationKind, GenerationPlan, JobKind, SourceExcerptOrigin } from "../shared/types.js";
+import type { Decision, DraftPurpose, Evidence, GenerationKind, GenerationPlan, JobKind, LintResult, SourceExcerptOrigin } from "../shared/types.js";
 import { getCandidateRow, recentOverrides, recentPublishedTitles } from "./candidates.js";
 import { emit, GenerationConflictError, type AppContext } from "./context.js";
 import { getSettings, styleKeyOf } from "./settings.js";
 import { getProfile, pendingProfileJob } from "./profiles.js";
 import { alreadyPublished, alreadyTold, recordHighlights } from "./ledger.js";
 import { storyRecord, type Story } from "../core/story.js";
-import { isOwnWriterChannel, materialOf, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM, ownWriterPrompt, sourceGapLint, storedGaps, usesOwnClaude } from "../core/own-writer.js";
+import { draftNotes, isOwnWriterChannel, materialOf, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM, ownWriterPrompt, sourceGapLint, storedGaps, usesOwnClaude } from "../core/own-writer.js";
 import { introductionLink } from "../core/links.js";
 import { disputedFor, repoDropCount } from "./learning.js";
 import { channelResultsForJudge, hasAnnounced, lastAnnouncedAt } from "./publications.js";
@@ -513,7 +513,7 @@ export function lintDraftFor(ctx: AppContext, ownerId: string, candidateId: numb
 }
 
 /** 결과 반영. 다음 단계(판단 → 채널별 초안)는 같은 트랜잭션에서 큐에 넣는다. */
-export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScope?: "readme"; ownWriter?: boolean; /** 고친 뒤에도 자료에서 확인하지 못한 문장(core/own-writer). */ gaps?: string[]; story?: Story; kind: GenerationKind; candidateId: number; channel?: Channel; lang?: string; result: unknown; model: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; editorInstruction?: string; approvedLine?: string; promptText?: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string; requested?: boolean; deferred?: boolean }, continuation?: GenerationPlan): Applied {
+export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScope?: "readme"; ownWriter?: boolean; /** 고친 뒤에도 자료에서 확인하지 못한 문장(core/own-writer). */ gaps?: string[]; /** 그 글을 마지막으로 대조한 답. 문장의 출처와 넣고 뺀 변경을 여기서 읽는다. */ check?: unknown; story?: Story; kind: GenerationKind; candidateId: number; channel?: Channel; lang?: string; result: unknown; model: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; editorInstruction?: string; approvedLine?: string; promptText?: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string; requested?: boolean; deferred?: boolean }, continuation?: GenerationPlan): Applied {
   const c = getCandidateRow(ctx, ownerId, args.candidateId);
   const settings = getSettings(ctx, ownerId);
   const now = Date.now();
@@ -612,7 +612,8 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   const lint = [...lintDraftFor(ctx, ownerId, c.id, channel, title, body, args.draftPurpose, { language: lang, editorInstruction: args.editorInstruction, readmeOnly: args.sourceScope === "readme", approvedLine: args.approvedLine, ownWriter: args.ownWriter }), ...adaptedIssues];
   if (args.story) lint.push(...storyRecord(body, args.story));
   const gapLint = args.ownWriter ? sourceGapLint(storedGaps(args.gaps?.map(plain), { title, body }), { title, body }, settings.ui?.locale) : [];
-  if (args.ownWriter) lint.push({ rule: OWN_WRITER_RECORD, ok: true }, ...gapLint);
+  const notes = args.ownWriter && args.promptText ? draftNotes(args.check, { title, body }, materialOf(args.promptText), settings.bannedPhrases) : undefined;
+  if (args.ownWriter) lint.push({ rule: OWN_WRITER_RECORD, ok: true, ...(notes ? { args: { notes } } : {}) } as LintResult, ...gapLint);
   // Known mechanical failures must not create a new version. Human-review
   // warnings about factual scope remain visible and do not veto generation.
   const required = new Set(["length", "has_link", "preferred_link", "introduction_name_missing"]);
@@ -626,7 +627,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     const now = buildPrompt(ctx, ownerId, "draft", c.id, channel, lang, { introduction: args.draftPurpose === "introduction" });
     const same = now.ownWriter && materialOf(now.user) === materialOf(args.promptText);
     const checked = same && autoCheckedRevision(ctx, ownerId, ctx.db.select().from(schema.drafts).where(eq(schema.drafts.id, draftId)).get()!, args.promptText);
-    if (checked) ctx.db.update(schema.drafts).set({ lint: lint.map((r) => r.rule === OWN_WRITER_RECORD ? { ...r, args: { checked } } : r) }).where(eq(schema.drafts.id, draftId)).run();
+    if (checked) ctx.db.update(schema.drafts).set({ lint: lint.map((r) => r.rule === OWN_WRITER_RECORD ? { ...r, args: { ...(notes ? { notes } : {}), checked } } : r) }).where(eq(schema.drafts.id, draftId)).run();
   }
   ctx.db.update(schema.candidates).set({ status: c.status === "published" || keepDeferred ? c.status : "drafted", updatedAt: now }).where(eq(schema.candidates.id, c.id)).run();
   emit(ctx, ownerId, { resource: "drafts", id: draftId });

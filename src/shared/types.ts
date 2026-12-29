@@ -126,6 +126,13 @@ export type LaunchCheck = { homepage?: string; items: CheckItem[]; checkedAt?: n
 
 export type LintResult = { rule: string; ok: boolean; detail?: string };
 
+/** 본인 Claude가 글을 대조하며 남긴 것(초안 점검 기록 own_writer의 args.notes). 구절은 자료에 글자 그대로 있는 것만 남긴다. */
+export type DraftNotes = {
+  sources: { sentence: string; quote: string; place: "release" | "pr" | "commit" | "readme" | "why" | "limits" | "homepage" | "description" }[];
+  /** sentence: 넣은 변경을 말한 글의 문장. 고치면서 지웠는지 이것으로 안다. */
+  changes: { change: string; used: boolean; sentence?: string; why?: string }[];
+};
+
 export type ConditionConfirmation = { revision: string; reviewedBy: string; reviewedAt: number };
 /** autoChecked: 이용자의 Claude가 조건 원문을 모두 읽고 글과 대조했으며 남은 문제가 없는 글. 직접 확인을 요구하지 않는다. */
 export type ConditionReviewState = { required: boolean; autoChecked?: true; revision: string; confirmedAt?: number; sources: { kind: "readme" | "homepage" | "release" | "pr" | "profile"; ref: string; url?: string; incomplete?: boolean; excerpts: string[] }[] };

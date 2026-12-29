@@ -7,7 +7,7 @@ import { INTRODUCTION_CRITIC_SCHEMA, INTRODUCTION_CRITIC_SYSTEM, INTRODUCTION_ED
 import { draftPurposeOf, koreanRegister } from "../core/prompts.js";
 import { voiceGuideFor } from "../core/voice.js";
 import { introFactsEligible, introFactsHint, introStory, retellMaterial, storyEligible } from "./intro-pipeline.js";
-import { confirmedGaps, OWN_CHECK_SCHEMA, OWN_CHECK_SYSTEM, OWN_WRITER_CALLS, ownCheckPrompt, ownProblems, ownRereadPrompt, usesOwnClaude } from "../core/own-writer.js";
+import { confirmedGaps, OWN_CHECK_SCHEMA, OWN_CHECK_SYSTEM, OWN_CHECK_TOKENS, OWN_WRITER_CALLS, ownCheckPrompt, ownProblems, ownRereadPrompt, usesOwnClaude } from "../core/own-writer.js";
 import { STORY_KINDS, storyBlock } from "../core/story.js";
 import { assembleRetell, isRetellChannel, RETELL_CHECK_SCHEMA, RETELL_CHECK_SYSTEM, RETELL_SYSTEM, retellCheckPrompt, retellLang, retellProblems, retellPrompt, retellSchema, retellStory, type RetellInput } from "../core/retell.js";
 import { channelSpec, type Channel } from "../core/channels.js";
@@ -170,10 +170,10 @@ export const OWN_WRITER_TIMEOUT_MS = 110_000;
  * 첫 글까지 합쳐 OWN_WRITER_CALLS.server번을 넘지 않는다. 고친 글이 형식 위반을 늘리면 버린다.
  * 마지막 대조에서 남은 문장은 gaps로 돌려준다. 지금 글을 대조하지 못했으면 undefined다.
  */
-async function polishOwnDraft(ctx: AppContext, ownerId: string, job: Job, first: LlmResult, run: Run): Promise<{ res: LlmResult; gaps: string[] | undefined }> {
+async function polishOwnDraft(ctx: AppContext, ownerId: string, job: Job, first: LlmResult, run: Run): Promise<{ res: LlmResult; gaps: string[] | undefined; check?: unknown }> {
   const settings = getSettings(ctx, ownerId);
   const read = (json: unknown) => readJobDraft(job, json, settings.customChannels, settings.bannedPhrases);
-  let current = first, issues = draftIssues(ctx, ownerId, job, first.json), gaps: string[] | undefined, left = OWN_WRITER_CALLS.server - 1;
+  let current = first, issues = draftIssues(ctx, ownerId, job, first.json), gaps: string[] | undefined, check: unknown, left = OWN_WRITER_CALLS.server - 1;
   if (!issues) return { res: first, gaps };
   // 쓰는 사이 버리거나 보관한 글감에는 이용자의 사용량을 더 쓰지 않는다.
   const ask: Run = (...args) => { if (!worthRepairing(ctx, ownerId, job.candidateId)) return Promise.reject(new Error("candidate closed")); left--; return run(...args); };
@@ -181,13 +181,14 @@ async function polishOwnDraft(ctx: AppContext, ownerId: string, job: Job, first:
     const next = await ask(ownRereadPrompt(job.user, read(current.json), problems), job.schemaJson), after = draftIssues(ctx, ownerId, job, next.json);
     // 다시 쓴 글이 비었거나 형식 위반이 늘었으면 앞의 글을 둔다.
     if (!after || after.length > issues!.length) return false;
-    current = next; issues = after; gaps = undefined;
+    current = next; issues = after; gaps = undefined; check = undefined;
     return true;
   };
   try {
     await rewrite(issues.map(issueText));
     while (left > 0) {
-      const found = ownProblems((await ask(ownCheckPrompt(job.user, read(current.json)), JSON.stringify(OWN_CHECK_SCHEMA), OWN_CHECK_SYSTEM)).json, read(current.json));
+      check = (await ask(ownCheckPrompt(job.user, read(current.json)), JSON.stringify(OWN_CHECK_SCHEMA), OWN_CHECK_SYSTEM)).json;
+      const found = ownProblems(check, read(current.json));
       gaps = confirmedGaps(found);
       const problems = [...(found ?? []).map((p) => `“${p.sentence}”: ${p.why}`), ...issues.map(issueText)];
       ctx.log.info({ jobId: job.id, found: found?.length, issues: issues.map((l) => l.rule), left, checked: Boolean(gaps) }, "own model draft check");
@@ -197,7 +198,7 @@ async function polishOwnDraft(ctx: AppContext, ownerId: string, job: Job, first:
   } catch (err) {
     ctx.log.warn({ jobId: job.id, err: err instanceof Error ? err.message : String(err) }, "own model draft check failed; keeping the best draft so far");
   }
-  return { res: current, gaps };
+  return { res: current, gaps, check };
 }
 
 /** 첫 소개 후보 수 상한과 후보 모드의 호출 상한(무료 flash-lite, 유료 0). */
@@ -268,14 +269,14 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
     try {
       // 확인 없이 들어온 작업(기준이 생기기 전, 본인 키로 넣은 뒤 공유 모델로 바꾼 것)은 다른 저장소의 내용이 섞였는지 알 수 없다.
       if (!job.shared && usesSharedModel(ctx, ownerId, config)) throw recheckNeeded(ctx, ownerId);
-      const call = (user: string, schemaJson = job.schemaJson, system = job.system, cfg = config, stop = signal) => callModel(ctx, ownerId, cfg, { system, user, schema: JSON.parse(schemaJson), schemaName: job.kind === "judge" ? "judgment" : job.kind === "lesson" ? "edit_lesson" : job.kind }, modelKind, { repos, admitted, background: Boolean(job.background), signal: stop });
+      const call = (user: string, schemaJson = job.schemaJson, system = job.system, cfg = config, stop = signal) => callModel(ctx, ownerId, cfg, { system, user, schema: JSON.parse(schemaJson), schemaName: job.kind === "judge" ? "judgment" : job.kind === "lesson" ? "edit_lesson" : job.kind, ...(system === OWN_CHECK_SYSTEM ? { maxTokens: OWN_CHECK_TOKENS } : {}) }, modelKind, { repos, admitted, background: Boolean(job.background), signal: stop });
       // 본 호출은 끝나는 즉시 기록한다. 뒤의 보정·반영이 실패해도 이미 쓴 호출이 오류로 잘못 남지 않게.
       // 모델 호출 수를 작업마다 센다(첫 소개 호출 예산 확인용). 보정·재시도까지 포함한다.
       let calls = 0;
       const counted = (user: string, schemaJson?: string, system?: string) => { calls++; return call(user, schemaJson, system); };
       // 서버에서 도는 X·Threads 첫 소개는 원문에서 검증한 사실(필수 전제어·핵심 동작)을 프롬프트에 덧붙인다. 보정·비평도 같은 프롬프트를 본다.
       const own = Boolean(job.ownWriter) && usesOwnClaude(config);
-      let gaps: string[] | undefined;
+      let gaps: string[] | undefined, check: unknown;
       if (!job.ownWriter && introFactsEligible(ctx, ownerId, job)) {
         try { job = { ...job, user: job.user + await introFactsHint(ctx, ownerId, job, counted) }; }
         catch (err) { ctx.log.warn({ jobId: job.id, err: err instanceof Error ? err.message : String(err) }, "introduction facts failed; drafting without them"); }
@@ -311,7 +312,7 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
         if (own) {
           const time = AbortSignal.timeout(OWN_WRITER_TIMEOUT_MS), stop = signal ? AbortSignal.any([signal, time]) : time;
           const polished = await polishOwnDraft(ctx, ownerId, job, res, (user, schemaJson, system) => { calls++; return extra(user, schemaJson, system, config, stop); });
-          res = polished.res; gaps = polished.gaps;
+          res = polished.res; gaps = polished.gaps; check = polished.check;
         }
         const limit = AbortSignal.timeout(RETELL_TIMEOUT_MS), before = calls, stop = signal ? AbortSignal.any([signal, limit]) : limit;
         const retold = own ? res : await retellIntroduction(ctx, ownerId, job, res, (user, schemaJson, system) => { calls++; return extra(user, schemaJson, system, config, stop); });
@@ -329,7 +330,7 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
       }
       ctx.log.info({ jobId: job.id, kind: job.kind, calls }, "generation calls");
       // 이용자가 시킨 작업의 다음 단계는 처음 요청에서 확인한 지역을 잇는다. 예약 작업의 다음 단계는 다시 확인한다.
-      const claimToken = claim.claimToken, finish = () => completeJob(ctx, ownerId, job.id, { claimToken, gaps, story: job.story, resultJson: JSON.stringify(res.json), model: `${res.provider}/${res.model}${res.keyLabel ? `@${res.keyLabel}` : ""}` }, "server");
+      const claimToken = claim.claimToken, finish = () => completeJob(ctx, ownerId, job.id, { claimToken, gaps, check, story: job.story, resultJson: JSON.stringify(res.json), model: `${res.provider}/${res.model}${res.keyLabel ? `@${res.keyLabel}` : ""}` }, "server");
       if (admitted) withRegion("ok", finish); else outsideRequest(finish);
     } catch (err) {
       // Upstream error bodies may echo credentials; persist only a bounded diagnostic.

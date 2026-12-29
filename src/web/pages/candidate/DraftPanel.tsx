@@ -17,6 +17,7 @@ import { dateLocale, t } from "../../i18n";
 import { localDateTime } from "../../lib/publication-time";
 import { useDraftReview } from "../../lib/useDraftReview";
 import DraftEvidenceReview from "./DraftEvidenceReview";
+import DraftNotes from "./DraftNotes";
 
 /**
  * 채널·언어 하나의 초안: 검토, 수정, 복사, 다시 쓰기, 버리기, 게시 링크 기록.
@@ -178,6 +179,7 @@ export default function DraftPanel({
   const shownPublication = shown ? records.find((p) => p.draftId === shown.id) : undefined;
   const [showDraft, setShowDraft] = useState(false);
   const [remark, setRemark] = useState<string | null>(null);
+  const remarkInput = useRef<HTMLInputElement>(null);
   const [dropOpen, setDropOpen] = useState(false);
   const [dropReason, setDropReason] = useState<(typeof REASONS)[number][0]>("voice");
   const [rewriteOpen, setRewriteOpen] = useState(false);
@@ -825,6 +827,7 @@ export default function DraftPanel({
               <label className="field">
                 <span>{t("글 끝에 붙일 한마디")}</span>
                 <input
+                  ref={remarkInput}
                   value={remark}
                   autoFocus
                   placeholder={t("예: 저도 매주 손으로 옮겨 적고 있었습니다.")}
@@ -936,6 +939,21 @@ export default function DraftPanel({
         </details>
       )}
 
+      {!editing && (
+        <DraftNotes
+          draft={displayed}
+          pending={remark ?? ""}
+          onAdd={
+            isOld || postDone
+              ? undefined
+              : (change) => {
+                  setRemark((v) => [v?.trim(), change].filter(Boolean).join(" "));
+                  remarkInput.current?.focus();
+                }
+          }
+        />
+      )}
+
       {/* 제목 후보 목록(retitle)은 게시할 글이 아니다. 복사만 한다. */}
       {!editing && postDraft && !postDone && postDraft.purpose !== "retitle" && (
         <div className="step-post">
@@ -948,6 +966,11 @@ export default function DraftPanel({
             )}
           </div>
           <p className="small muted post-caption">{t("채널에 직접 게시한 뒤 링크를 저장하세요.")}</p>
+          {channel === "show_hn" && (
+            <p className="small">
+              {t("Hacker News는 AI가 쓰거나 다듬은 글을 받지 않습니다. 이 초안은 사실을 확인하는 데만 쓰고, 글은 직접 써 주세요.")}
+            </p>
+          )}
           {spec.linkPlacement === "reply" && (homepage || sourceLink) && (
             <div className="row wrap gap-8 small">
               <span>{t("첫 답글 링크")}</span>
