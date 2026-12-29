@@ -195,14 +195,18 @@ it("checks the first version alone when the chosen number does not exist", async
 const source = (sentence: string) => ({ sentence, quote: "겹쳐 도는 작업을 찾아 줍니다" });
 
 it("does not take the check of another version for the chosen one", async () => {
-  const other = POST.replace("놓쳤습니다", "처음에는 못 찾았습니다").replace("그래서 crontab을", "crontab을"), about = (sentence: string) => out({ pick: 2, problems: [], sources: [source(sentence)], changes: [] });
-  answer([post(POST), out({ title: "", body: POST, ...versions, other })], [about("02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다."), clean]);
+  // 둘째 문장은 두 글에 똑같이 있다. 첫 문장이 글 1의 것이면 글 1을 대조한 답이다.
+  const { other } = versions, first = "02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다.", shared = "그래서 crontab을 읽어 겹치는 작업을 보여 주는 cronpeek에 --within 옵션을 넣었습니다.";
+  answer([post(POST), out({ title: "", body: POST, ...versions })], [out({ pick: 2, problems: [], sources: [source(first), source(shared)], changes: [] }), clean]);
   queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
   await processServerJob(ctx);
   expect(checks()).toHaveLength(2);
   expect(drafts()[0]!.body).toBe(POST);
   expect(pickedIndex({ pick: 2, sources: [source("02:58과 03:00에 시작하는 백업 둘을 처음에는 못 찾았습니다.")] }, [{ body: POST }, { body: other }])).toBe(1);
   expect(pickedIndex({ pick: 2, sources: [] }, [{ body: POST }, { body: other }])).toBe(1);
+  expect(pickedIndex({ pick: 2, sources: [source(shared)] }, [{ body: POST }, { body: other }])).toBe(1);
+  expect(pickedIndex({ pick: 2, sources: [source("“다르게 옮긴 문장…”")] }, [{ body: POST }, { body: other }])).toBe(1);
+  expect(pickedIndex({ pick: 2, sources: [], changes: [{ change: "x", used: true, sentence: first, why: "" }] }, [{ body: POST }, { body: other }])).toBeUndefined();
   for (const pick of [0, 3, 1.5, "1", undefined]) expect(pickedIndex({ pick, sources: [] }, [{ body: POST }, { body: other }])).toBeUndefined();
 });
 
