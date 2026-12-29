@@ -522,3 +522,19 @@ it("leaves a post with its own code block as it is", async () => {
   expect(sent()[0]!.embeds[0]!.description).toContain(`cronpeek - 겹치는 작업 보기\n\n${drafts()[0]!.body}`);
   expect(sent()[0]!.embeds[0]!.description.split("```")).toHaveLength(3);
 });
+
+it("does not send a correct sentence back only because the product is not its subject", async () => {
+  const body = `겹치는 백업 둘을 놓쳤습니다. 그래서 cronpeek에 --within 옵션을 넣었습니다. cronpeek으로 지난 결과를 불러와 고쳐 쓸 수 있습니다.\n\n${LINK}`;
+  answer([post(body)], []);
+  queueStep(ctx, ME, "draft", cid, "linkedin", "ko", { introduction: true });
+  await processServerJob(ctx);
+  expect(requests().map((r) => r.user).join()).not.toContain("ko_subject_mismatch");
+  expect(drafts()[0]!.lint.some((l) => l.rule === "ko_subject_mismatch")).toBe(false);
+});
+
+it("keeps the reason a feature was added apart from the reason the tool was made", async () => {
+  await writeOne("x", [post(POST)]);
+  const [write, ...rest] = requests();
+  expect(write!.user).toContain("도구를 만든 까닭이 자료에 없으면");
+  expect(rest.at(-1)!.user).toContain("도구 전체를 만든 까닭으로 옮긴 문장");
+});

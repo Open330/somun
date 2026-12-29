@@ -284,7 +284,9 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   const register = approvedApplies && voiceBody === body ? undefined : registerCheck(voiceBody, spec, facts, locale);
   if (register) results.push(register);
   // 승인 문장을 되돌려야 하는 글에는 문체 혼용 경고도 내지 않는다. 고칠 것은 승인 문장으로 되돌리는 것 하나다.
-  const voice = humanVoiceChecks(channel, voiceBody, voiceBody === body ? facts : { ...facts, prerequisites: undefined }, locale, { registerChecked: register !== undefined || (approvedApplies && voiceBody === body) });
+  const voice = humanVoiceChecks(channel, voiceBody, voiceBody === body ? facts : { ...facts, prerequisites: undefined }, locale, { registerChecked: register !== undefined || (approvedApplies && voiceBody === body) })
+    // 문장 틀로 주어를 짐작하는 규칙이라 이야기로 쓴 글의 맞는 문장("지난주 식단을 불러와 고쳐 쓸 수 있습니다")도 짚는다. 본인 Claude로 쓴 글은 뜻을 자료와 대조한다.
+    .filter((r) => !(facts.ownWriter && r.rule === "ko_subject_mismatch"));
   // Show GN은 승인 문장 뒤에 문단이 이어진다. 문체 혼용은 승인 문장의 문체를 기준으로 본문 전체에서 본다.
   const approvedMixed = (line: string) => humanVoiceChecks(channel, line, { ...facts, prerequisites: undefined }, locale, { registerChecked: false }).some((r) => r.rule === "register_mixed" && !r.ok);
   if (channel === "show_gn" && approvedApplies && voiceBody !== body && showGnLine && !approvedMixed(showGnLine)) {
