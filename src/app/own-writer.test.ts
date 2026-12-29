@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { eq } from "drizzle-orm";
 import pino from "pino";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { OWN_CHECK_SYSTEM, OWN_WRITER_CALLS, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM } from "../core/own-writer.js";
+import { OWN_CHECK_SYSTEM, OWN_WRITER_CALLS, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM, ownIssueText } from "../core/own-writer.js";
 import { DIGEST_REVISION } from "../core/prompts.js";
 import { isBetterRepair } from "../core/draft-repair.js";
 import { openDb, schema } from "../infra/db/index.js";
@@ -52,7 +52,9 @@ it("writes from the reasons recorded in the repository, only for accounts with t
   expect(buildPrompt(ctx, ME, "draft", cid, "threads", "ko").user).not.toContain("이 주소만 쓴다");
   // 다른 언어, 다른 채널, 편집 지시가 있는 요청은 전과 같다.
   expect(buildPrompt(ctx, ME, "draft", cid, "x", "en").ownWriter).toBeUndefined();
-  expect(buildPrompt(ctx, ME, "draft", cid, "linkedin", "ko").ownWriter).toBeUndefined();
+  expect(buildPrompt(ctx, ME, "draft", cid, "blog", "ko").ownWriter).toBeUndefined();
+  expect(buildPrompt(ctx, ME, "draft", cid, "linkedin", "ko")).toMatchObject({ ownWriter: true, schema: { properties: { title: { enum: [""] } } } });
+  expect(buildPrompt(ctx, ME, "draft", cid, "linkedin", "ko").user).toContain(`마지막 줄에 이 주소만 쓴다: ${LINK}`);
   expect(buildPrompt(ctx, ME, "draft", cid, "x", "ko", { instruction: "짧게" }).ownWriter).toBeUndefined();
   updateSettings(ctx, ME, { llm: { provider: "local-agent" } });
   expect(own().ownWriter).toBe(true);
@@ -124,6 +126,39 @@ it("rereads the post, fixes the sentence the source check reported, and checks t
   expect(drafts()[0]!.body).toBe(POST);
   expect(drafts()[0]!.lint).toContainEqual(expect.objectContaining({ rule: OWN_WRITER_RECORD, ok: true }));
   expect(drafts()[0]!.lint.filter((l) => l.rule === "source_gap")).toEqual([]);
+});
+
+it("shortens an over-long X post twice before the source check, naming how much to cut instead of the limit", async () => {
+  const long = (n: number) => `cronpeek은 ${"가".repeat(n)}를 찾습니다.\n\n${LINK}`;
+  answer([post(long(150)), post(long(130)), post(POST)], [clean]);
+  queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(requests().map((r) => r.system === OWN_CHECK_SYSTEM)).toEqual([false, false, false, true]);
+  expect(requests()[1]!.user).toMatch(/한글로 \d+자쯤 덜어 낸다/);
+  expect(requests()[1]!.user).not.toContain("/280");
+  expect(requests()[1]!.user).not.toContain("비슷하게 두고");
+  expect(drafts()[0]!.body).toBe(POST);
+  expect(ownIssueText({ rule: "length", detail: "330/280" }, "x")).toContain("한글로 55자쯤");
+  expect(ownIssueText({ rule: "length", detail: "525/280" }, "x")).toContain("한글로 158자쯤");
+  expect(ownIssueText({ rule: "length", detail: "530/500" }, "threads")).toContain("한글로 65자쯤");
+  expect(ownIssueText({ rule: "length", detail: "너무 짧음" }, "x")).toBe("length: 너무 짧음");
+});
+
+it("keeps the shorter post when a second cut comes back longer", async () => {
+  const long = (n: number) => `cronpeek은 ${"가".repeat(n)}를 찾습니다.\n\n${LINK}`;
+  answer([post(long(150)), post(long(130)), post(long(170))], []);
+  queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(drafts()[0]!.body).toContain(`${"가".repeat(130)}를`);
+  expect(requests().length).toBeLessThanOrEqual(OWN_WRITER_CALLS.server);
+});
+
+it("does not trade a length problem for a number the material does not have", async () => {
+  const long = (n: number, extra = "") => `cronpeek은 ${"가".repeat(n)}를 찾습니다.${extra}\n\n${LINK}`;
+  answer([post(long(150)), post(long(100, " 40% 빨라졌습니다.")), post(long(100, " 80% 빨라졌습니다."))], []);
+  queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(drafts()[0]!.body).not.toContain("%");
 });
 
 it("never exceeds the announced number of calls, and marks a sentence it could not support", async () => {
@@ -347,6 +382,12 @@ it.each<[string, string, () => void]>([
   expect(state?.autoChecked).toBeUndefined();
 });
 
+it.each([["130자 안에서 계기를 먼저 두느라 뺐습니다.", false], ["글자 200 자를 넘어 뺐습니다.", false], ["130자쯤이라 뺐습니다.", false], ["제3자에게만 영향이 있어 뺐습니다.", true], ["200자까지라 뺐습니다.", false], ["JDK 17 자바 프로젝트에만 해당해 뺐습니다.", true], ["PR #182 자세한 내용이 자료에 없어 뺐습니다.", true], ["3자리 숫자만 다루어 뺐습니다.", true], ["계기와 이어지지 않아 뺐습니다.", true]])("shows the reason %s: %s", async (why, shown) => {
+  const d = await written({ releaseNotes: "- 겹침 찾기" }, [out({ problems: [], sources: [], changes: [{ change: "겹침 찾기", used: false, sentence: "", why }] })]);
+  const record = d.lint.find((l) => l.rule === OWN_WRITER_RECORD) as { args?: { notes?: { changes: { why?: string }[] } } };
+  expect(record.args?.notes?.changes[0]?.why).toBe(shown ? why : undefined);
+});
+
 it("keeps only quotes and changes that stand word for word in the repository material", async () => {
   const d = await written({ releaseNotes: "- `overlap`: 겹쳐 도는 작업을 찾아 줍니다\n- 서머타임으로 건너뛴 작업을 표시합니다" }, [out({
     problems: [],
@@ -366,7 +407,7 @@ it("keeps only quotes and changes that stand word for word in the repository mat
   const record = d.lint.find((l) => l.rule === OWN_WRITER_RECORD) as { args?: { notes?: unknown } };
   expect(record.args?.notes).toEqual({
     sources: [{ sentence: "02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다.", quote: "02:58과 03:00에 시작하는 백업 둘을 놓쳐서", place: "pr" }],
-    changes: [{ change: "overlap: 겹쳐 도는 작업을 찾아 줍니다", used: true, why: "글의 중심입니다." }, { change: "서머타임으로 건너뛴 작업을 표시합니다", used: false, why: "글 하나에 하나만 씁니다." }],
+    changes: [{ change: "overlap: 겹쳐 도는 작업을 찾아 줍니다", used: true }, { change: "서머타임으로 건너뛴 작업을 표시합니다", used: false, why: "글 하나에 하나만 씁니다." }],
   });
   // 글을 고쳐도 기록은 남고, 화면에 그대로 간다.
   saveDraftEdit(ctx, ME, d.id, { body: `${d.body} 더.`, markCopied: false });

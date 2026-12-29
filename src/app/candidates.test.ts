@@ -65,6 +65,19 @@ it("uses the latest non-dropped version to distinguish completed and actionable 
   expect(rows.find((r) => r.id === review)?.unpublishedDraftCount).toBe(1);
 });
 
+it("shows the start of the newest unpublished post, without the link line or code marks", () => {
+  const written = candidate("drafted", 1), posted = candidate("published", 2), titles = candidate("drafted", 3);
+  const set = (id: number, body: string, purpose: string | null = null) => ctx.db.$client.prepare("UPDATE drafts SET body = ?, purpose = ? WHERE id = ?").run(body, purpose, id);
+  set(draft(written), "처음 쓴 글입니다.");
+  set(draft(written, 2), "백업 둘이 함께 돌았습니다.\n\n`--within`으로 찾습니다.\n\nhttps://github.com/syn/cronpeek");
+  publish(posted, draft(posted));
+  set(draft(titles), "제목 후보", "retitle");
+  const rows = listInbox(ctx, "a");
+  expect(rows.find((r) => r.id === written)?.draftPreview).toEqual({ channel: "x", text: "백업 둘이 함께 돌았습니다. --within으로 찾습니다." });
+  expect(rows.find((r) => r.id === posted)?.draftPreview).toBeUndefined();
+  expect(rows.find((r) => r.id === titles)?.draftPreview).toBeUndefined();
+});
+
 it("returns over 200 actionable candidates with a constant number of database queries", () => {
   const initial = candidate("drafted", 1); draft(initial);
   const prepare = vi.spyOn(ctx.db.$client, "prepare");

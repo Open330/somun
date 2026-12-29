@@ -206,7 +206,11 @@ it("lists the changes left out, adds one through the remark form, and folds the 
   };
   const lint = [{ rule: "own_writer", ok: true, args: { notes } }] as unknown as Draft["lint"];
   show([draft({ body: "지난주 식단을 불러옵니다.", lint })]);
-  expect(screen.getByText("이번 변경 2개")).toBeTruthy();
+  const list = screen.getByText("이번 변경 2개 가운데 1개를 넣었습니다").closest("details")!;
+  expect(list.open).toBe(false);
+  expect(screen.queryByText("까닭이 적혀 있습니다.")).toBeNull();
+  expect(screen.getByText("글 하나에 하나만 씁니다.")).toBeTruthy();
+  fireEvent.click(list.querySelector("summary")!);
   expect(screen.getAllByText("뺌")).toHaveLength(1);
   const sources = screen.getByText("문장마다 나온 곳").closest("details")!;
   expect(sources.open).toBe(false);
@@ -238,7 +242,6 @@ it("lists a used change as left out once its sentence is deleted, and adds a cha
   show([draft({ body: "같은 재료를 합칩니다.", lint })]);
   expect(screen.getAllByText("뺌")).toHaveLength(1);
   expect(screen.queryByText("까닭이 적혀 있습니다.")).toBeNull();
-  expect(screen.getByText("두 번째입니다.")).toBeTruthy();
   const add = screen.getByRole("button", { name: "글 끝에 넣기: load: 지난주 식단을 불러옵니다" }) as HTMLButtonElement;
   fireEvent.click(add);
   expect((screen.getByRole("textbox", { name: /글 끝에 붙일 한마디/ }) as HTMLInputElement).value).toBe("load: 지난주 식단을 불러옵니다.");

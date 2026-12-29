@@ -339,7 +339,10 @@ export default function Inbox() {
           {c.title}
         </Link>
         <p>
-          {reasonLine(c.judgment?.reasoning, Boolean(c.unpublishedDraftCount) || ["drafted", "published"].includes(c.status)) ||
+          {(category(c, running) === "review" &&
+            c.draftPreview &&
+            `${channelLabel(c.draftPreview.channel, settings?.customChannels)}: ${c.draftPreview.text}`) ||
+            reasonLine(c.judgment?.reasoning, Boolean(c.unpublishedDraftCount) || ["drafted", "published"].includes(c.status)) ||
             c.evidence.highlights?.[0] ||
             (c.unpublishedDraftCount || ["drafted", "published"].includes(c.status) ? t("이 글감으로 글을 쓴 적이 있습니다.") : "") ||
             (blogHost(c.repo) !== undefined

@@ -58,15 +58,18 @@ export default function DraftNotes({ draft, pending = "", onAdd }: { draft: Draf
   return (
     <section className="draft-notes" aria-label={t("글의 근거")}>
       {changes.length > 0 && (
-        <>
-          <h3>{t("이번 변경 {count}개", { count: changes.length })}</h3>
+        <details className="raw">
+          <summary>
+            {t("이번 변경 {count}개 가운데 {used}개를 넣었습니다", { count: changes.length, used: changes.filter((c) => c.used).length })}
+          </summary>
           <ul>
             {changes.map((c) => (
               <li key={c.change}>
                 <b className={c.used ? "in" : "out"}>{c.used ? t("넣음") : t("뺌")}</b>
                 <div>
                   <span>{c.change}</span>
-                  {c.why && c.asWritten && <small>{c.why}</small>}
+                  {/* 넣은 변경은 글에 있으니 설명을 덧붙이지 않는다. */}
+                  {c.why && !c.used && c.asWritten && <small>{c.why}</small>}
                 </div>
                 {!c.used && onAdd && (
                   <button
@@ -81,7 +84,7 @@ export default function DraftNotes({ draft, pending = "", onAdd }: { draft: Draf
               </li>
             ))}
           </ul>
-        </>
+        </details>
       )}
       {sources.length > 0 && (
         <details className="raw">

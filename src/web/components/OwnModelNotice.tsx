@@ -14,7 +14,7 @@ export function OwnModelNotice({ provider, compact }: { provider: "anthropic" | 
     <p className="small muted" data-own-model>
       {provider === "anthropic"
         ? t(
-            "초안은 연결한 본인 Claude 모델로 씁니다. 한국어 X·Threads·Show GN 글은 쓴 뒤 저장소 자료와 대조해 고치므로 글을 한 번 쓸 때 최대 {n}번 호출합니다. 사용량과 요금은 본인 Anthropic 계정에 붙습니다.",
+            "초안은 연결한 본인 Claude 모델로 씁니다. 한국어 X·Threads·LinkedIn·Show GN 글은 쓴 뒤 저장소 자료와 대조해 고치므로 글을 한 번 쓸 때 최대 {n}번 호출합니다. 사용량과 요금은 본인 Anthropic 계정에 붙습니다.",
             { n: OWN_WRITER_CALLS.server },
           )
         : t("초안은 내 컴퓨터의 Claude Code로 씁니다. 글을 한 번 쓸 때 최대 {n}번 실행하고, 사용량은 본인 Claude 계정에 붙습니다.", {

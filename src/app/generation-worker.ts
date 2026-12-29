@@ -7,7 +7,7 @@ import { INTRODUCTION_CRITIC_SCHEMA, INTRODUCTION_CRITIC_SYSTEM, INTRODUCTION_ED
 import { draftPurposeOf, koreanRegister } from "../core/prompts.js";
 import { voiceGuideFor } from "../core/voice.js";
 import { introFactsEligible, introFactsHint, introStory, retellMaterial, storyEligible } from "./intro-pipeline.js";
-import { confirmedGaps, OWN_CHECK_SCHEMA, OWN_CHECK_SYSTEM, OWN_CHECK_TOKENS, OWN_WRITER_CALLS, ownCheckPrompt, ownProblems, ownRereadPrompt, usesOwnClaude } from "../core/own-writer.js";
+import { confirmedGaps, OWN_CHECK_SCHEMA, OWN_CHECK_SYSTEM, OWN_CHECK_TOKENS, OWN_WRITER_CALLS, ownCheckPrompt, ownIssueText, ownProblems, ownRereadPrompt, usesOwnClaude } from "../core/own-writer.js";
 import { STORY_KINDS, storyBlock } from "../core/story.js";
 import { assembleRetell, isRetellChannel, RETELL_CHECK_SCHEMA, RETELL_CHECK_SYSTEM, RETELL_SYSTEM, retellCheckPrompt, retellLang, retellProblems, retellPrompt, retellSchema, retellStory, type RetellInput } from "../core/retell.js";
 import { channelSpec, type Channel } from "../core/channels.js";
@@ -24,7 +24,7 @@ import { claimJob, completeJob, pendingJobs } from "./jobs.js";
 import { getSettings } from "./settings.js";
 import { recentUpstreamFailure } from "./keys.js";
 import { readSourceExcerptResult } from "./source-excerpt.js";
-import { draftIssues, issueText, readJobDraft, repairPrompt, repairSchemaJson, SOURCE_EDIT_SYSTEM, worthRepairing } from "./draft-repair.js";
+import { draftIssues, readJobDraft, repairPrompt, repairSchemaJson, SOURCE_EDIT_SYSTEM, worthRepairing } from "./draft-repair.js";
 import type { LlmResult } from "../infra/llm/providers.js";
 import type { Job } from "../shared/types.js";
 
@@ -179,18 +179,22 @@ async function polishOwnDraft(ctx: AppContext, ownerId: string, job: Job, first:
   const ask: Run = (...args) => { if (!worthRepairing(ctx, ownerId, job.candidateId)) return Promise.reject(new Error("candidate closed")); left--; return run(...args); };
   const rewrite = async (problems: string[]) => {
     const next = await ask(ownRereadPrompt(job.user, read(current.json), problems), job.schemaJson), after = draftIssues(ctx, ownerId, job, next.json);
-    // 다시 쓴 글이 비었거나 형식 위반이 늘었으면 앞의 글을 둔다.
-    if (!after || after.length > issues!.length) return false;
+    // 위반이 그대로이면 다듬은 글을 쓰고, 달라졌으면 나아졌을 때만 쓴다. 위반이 줄어도 근거 없는 수치가 새로 생긴 글은 버린다.
+    const same = after?.length === issues!.length && after.every((a) => issues!.some((b) => b.rule === a.rule && b.detail === a.detail));
+    if (!after || !(same || isBetterRepair(issues!, after))) return false;
     current = next; issues = after; gaps = undefined; check = undefined;
     return true;
   };
   try {
-    await rewrite(issues.map(issueText));
+    const said = () => issues!.map((issue) => ownIssueText(issue, job.channel));
+    await rewrite(said());
+    // 한도를 넘은 글은 올릴 수 없다. 대조한 뒤 줄이면 다시 대조해야 하므로 먼저 한 번 더 줄인다.
+    if (issues.some((issue) => issue.rule === "length")) await rewrite(said());
     while (left > 0) {
       check = (await ask(ownCheckPrompt(job.user, read(current.json)), JSON.stringify(OWN_CHECK_SCHEMA), OWN_CHECK_SYSTEM)).json;
       const found = ownProblems(check, read(current.json));
       gaps = confirmedGaps(found);
-      const problems = [...(found ?? []).map((p) => `“${p.sentence}”: ${p.why}`), ...issues.map(issueText)];
+      const problems = [...(found ?? []).map((p) => `“${p.sentence}”: ${p.why}`), ...said()];
       ctx.log.info({ jobId: job.id, found: found?.length, issues: issues.map((l) => l.rule), left, checked: Boolean(gaps) }, "own model draft check");
       // 고친 글은 반드시 다시 대조한다. 대조할 호출이 남지 않으면 고치지 않고 남은 문장을 알린다.
       if (!problems.length || left < 2 || !await rewrite(problems)) break;
