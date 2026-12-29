@@ -284,6 +284,12 @@ it("lets a pull request condition through only when the check read it", async ()
   expect(flagged(copied)).toBe(false);
 });
 
+it("reads the whole latest release notes even when their short copy was cut", async () => {
+  const notes = `${LIMIT}\n\n${"가".repeat(2000)}`;
+  await written({ version: "v0.3.0", releaseNotes: notes, windowReleaseNotes: [{ tag: "v0.3.0", notes: notes.slice(0, 1500), at: 1 }] });
+  expect(review().conditionReview).toMatchObject({ required: false, autoChecked: true });
+});
+
 it.each([
   ["a pull request too long to send", { mergedPrDetails: [{ number: 7, title: "겹치는 작업 찾기", url: `${LINK}/pull/7`, body: `${LIMIT}\n\n${"가".repeat(25_000)}` }] }, [clean]],
   ["a cut pull request body", { mergedPrDetails: [{ number: 7, title: "겹치는 작업 찾기", url: `${LINK}/pull/7`, body: LIMIT, bodyTruncated: true }] }, [clean]],

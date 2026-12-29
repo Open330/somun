@@ -116,10 +116,10 @@ export function ownWriterPrompt(input: OwnWriterInput): string {
 /** 요청문에서 자료 부분만. 저장소 글 속의 구분자는 enclosed가 바꿔 두므로 처음과 끝이 하나씩이다. */
 export const materialOf = (user: string): string | undefined => /<자료>\n([\s\S]*)\n<\/자료>/.exec(user)?.[1];
 
-/** 모으거나 싣는 동안 잘린 자료가 있는가. 있으면 Claude가 조건을 모두 읽었다고 할 수 없다. 릴리스 노트는 잘렸다는 표시가 없어 길이가 상한에 닿으면 잘린 것으로 본다. */
+/** 모으거나 싣는 동안 잘린 자료가 있는가. 있으면 Claude가 조건을 모두 읽었다고 할 수 없다. 릴리스 노트는 잘렸다는 표시가 없어 길이가 상한에 닿으면 잘린 것으로 본다. 최신 릴리스의 짧은 사본은 전문을 실으므로 보지 않는다. */
 export const materialCut = (e: EvidenceLike): boolean =>
   Boolean((e.readmeForChecks || e.readmeExcerpt)?.trim() && e.readmeTruncated !== false) || Boolean(e.homepageSource?.truncated) || (e.mergedPrDetails ?? []).some((pr) => pr.bodyTruncated)
-  || (e.releaseNotes?.length ?? 0) >= MAX_NOTES || (e.windowReleaseNotes ?? []).some((r) => r.notes.length >= MAX_WINDOW_NOTES);
+  || (e.releaseNotes?.length ?? 0) >= MAX_NOTES || (e.windowReleaseNotes ?? []).some((r) => !(e.releaseNotes?.trim() && r.tag === e.version) && r.notes.length >= MAX_WINDOW_NOTES);
 
 type Post = { title?: string; body: string };
 const shown = (post: Post) => `${post.title ? `제목: ${post.title}\n\n` : ""}${post.body}`;
