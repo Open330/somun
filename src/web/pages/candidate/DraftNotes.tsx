@@ -7,6 +7,19 @@ const flat = (text: string) => normalizeForMatch(text.replace(/`/g, "")).trim();
 /** X와 Threads는 백틱을 글자 그대로 보여 준다. */
 const plain = (text: string) => text.replace(/`([^`\n]+)`/g, "$1");
 
+/** 문장을 조금 고쳐도 같은 이야기면 남은 것으로 본다. 낱말의 앞 두 글자로 비교해 조사와 말끝이 달라져도 찾는다. */
+const stems = (text: string) => new Set((flat(text).match(/[\p{L}\p{N}]{2,}/gu) ?? []).map((word) => word.slice(0, 2)));
+const stillSays = (body: string, sentence: string) => {
+  const words = [...stems(sentence)];
+  return (
+    words.length > 0 &&
+    body.split(/(?<=[.!?。])\s+|\n+/).some((line) => {
+      const have = stems(line);
+      return words.filter((word) => have.has(word)).length / words.length >= 0.6;
+    })
+  );
+};
+
 const placeName = (place: Notes["sources"][number]["place"]) =>
   ({
     release: t("릴리스 노트"),
@@ -32,7 +45,7 @@ export default function DraftNotes({ draft, pending = "", onAdd }: { draft: Draf
   const typed = flat(pending);
   const changes = notes.changes.map((c) => {
     const change = plain(c.change);
-    const kept = c.used && (!c.sentence || body.includes(flat(c.sentence)));
+    const kept = c.used && (!c.sentence || body.includes(flat(c.sentence)) || stillSays(draft.body, c.sentence));
     return {
       change,
       why: c.why,
@@ -60,7 +73,7 @@ export default function DraftNotes({ draft, pending = "", onAdd }: { draft: Draf
                     className="ghost sm"
                     disabled={c.waiting}
                     onClick={() => onAdd(/[.!?。]$/.test(c.change) ? c.change : `${c.change}.`)}
-                    aria-label={`${t("글 끝에 넣기")}: ${c.change}`}
+                    aria-label={`${c.waiting ? t("한마디 칸에 넣음") : t("글 끝에 넣기")}: ${c.change}`}
                   >
                     {c.waiting ? t("한마디 칸에 넣음") : t("글 끝에 넣기")}
                   </button>

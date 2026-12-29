@@ -243,6 +243,10 @@ it("lists a used change as left out once its sentence is deleted, and adds a cha
   fireEvent.click(add);
   expect((screen.getByRole("textbox", { name: /글 끝에 붙일 한마디/ }) as HTMLInputElement).value).toBe("load: 지난주 식단을 불러옵니다.");
   expect(add.disabled).toBe(true);
+  expect(add.getAttribute("aria-label")).toBe("한마디 칸에 넣음: load: 지난주 식단을 불러옵니다");
+  cleanup();
+  show([draft({ body: "지난주 식단도 이제 불러옵니다. 같은 재료를 합칩니다.", lint })]);
+  expect(screen.queryByText("뺌")).toBeNull();
 });
 
 it("says that Hacker News does not take generated text", () => {

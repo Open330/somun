@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { conditionCandidates, conditionSources, introductionEvidence } from "../core/condition-review.js";
 import { recordedQuotes } from "../core/story.js";
-import { materialCut, OWN_WRITER_RECORD } from "../core/own-writer.js";
+import { inner, materialCut, OWN_WRITER_RECORD } from "../core/own-writer.js";
 import { normalizeForMatch } from "../core/text-match.js";
 import type { EvidenceLike, ProfileLike } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
@@ -43,7 +43,7 @@ export function autoCheckedRevision(ctx: AppContext, ownerId: string, draft: Dra
   const state = currentConditionReview(ctx, ownerId, draft), read = normalizeForMatch(promptText);
   const evidence = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, draft.candidateId), eq(schema.candidates.ownerId, ownerId))).get()?.evidence as Evidence | undefined;
   if (!evidence || materialCut(evidence)) return undefined;
-  return state.sources.every((source) => source.excerpts.every((text) => read.includes(normalizeForMatch(text).trim()))) ? state.revision : undefined;
+  return state.sources.every((source) => source.excerpts.every((text) => read.includes(normalizeForMatch(inner(text)).trim()))) ? state.revision : undefined;
 }
 
 /** 확인 주체와 대상 해시는 서버에서 결정한다. 오래된 화면·다른 계정·수정 전 확인을 받아들이지 않는다. */

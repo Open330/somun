@@ -612,7 +612,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   const lint = [...lintDraftFor(ctx, ownerId, c.id, channel, title, body, args.draftPurpose, { language: lang, editorInstruction: args.editorInstruction, readmeOnly: args.sourceScope === "readme", approvedLine: args.approvedLine, ownWriter: args.ownWriter }), ...adaptedIssues];
   if (args.story) lint.push(...storyRecord(body, args.story));
   const gapLint = args.ownWriter ? sourceGapLint(storedGaps(args.gaps?.map(plain), { title, body }), { title, body }, settings.ui?.locale) : [];
-  const notes = args.ownWriter && args.promptText ? draftNotes(args.check, { title, body }, materialOf(args.promptText)) : undefined;
+  const notes = args.ownWriter && args.promptText ? draftNotes(args.check, { title, body }, materialOf(args.promptText), settings.bannedPhrases) : undefined;
   if (args.ownWriter) lint.push({ rule: OWN_WRITER_RECORD, ok: true, ...(notes ? { args: { notes } } : {}) } as LintResult, ...gapLint);
   // Known mechanical failures must not create a new version. Human-review
   // warnings about factual scope remain visible and do not veto generation.

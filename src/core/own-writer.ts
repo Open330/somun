@@ -69,7 +69,7 @@ export type OwnWriterInput = {
 const enclosed = (text: string) => `<자료>\n${text.normalize("NFC").replace(/[<＜﹤](?=[\s/／\p{Cf}]*자\p{Cf}*료)/gu, "(")}\n</자료>`;
 
 /** README나 PR 본문의 제목이 우리가 붙이는 제목과 같으면 한 단계 낮춘다. 그대로 두면 남의 글이 릴리스 노트나 커밋으로 읽힌다. */
-const inner = (text: string) => text.normalize("NFC").replace(/^## (?=릴리스 |병합한 PR\s*$|커밋\s*$|README\s*$|만든 이유\(|안 되는 것\s*$|홈페이지에 적힌 조건\s*$|쓰지 않을 것\s*$|지금 릴리스에서 쓸 수 없는 것\s*$)/gm, "### ");
+export const inner = (text: string) => text.normalize("NFC").replace(/^## (?=릴리스 |병합한 PR\s*$|커밋\s*$|README\s*$|만든 이유\(|안 되는 것\s*$|홈페이지에 적힌 조건\s*$|쓰지 않을 것\s*$|지금 릴리스에서 쓸 수 없는 것\s*$)/gm, "### ");
 
 const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
 
@@ -218,15 +218,15 @@ function placesOf(material: string): { place?: DraftNotes["sources"][number]["pl
 const MAX_SOURCES = 12, MAX_CHANGES = 10, MAX_NOTE = 300, MAX_REASON = 120;
 
 /** 대조 결과에서 보여 줄 근거만 남긴다. 글에 없는 문장이나 자료에 글자 그대로 없는 구절은 버린다. */
-export function draftNotes(raw: unknown, post: Post, material: string | undefined): DraftNotes | undefined {
+export function draftNotes(raw: unknown, post: Post, material: string | undefined, styleWords: string[] = []): DraftNotes | undefined {
   if (!material) return undefined;
   const { sources, changes } = (raw ?? {}) as { sources?: unknown; changes?: unknown }, places = placesOf(material), text = flat(shown(post));
   const clean = (value: unknown) => (typeof value === "string" ? value.trim() : "");
   const at = (quote: string, only?: Set<string>) => { const q = flat(quote).trim(); return q.length < 2 ? undefined : places.find((p) => p.place && (!only || only.has(p.place)) && p.text.includes(q))?.place; };
   const rows = (value: unknown) => (Array.isArray(value) ? value : []).filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === "object");
-  // 금지 목록은 보통 변경 구절보다 짧다. 구절이 금지한 말을 품어도 숨긴다.
-  const kept = places.filter((p) => !p.place), never = kept.flatMap((p) => p.lines).map((line) => flat(line.replace(/^\s*[-*]\s+/, "")).trim()).filter((line) => line.length > 1);
-  const hidden = (quote: string) => { const q = flat(quote).trim(); return kept.some((p) => p.text.includes(q)) || never.some((line) => q.includes(line)); };
+  // 금지 목록은 보통 변경 구절보다 짧다. 구절이 금지한 말을 품어도 숨긴다. 문체 때문에 피하는 말("드디어", "강력한")은 숨길 내용이 아니다.
+  const style = new Set(styleWords.map((word) => flat(word).trim())), kept = places.filter((p) => !p.place), never = kept.flatMap((p) => p.lines).map((line) => flat(line.replace(/^\s*[-*]\s+/, "")).trim()).filter((line) => line.length > 1 && !style.has(line));
+  const hidden = (quote: string) => { const q = flat(quote).trim(); return never.some((line) => q.includes(line) || line.includes(q)); };
   const inPost = (sentence: string) => { const s = flat(sentence).trim(); return s.length > 1 && text.includes(s); };
   // 자료에서 확인하지 못했다고 한 문장에 출처를 함께 보이지 않는다.
   const { problems, unsupported } = (raw ?? {}) as { problems?: unknown; unsupported?: unknown };

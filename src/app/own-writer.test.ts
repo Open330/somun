@@ -385,6 +385,16 @@ it("hides a change that contains a forbidden word shorter than the change", asyn
   expect(notes?.changes).toEqual([{ change: "겹침 찾기", used: false }]);
 });
 
+it("still lists a change whose wording only breaks a style rule", async () => {
+  const change = "🚀 드디어 겹침 찾기";
+  expect((await notesFrom({ releaseNotes: `- ${change}` }, { changes: [{ change, used: false, sentence: "", why: "" }] }))?.changes).toEqual([{ change, used: false }]);
+});
+
+it("counts a condition as read when a README heading sits in the same paragraph", async () => {
+  await written({ readmeForChecks: `${LIMIT}\n## 커밋\n${LIMIT}` }, [clean]);
+  expect(review().conditionReview).toMatchObject({ required: false, autoChecked: true });
+});
+
 it("does not take README text for a release note because of its heading", async () => {
   const changes = [{ change: "태그를 붙이고 올립니다", used: false, sentence: "", why: "" }, { change: "겹침 찾기", used: false, sentence: "", why: "" }];
   const notes = await notesFrom({ releaseNotes: "- 겹침 찾기", readmeForChecks: `# cronpeek\n\n## 릴리스 절차\n태그를 붙이고 올립니다\n\n${"## 커밋".normalize("NFD")}\n태그를 붙이고 올립니다` }, { changes });
