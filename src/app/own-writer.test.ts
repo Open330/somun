@@ -514,3 +514,11 @@ it("sends nothing unless the person turned it on, and a failed webhook does not 
   await writeOne("x", [post(POST)]);
   expect(drafts()).toHaveLength(1);
 });
+
+it("leaves a post with its own code block as it is", async () => {
+  const sent = discord(), body = `crontab을 읽어 겹치는 작업을 보여 줍니다.\n\n\`\`\`\ncronpeek overlap\n\`\`\`\n\n02:58과 03:00에 시작하는 백업 둘을 놓쳐서 --within 옵션을 넣었습니다.\n\n${LINK}`;
+  updateSettings(ctx, ME, { notify: { weekly: false, drafts: true, discordWebhookUrl: HOOK } });
+  await writeOne("show_gn", [post(body, "cronpeek - 겹치는 작업 보기")]);
+  expect(sent()[0]!.embeds[0]!.description).toContain(`cronpeek - 겹치는 작업 보기\n\n${drafts()[0]!.body}`);
+  expect(sent()[0]!.embeds[0]!.description.split("```")).toHaveLength(3);
+});

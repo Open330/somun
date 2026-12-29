@@ -98,8 +98,9 @@ export async function notifyDraftReady(ctx: AppContext, ownerId: string, draftId
   const issues = draft.lint.filter((l) => !l.ok).length, unconfirmed = Boolean(draft.conditionReview?.required && draft.conditionReview.confirmedAt === undefined);
   const filled = !issues && !unconfirmed && (spec.maxChars === null || postLength(channel, draft.body) <= spec.maxChars) ? composeLink(spec, draft.body) : "";
   const long = draft.body.length > MAX_BODY;
-  // 코드 칸에 넣어야 글이 Discord 서식으로 바뀌지 않고 그대로 복사된다. 글 안의 코드 울타리가 칸을 닫지 않게 한다.
-  const text = `\`\`\`\n${[draft.title, long ? `${draft.body.slice(0, MAX_BODY)}…` : draft.body].filter(Boolean).join("\n\n").replaceAll("```", "`\u200b`\u200b`")}\n\`\`\``;
+  // 코드 칸에 넣어야 글이 Discord 서식으로 바뀌지 않고 그대로 복사된다. 글에 코드 울타리가 있으면 칸을 겹칠 수 없어 글 그대로 보낸다.
+  const said = [draft.title, long ? `${draft.body.slice(0, MAX_BODY).replace(/[\uD800-\uDBFF]$/, "")}…` : draft.body].filter(Boolean).join("\n\n");
+  const fences = said.split("```").length - 1, text = !fences ? `\`\`\`\n${said}\n\`\`\`` : fences % 2 ? `${said}\n\`\`\`` : said;
   const reply = spec.linkPlacement === "reply" ? (draft.purpose === "introduction" ? ev.homepage || ev.repoUrl : ev.repoUrl || ev.homepage) : undefined;
   const lines = (open: string) => [
     text,

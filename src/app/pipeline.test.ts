@@ -460,6 +460,8 @@ describe("never-announced projects are judged as introductions", () => {
     [["- Bump dev dependencies", "- Fix a typo in the docs"], ["chore(deps): bump vite from 7.1 to 7.2"], "ask"],
     [["- Bump dev dependencies", "- Fix a typo in the parser output"], ["Update the output format from v1 to v2"], "draft"],
     [["- Bump dev dependencies", "- New `--json` option"], [], "draft"],
+    [["- build: add Windows binaries"], [], "draft"],
+    [[], ["chore: initial release", "docs: add README"], "draft"],
     [[], [], "draft"],
   ])("reads upkeep from the names when the digest is unsure: %j %j", (notes, mergedPrTitles, decision) => {
     ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", releaseNotes: notes.join("\n"), mergedPrTitles, upkeepOnly: false, highlights: [], highlightsAt: 1 } }).run();

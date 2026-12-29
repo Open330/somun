@@ -237,11 +237,12 @@ export function lacksMaterial(repo: string, evidence: Evidence): boolean {
 }
 
 /** 릴리스 노트의 줄, PR, 커밋이 모두 이름만으로 정리 작업인가. 요약 모델이 같은 자료에 다르게 답할 때가 있어(여섯 번에 한 번) 이름으로도 본다. */
-const UPKEEP_NAME = /^(?:chore|ci|docs|build|style|test)(?:\([^)]*\))?:|^(?:bump|upgrade|update) .*(?:\bdeps?\b|dependenc)|^bump \S+ from v?\d|^fix(?:e[ds])? (?:an? |some |the )?typos?\b|^(?:개발 )?의존성 (?:업데이트|갱신|올림)|^오타 (?:수정|고침)/i;
+const UPKEEP_NAME = /^(?:ci|docs|style|test)(?:\([^)]*\))?:|^(?:chore|build)\([^)]*deps[^)]*\):|^(?:bump|upgrade|update) .*(?:\bdeps?\b|dependenc)|^bump \S+ from v?\d|^fix(?:e[ds])? (?:an? |some |the )?typos?\b|^(?:개발 )?의존성 (?:업데이트|갱신|올림)|^오타 (?:수정|고침)/i;
 export function upkeepByName(e: Evidence): boolean {
   const lines = [e.releaseNotes, ...(e.windowReleaseNotes ?? []).map((r) => r.notes)].flatMap((notes) => (notes ?? "").split("\n"));
   const items = [...lines, ...(e.mergedPrTitles ?? []), ...(e.commitSubjects ?? [])].map((line) => line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "").trim()).filter((line) => line && !line.startsWith("#") && !/^\**full changelog/i.test(line));
-  return items.length > 0 && items.every((item) => UPKEEP_NAME.test(item));
+  // 첫 릴리스에서는 저장소 전체가 새것이다.
+  return e.releaseCount !== 1 && items.length > 0 && items.every((item) => UPKEEP_NAME.test(item));
 }
 
 /**
