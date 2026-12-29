@@ -205,6 +205,7 @@ function repoLatestReleaseAt(ctx: AppContext, ownerId: string, repo: string): nu
 
 /** 탐색으로 덧붙일 수 있는 일상 채널. */
 const EXPLORABLE: Channel[] = ["x", "threads", "linkedin"];
+const isEveryday = (ch: Channel): boolean => EXPLORABLE.includes(ch) || ch.startsWith("custom_");
 
 /** 추천 밖 채널 중 탐색할 하나. 이 채널로 올린 글(게시 등록)이 2개 미만인 일상 채널 가운데 가장 적게 올린 것. */
 export function explorationChannel(ctx: AppContext, ownerId: string, candidates: Channel[]): Channel | undefined {
@@ -215,8 +216,9 @@ export function explorationChannel(ctx: AppContext, ownerId: string, candidates:
 }
 
 /**
- * 자동으로 만들 초안 하나의 대상. 판단이 고른 채널 중 첫째, 없으면 가장 덜 올린 일상 채널(탐색), 그것도 없으면 첫 일상 채널.
- * 출시용 채널(Show HN·Show GN)과 블로그 개요는 판단이 고를 때만 쓴다. 단 allowLaunch(사용자가 올릴 글을 고른 이번 주 한 편)면 일상 채널이 없을 때 쓴다.
+ * 자동으로 만들 초안 하나의 대상. 판단이 고른 채널 중 첫 일상 채널, 일상 채널을 고르지 않았으면 고른 채널 중 첫째, 고른 채널이 없으면 가장 덜 올린 일상 채널(탐색), 그것도 없으면 첫 일상 채널.
+ * 출시용 채널(Show HN·Show GN)은 한 번뿐인 자리라 언제 올릴지 사용자가 정하고, 글을 채운 작성 화면도 열 수 없다. 그래서 일상 채널을 함께 골랐으면 일상 채널부터 쓴다.
+ * 출시용 채널과 블로그 개요는 판단이 고를 때만 쓴다. 단 allowLaunch(사용자가 올릴 글을 고른 이번 주 한 편)면 일상 채널이 없을 때 쓴다.
  * 언어는 화면 언어를 우선한다. 나머지 채널·언어는 사용자가 글감 화면에서 요청할 때 만든다(쓰지 않을 초안을 쌓지 않게).
  * 판단이 채널을 고르면 탐색 채널을 덧붙이지 않는다: 초안을 하나로 줄인 대가다. 탐색은 판단이 채널을 고르지 않았을 때만 한다.
  */
@@ -224,7 +226,8 @@ export function primaryTarget(ctx: AppContext, ownerId: string, settings: Pick<R
   const targets = enabledTargets(settings.channelLangs, settings.customChannels);
   if (!targets.length) return undefined;
   const channels = [...new Set(targets.map((t) => t.channel))];
-  const channel = suggested.find((ch) => channels.includes(ch)) ?? explorationChannel(ctx, ownerId, channels) ?? channels.find((ch) => EXPLORABLE.includes(ch) || ch.startsWith("custom_")) ?? (opts.allowLaunch ? channels[0] : undefined);
+  const picked = suggested.filter((ch) => channels.includes(ch));
+  const channel = picked.find(isEveryday) ?? picked[0] ?? explorationChannel(ctx, ownerId, channels) ?? channels.find(isEveryday) ?? (opts.allowLaunch ? channels[0] : undefined);
   if (!channel) return undefined;
   const langs = targets.filter((t) => t.channel === channel).map((t) => t.lang);
   const locale = settings.ui?.locale ?? "ko";
@@ -237,7 +240,7 @@ export function lacksMaterial(repo: string, evidence: Evidence): boolean {
 }
 
 /** 릴리스 노트의 줄, PR, 커밋이 모두 이름만으로 정리 작업인가. 요약 모델이 같은 자료에 다르게 답할 때가 있어(여섯 번에 한 번) 이름으로도 본다. */
-const UPKEEP_NAME = /^(?:ci|docs|style|test)(?:\([^)]*\))?:|^(?:chore|build)\([^)]*deps[^)]*\):|^(?:bump|upgrade|update) .*(?:\bdeps?\b|dependenc)|^bump \S+ from v?\d|^fix(?:e[ds])? (?:an? |some |the )?typos?\b|^(?:개발 )?의존성 (?:업데이트|갱신|올림)|^오타 (?:수정|고침)/i;
+const UPKEEP_NAME = /^(?:ci|docs|style|test)(?:\([^)]*\))?:|^(?:chore|build)\([^)]*deps[^)]*\):|^(?:(?:chore|build)(?:\([^)]*\))?: *)?(?:(?:bump|upgrade|update) .*(?:\bdeps?\b|dependenc)|bump \S+ from v?\d)|^fix(?:e[ds])? (?:an? |some |the )?typos?\b|^(?:개발 )?의존성 (?:업데이트|갱신|올림)|^오타 (?:수정|고침)/i;
 export function upkeepByName(e: Evidence): boolean {
   const lines = [e.releaseNotes, ...(e.windowReleaseNotes ?? []).map((r) => r.notes)].flatMap((notes) => (notes ?? "").split("\n"));
   const items = [...lines, ...(e.mergedPrTitles ?? []), ...(e.commitSubjects ?? [])].map((line) => line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "").trim()).filter((line) => line && !line.startsWith("#") && !/^\**full changelog/i.test(line));

@@ -312,13 +312,20 @@ it("shows the judge what the editor overrode, including deferring a draft verdic
   expect(buildPrompt(ctx, "test", "judge", id).user).not.toContain("The editor overrode");
 });
 
-it("drafts one target automatically: the judge's first pick, else the least-posted everyday channel", () => {
+it("drafts one target automatically: the judge's first everyday pick, else its launch pick, else the least-posted everyday channel", () => {
   updateSettings(ctx, "test", { channelLangs: { x: ["en", "ko"], linkedin: ["ko"], threads: ["ko"], show_hn: ["en"], show_gn: ["ko"] }, ui: { locale: "ko" } });
   ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", highlights: ["Adds a flag."], highlightsAt: 1 } }).run();
   const judge = (suggestedChannels: string[]) => applyResult(ctx, "test", { kind: "judge", candidateId: id, model: "t", result: { scores: { runnable: 2, numbers: 2, lesson: 2, novelty: 2, audience: 2 }, reasoning: "r", suggestedChannels } });
   const drafted = () => ctx.db.select().from(schema.llmJobs).all().filter((j) => j.kind === "draft").map((j) => `${j.channel}/${j.lang}`);
   judge(["linkedin", "x"]);
   expect(drafted()).toEqual(["linkedin/ko"]);
+  // 출시용 채널과 일상 채널을 함께 골랐으면 일상 채널, 출시용 채널만 골랐으면 그 채널.
+  ctx.db.delete(schema.llmJobs).run();
+  judge(["show_gn", "threads", "x"]);
+  expect(drafted()).toEqual(["threads/ko"]);
+  ctx.db.delete(schema.llmJobs).run();
+  judge(["show_gn"]);
+  expect(drafted()).toEqual(["show_gn/ko"]);
   // 판단이 고른 채널이 없으면 가장 덜 올린 일상 채널 하나. 언어는 화면 언어를 우선한다. 출시용 채널은 고르지 않는다.
   ctx.db.delete(schema.llmJobs).run();
   for (const ch of ["linkedin", "threads", "threads"]) ctx.db.insert(schema.publications).values({ ownerId: "test", candidateId: id, channel: ch, url: `https://example.test/${ch}/${Math.random()}`, publishedAt: 2 }).run();
@@ -458,6 +465,8 @@ describe("never-announced projects are judged as introductions", () => {
 
   it.each([
     [["- Bump dev dependencies", "- Fix a typo in the docs"], ["chore(deps): bump vite from 7.1 to 7.2"], "ask"],
+    [["- chore: update dependencies", "- chore: bump vite from 7.1 to 7.2"], [], "ask"],
+    [["- chore: update dependencies", "- build: add Windows binaries"], [], "draft"],
     [["- Bump dev dependencies", "- Fix a typo in the parser output"], ["Update the output format from v1 to v2"], "draft"],
     [["- Bump dev dependencies", "- New `--json` option"], [], "draft"],
     [["- build: add Windows binaries"], [], "draft"],
