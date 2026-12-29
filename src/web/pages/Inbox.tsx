@@ -341,6 +341,7 @@ export default function Inbox() {
         <p>
           {reasonLine(c.judgment?.reasoning, Boolean(c.unpublishedDraftCount) || ["drafted", "published"].includes(c.status)) ||
             c.evidence.highlights?.[0] ||
+            (c.unpublishedDraftCount || ["drafted", "published"].includes(c.status) ? t("이 글감으로 쓴 글이 있습니다.") : "") ||
             (blogHost(c.repo) !== undefined
               ? t("이 글의 요점을 찾아 소개 글 초안으로 정리할 수 있어요.")
               : t("이 변화에서 알릴 만한 내용을 찾아 초안으로 정리할 수 있어요."))}

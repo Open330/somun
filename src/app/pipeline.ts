@@ -10,7 +10,7 @@ import { prepareIntroduction } from "../core/introduction-edit.js";
 import { channelSpec, knownChannel, enabledTargets, submittedTitle, type Channel } from "../core/channels.js";
 import { draftLintFacts, lintDraft, unsupportedNumbers } from "../core/lint.js";
 import { retitlePrompt } from "../core/retitle.js";
-import { DIGEST_REVISION, DRAFT_SCHEMA, digestGroundingFromPrompt, digestPrompt, draftPrompt, groundingText, judgePrompt, withoutFalseFirstClaims, withoutUnseenComparisons, type PromptSpec } from "../core/prompts.js";
+import { type ProfileLike, DIGEST_REVISION, DRAFT_SCHEMA, digestGroundingFromPrompt, digestPrompt, draftPrompt, groundingText, judgePrompt, withoutFalseFirstClaims, withoutUnseenComparisons, type PromptSpec } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
 import type { Decision, DraftPurpose, Evidence, GenerationKind, GenerationPlan, JobKind, SourceExcerptOrigin } from "../shared/types.js";
 import { getCandidateRow, recentOverrides, recentPublishedTitles } from "./candidates.js";
@@ -236,30 +236,23 @@ export function lacksMaterial(repo: string, evidence: Evidence): boolean {
   return blogHost(repo) === undefined && !evidence.highlights?.some((text) => text.trim());
 }
 
-/** 제목이나 목록 줄에 붙는 정리 작업 표시. 호환이 깨지는 변경(chore!:)은 넣지 않는다. */
-const UPKEEP = /^(?:chore|docs?|ci|build|tests?|style|refactor)(?:\([^)]*\))?:|^(?:bump|upgrade|update|pin|refresh)\b.*(?:\b(?:dev)?dep(?:s|endenc(?:y|ies))\b|\block ?file\b|\bfrom v?\d\S* to v?\d)|\btypos?\b|^(?:update|improve|clean up)\s+(?:the\s+)?(?:docs|documentation|readme|changelog|ci)\b|(?:개발 )?의존성.*(?:갱신|업데이트|올)|오타|맞춤법|(?:README|문서)(?:를|만)? (?:정리|수정)/i;
-/** 변경 목록이 아닌 줄(제목, 비교 링크, 기여자 안내). */
-const NOTE_FRAME = /^(?:#|\*\*(?:full changelog|what's changed)|full changelog|what's changed|new contributors|https?:\/\/|v?\d+\.\d+\S*$)/i;
-
 /**
- * 의존성, 오타, CI처럼 정리 작업만 담은 릴리스인가. 요약이 빈 것만으로는 알 수 없다.
- * 프로필이나 다른 글감과 겹친 변경도 요약에서 빠지므로, 원자료의 변경이 모두 정리 작업일 때만 그렇다고 한다. 새 저장소나 별 기록은 소개할 때라 보지 않는다.
+ * 의존성, 오타, CI처럼 정리 작업만 담은 릴리스인가. 요약이 빈 것만으로는 알 수 없다(프로필이나 다른 글감과 겹친 변경도 빠진다).
+ * 요약 모델이 정리 작업뿐이라고 밝힌 때만 그렇다고 한다. 별 기록이 함께 있거나 소개하려고 만든 글감은 쉬지 않는다.
  */
 export function quietRelease(c: { repo: string; type: string }, e: Evidence): boolean {
-  if (c.type !== "release" || !e.highlightsAt || !lacksMaterial(c.repo, e) || e.unverifiedHighlights?.length) return false;
-  const notes = [e.releaseNotes, ...(e.windowReleaseNotes ?? []).map((r) => r.notes)].flatMap((text) => (text ?? "").split("\n"));
-  const changes = [...notes, ...(e.mergedPrTitles ?? []), ...(e.commitSubjects ?? [])].map((line) => line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "").trim()).filter((line) => line && !NOTE_FRAME.test(line));
-  return changes.length > 0 && changes.every((line) => UPKEEP.test(line));
+  return c.type === "release" && e.upkeepOnly === true && Boolean(e.highlightsAt) && lacksMaterial(c.repo, e) && !e.unverifiedHighlights?.length && !e.milestones?.length && !e.introductionSeed;
 }
 
 /** 같은 뜻의 단계 표시끼리 묶는다. README에 "alpha channel"이 있다고 "beta 단계"가 확인된 것은 아니다. */
-const STAGES = [/\balpha\b|알파/i, /\bbeta\b|베타/i, /\bexperiment(?:al)?\b|실험/i, /\b(?:wip|work in progress|early[- ](?:stage|access)|under development)\b|초기 단계|개발 중/i, /\bpre-?release\b|시험판/i];
+const STAGES = [/\balpha\d*\b|알파/i, /\bbeta\d*\b|베타/i, /\bexperiment(?:s|al)?\b|실험/i, /\b(?:wip|work in progress|early[- ](?:stage|access)|(?:under|in)(?: active)? development)\b|초기 단계|개발 중/i, /\bpre-?release\b|시험판/i];
 
 /** 원자료 어디에도 같은 단계 표시가 없는데 단계를 말하는 문장인가. 버전과 태그의 표시(v1.0.0-beta.2)도 원자료다. */
-function unstatedStage(text: string, e: Evidence): boolean {
+function unstatedStage(text: string, e: Evidence, profile?: ProfileLike): boolean {
   const said = STAGES.filter((stage) => stage.test(text));
   if (!said.length) return false;
-  const source = [e.version, e.description, e.readmeForChecks || e.readmeExcerpt, e.releaseNotes, ...(e.windowReleaseNotes ?? []).flatMap((r) => [r.tag, r.notes]), ...(e.mergedPrTitles ?? []), ...(e.mergedPrDetails ?? []).map((pr) => pr.body), ...(e.commitSubjects ?? []), e.homepageSource?.text].filter(Boolean).join("\n");
+  // 모델이 만든 프로필은 원자료가 아니다. 작성자가 고친 프로필만 본다.
+  const source = [e.version, ...(profile?.authored ? [profile.stage, ...profile.limitations] : []), e.ompSummary, e.description, e.readmeForChecks || e.readmeExcerpt, e.releaseNotes, ...(e.windowReleaseNotes ?? []).flatMap((r) => [r.tag, r.notes]), ...(e.mergedPrTitles ?? []), ...(e.mergedPrDetails ?? []).map((pr) => pr.body), ...(e.commitSubjects ?? []), e.homepageSource?.text].filter(Boolean).join("\n");
   return said.some((stage) => !stage.test(source));
 }
 
@@ -530,7 +523,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   const next = (kind: JobKind, channel?: Channel, lang?: string) => enqueueJob(ctx, ownerId, kind, c.id, channel, lang, { ...buildPrompt(ctx, ownerId, kind, c.id, channel, lang), ...(kind === "judge" && args.requested ? { requested: true } : {}), ...(keepDeferred ? { deferred: true } : {}) }, undefined, true);
 
   if (args.kind === "digest") {
-    const r = args.result as { highlights?: unknown; limitations?: unknown };
+    const r = args.result as { highlights?: unknown; limitations?: unknown; upkeepOnly?: unknown };
     const strs = (x: unknown, n: number) => (Array.isArray(x) ? x.filter((h): h is string => typeof h === "string" && h.trim().length > 0).slice(0, n) : []);
     // 요약도 원자료와 맞춰 본다. 원자료에 없는 수치를 담은 요약은 판단·초안에 넘기지 않는다.
     // 기준은 지금의 근거 + 이 다이제스트가 실제로 본 프롬프트. 작업이 대기하는 사이 수집이 근거를 바꿔도 모델이 본 원자료로 맞춰 본다.
@@ -543,8 +536,8 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     // 지난 요약이 적은 한계는 README의 것이 아니다. 다시 분석하면 새 요약의 것으로 바꾼다.
     const fromReadme = Boolean(ev.limitations?.length) && ev.limitationsSource !== "digest";
     // 버전 번호만 보고 "beta 단계"라고 적은 한계가 자료처럼 글에 들어갔다. 단계를 말하는 문장은 원자료에도 그 말이 있을 때만 남긴다.
-    const limitations = fromReadme ? ev.limitations : strs(r.limitations, 3).filter((text) => !unstatedStage(text, ev));
-    ctx.db.update(schema.candidates).set({ evidence: { ...ev, highlights, unverifiedHighlights: unverifiedHighlights.length ? unverifiedHighlights : undefined, highlightsAt: now, digestRevision: args.digestRevision, digestSourceHash: args.digestSourceHash, limitations, limitationsSource: fromReadme ? ev.limitationsSource ?? "readme" : "digest" } as Record<string, unknown>, updatedAt: now }).where(eq(schema.candidates.id, c.id)).run();
+    const limitations = fromReadme ? ev.limitations : strs(r.limitations, 3).filter((text) => !unstatedStage(text, ev, getProfile(ctx, ownerId, c.repo)?.profile));
+    ctx.db.update(schema.candidates).set({ evidence: { ...ev, highlights, upkeepOnly: r.upkeepOnly === true, unverifiedHighlights: unverifiedHighlights.length ? unverifiedHighlights : undefined, highlightsAt: now, digestRevision: args.digestRevision, digestSourceHash: args.digestSourceHash, limitations, limitationsSource: fromReadme ? ev.limitationsSource ?? "readme" : "digest" } as Record<string, unknown>, updatedAt: now }).where(eq(schema.candidates.id, c.id)).run();
     emit(ctx, ownerId, { resource: "candidates", id: c.id });
     // 배포 전에 시작한 작업을 현재 기준으로 인증하거나 후속 생성에 넘기지 않는다.
     // 결과는 보존하고, 작업의 재시도 경로가 현재 프롬프트로 다시 분석하게 한다.
@@ -582,7 +575,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     const written = withoutFalseFirstClaims(String(r.reasoning ?? ""), ev.releaseCount);
     // 문장이 하나뿐이었으면 지운 뒤 "판단 이유" 칸이 비어 보인다.
     const checkedReasoning = withoutUnseenComparisons(written, material) || (written ? say(localeOf(ctx, ownerId), "AI가 쓴 이유가 자료에서 확인되지 않아 지웠습니다. 점수를 참고해 주세요.", "The AI's reason could not be confirmed in the source material, so it was removed. See the scores instead.") : "");
-    const reasoningText = titleOnly && noChanges ? say(localeOf(ctx, ownerId), "블로그 피드에 제목만 있고 글 내용이 없어 초안을 자동으로 쓰지 않았습니다. 제목만으로도 쓰려면 ‘그래도 초안 쓰기’를 누르고, 내용은 원문과 비교해 주세요.", "The blog feed has only the title, not the text, so no draft was written automatically. To write from the title anyway, choose “Write draft anyway” and compare it with the post.") : quiet && !hasAnnounced(ctx, ownerId, c.repo) ? say(localeOf(ctx, ownerId), ...QUIET_REASON) : noChanges ? say(localeOf(ctx, ownerId), "요약에서 알릴 만한 변경 근거를 찾지 못했습니다. 변경 내용이 있는 소스를 추가한 뒤 다시 분석해 주세요.", "The digest found no change worth announcing. Add a source with real changes and analyze again.") : checkedReasoning;
+    const reasoningText = titleOnly && noChanges ? say(localeOf(ctx, ownerId), "블로그 피드에 제목만 있고 글 내용이 없어 초안을 자동으로 쓰지 않았습니다. 제목만으로도 쓰려면 ‘그래도 초안 쓰기’를 누르고, 내용은 원문과 비교해 주세요.", "The blog feed has only the title, not the text, so no draft was written automatically. To write from the title anyway, choose “Write draft anyway” and compare it with the post.") : quiet && eligible ? say(localeOf(ctx, ownerId), ...QUIET_REASON) : noChanges ? say(localeOf(ctx, ownerId), "요약에서 알릴 만한 변경 근거를 찾지 못했습니다. 변경 내용이 있는 소스를 추가한 뒤 다시 분석해 주세요.", "The digest found no change worth announcing. Add a source with real changes and analyze again.") : checkedReasoning;
     // 두 번째 글감은 판단 프롬프트가 이미 업데이트 기준이라 reserved가 아니다. 점수가 낮은데 직접 시켰다고 쓰면 소개 초안이 하나 더 생긴다.
     const held = Boolean(args.requested) && !reserved && !noChanges && decision !== "draft" && !eligible && blogHost(c.repo) === undefined && !hasAnnounced(ctx, ownerId, c.repo);
     // 초안이 없는 이유를 첫 줄에 둔다. 글감 목록은 첫 줄만 보여 준다.

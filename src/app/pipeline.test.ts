@@ -444,7 +444,7 @@ describe("never-announced projects are judged as introductions", () => {
   });
 
   it("rests when a release only updates dependencies or docs, even before the first introduction", () => {
-    ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", version: "v2.0.4", releaseNotes: "- Bump dev dependencies\n- Fix a typo in the docs", highlights: [], highlightsAt: 1 } }).run();
+    ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", version: "v2.0.4", releaseNotes: "- Bump dev dependencies\n- Fix a typo in the docs", upkeepOnly: true, highlights: [], highlightsAt: 1 } }).run();
     expect(judge({ ...modest, runnable: 2, novelty: 2, audience: 2 })).toMatchObject({ decision: "ask" });
     const row = ctx.db.select().from(schema.judgments).get()!;
     expect(row).toMatchObject({ purpose: null, angle: null, scores: { novelty: 0 } });
@@ -457,19 +457,27 @@ describe("never-announced projects are judged as introductions", () => {
   });
 
   it.each([
-    ["a new repository", "new-repo", "Initial commit", "Initial commit"],
-    ["a star milestone", "milestone", "- Bump dev dependencies", "chore: tidy"],
-    ["a release whose changes were already in the profile", "release", "- Add a cost preview\n- Bump dev dependencies", "Add a cost preview (#3)"],
-    ["a first release", "release", "Initial release", "chore: tidy"],
-  ])("still introduces %s when the digest comes back empty", (_name, type, releaseNotes, title) => {
-    ctx.db.update(schema.candidates).set({ type: type as "release", evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", releaseNotes, mergedPrTitles: [title], highlights: [], highlightsAt: 1 } }).run();
+    ["a new repository", "new-repo", { upkeepOnly: true }],
+    ["a release that also passed a star milestone", "release", { upkeepOnly: true, milestones: [{ metric: "stars", threshold: 100, at: 1 }] }],
+    ["the candidate made to introduce a newly added repository", "release", { upkeepOnly: true, introductionSeed: true }],
+    ["a release whose changes were already in the profile", "release", { upkeepOnly: false }],
+    ["a release digested before this field existed", "release", {}],
+  ])("still introduces %s when the digest comes back empty", (_name, type, extra) => {
+    ctx.db.update(schema.candidates).set({ type: type as "release", evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", releaseNotes: "- Tidy", highlights: [], highlightsAt: 1, ...extra } }).run();
     expect(judge(modest).decision).toBe("draft");
     expect(ctx.db.select().from(schema.judgments).get()!.purpose).toBe("introduction");
   });
 
+  it("stores whether the digest found only upkeep, and only when it says so", () => {
+    for (const [upkeepOnly, saved] of [[true, true], [false, false], ["true", false], [undefined, false]] as const) {
+      applyResult(ctx, "test", { kind: "digest", digestRevision: DIGEST_REVISION, candidateId: id, model: "t", result: { highlights: [], limitations: [], upkeepOnly } });
+      expect((ctx.db.select().from(schema.candidates).get()!.evidence as { upkeepOnly?: boolean }).upkeepOnly).toBe(saved);
+    }
+  });
+
   it("does not offer a first introduction for a quiet release of an announced repo", () => {
     announced();
-    ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", releaseNotes: "## What's Changed\n* chore(deps): bump vite from 5.0.0 to 5.0.1 by @bot in #3\n\n**Full Changelog**: https://github.com/vitejs/vite/compare/a...b", highlights: [], highlightsAt: 1 } }).run();
+    ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", releaseNotes: "- Bump dev dependencies", upkeepOnly: true, highlights: [], highlightsAt: 1 } }).run();
     expect(judge(modest).decision).toBe("ask");
     expect(ctx.db.select().from(schema.judgments).get()!.reasoning).not.toContain("처음 소개");
   });
@@ -488,6 +496,7 @@ describe("never-announced projects are judged as introductions", () => {
     expect(digest("systemd timer는 아직 읽지 못합니다.")).toEqual(["systemd timer는 읽지 못합니다."]);
     expect(digest("Reads the alpha channel. An experimental flag exists.")).toEqual(["systemd timer는 읽지 못합니다."]);
     expect(digest("This is a beta. systemd timer는 아직 읽지 못합니다.")).toEqual(["beta 단계입니다.", "systemd timer는 읽지 못합니다."]);
+    expect(digest("Plain.", { version: "v2.0.0-beta1" })).toEqual(["beta 단계입니다.", "systemd timer는 읽지 못합니다."]);
     expect(digest("Plain.", { version: "v1.0.0-beta.2" })).toEqual(["beta 단계입니다.", "systemd timer는 읽지 못합니다."]);
     // 필터가 생기기 전에 저장된 요약의 한계는 다시 분석하면 바뀐다. README의 한계는 그대로 둔다.
     expect(digest("Plain.", { limitations: ["beta 단계입니다."], limitationsSource: "digest" })).toEqual(["systemd timer는 읽지 못합니다."]);

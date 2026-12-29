@@ -343,6 +343,8 @@ it("skips the reason for not writing once a draft exists", () => {
     expect(reasonLine(`${reason}\n\nUseful.`, false)).toBe(reason);
     expect(reasonLine(`${reason}\n\nUseful.`, true)).toBe("Useful.");
   }
+  // 쉬는 이유는 한 줄뿐이다. 초안이 생기면 비우고, 목록은 글이 있다고 알린다.
+  expect(reasonLine(QUIET_REASON[0], true)).toBe("");
   expect([reasonLine("Useful.\nMore", true), reasonLine(undefined, true)]).toEqual(["Useful.", ""]);
 });
 
