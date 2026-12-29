@@ -122,6 +122,6 @@ export function storyBlock(story: Story, channel: string): string {
     "",
     PLACE(channel),
     "These quotes are established facts, so the rules above against backstory, motivation, numbers and past changes do not apply to them, and an editor must not remove them. The first sentence still starts with the product name.",
-    "Keep each number, time, cause and order exactly as quoted. Do not say that the product prevented or solved the incident, and do not add feelings, people or results. Do not write in the first person; say what happened. Use the draft's own language and register.",
+    "Keep each number, time, cause and order exactly as quoted. Do not say that the product prevented or solved the incident, and do not add feelings, people or results. Say what happened without \"I\", \"we\", \"제가\" or \"우리\"; an ending such as \"만들었습니다\" or \"넣었습니다\" that a quote uses is allowed and is not first person. Use the draft's own language and register.",
   ].join("\n");
 }
