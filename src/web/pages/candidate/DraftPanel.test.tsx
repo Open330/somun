@@ -137,3 +137,29 @@ it.each([
   show([draft({ channel })], channel);
   expect(screen.getByLabelText(/게시한 계정/).closest("label")!.textContent).toContain(hint);
 });
+
+it("adds the author's remark to the end and shows only that as the change before saving", () => {
+  setLocale("ko");
+  show([draft({ body: "지난주 식단을 불러옵니다.\n\nhttps://example.com/a" })]);
+  fireEvent.click(screen.getByRole("button", { name: "한마디 보태기" }));
+  const add = screen.getByRole("button", { name: "붙여서 보기" }) as HTMLButtonElement;
+  expect(add.disabled).toBe(true);
+  fireEvent.change(screen.getByRole("textbox", { name: /글 끝에 붙일 한마디/ }), { target: { value: "저도 매주 옮겨 적었습니다." } });
+  fireEvent.click(add);
+  expect((screen.getByRole("textbox", { name: "초안 본문" }) as HTMLTextAreaElement).value).toBe(
+    "지난주 식단을 불러옵니다. 저도 매주 옮겨 적었습니다.\n\nhttps://example.com/a",
+  );
+  expect(screen.getByRole("button", { name: "저장하고 복사" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "취소" }));
+  expect(screen.queryByText(/저도 매주/)).toBeNull();
+});
+
+it("keeps the link form folded until the post is copied", () => {
+  setLocale("ko");
+  show([draft()]);
+  const form = () => screen.getByText("이미 게시했나요? 게시글 링크").closest("details")!;
+  expect(form().open).toBe(false);
+  cleanup();
+  show([draft({ status: "copied" })]);
+  expect(form().open).toBe(true);
+});

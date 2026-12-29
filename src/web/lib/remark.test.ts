@@ -1,0 +1,16 @@
+import { expect, it } from "vitest";
+import { withRemark } from "./remark";
+
+it("adds the author's words as they are and leaves the read text alone", () => {
+  expect(withRemark("지난주 식단을 불러옵니다.", " 저도 매주 옮겨 적었습니다. ")).toBe(
+    "지난주 식단을 불러옵니다. 저도 매주 옮겨 적었습니다.",
+  );
+  expect(withRemark("첫 문단.\n\n둘째 문단.", "한마디.")).toBe("첫 문단.\n\n둘째 문단.\n\n한마디.");
+});
+
+it("keeps a trailing link or hashtags last", () => {
+  expect(withRemark("첫 문단.\n\nhttps://github.com/a/b\n", "한마디.")).toBe("첫 문단. 한마디.\n\nhttps://github.com/a/b");
+  expect(withRemark("첫.\n\n둘.\n\nhttps://a.b/c\n#dev #cli", "한마디.")).toBe("첫.\n\n둘.\n\n한마디.\n\nhttps://a.b/c\n#dev #cli");
+  expect(withRemark("https://a.b/c", "한마디.")).toBe("한마디.\n\nhttps://a.b/c");
+  expect(withRemark("# 제목\n본문 https://a.b", "한마디.")).toBe("# 제목\n본문 https://a.b 한마디.");
+});

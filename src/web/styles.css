@@ -673,6 +673,13 @@ button.chip { min-height: 28px; }
 .topbar a.active .count { color: var(--accent); }
 /* 글감 상세 곁 패널: 상자 안 상자 대신 구분선으로 나눈다. */
 .cand-side { gap: 0; padding: 6px 18px; }
+.cand-why > summary { padding: 10px 0; font-size: 13px; cursor: pointer; }
+.cand-why > .context-details { padding: 12px 0; }
+.cand-why > .context-details[open] > summary { margin-bottom: 12px; }
+.cand-why > .side-block { background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 16px 0; }
+.own-model { margin-bottom: 10px; }
+.own-model > summary { cursor: pointer; }
+.post-record > .publication-form { margin-top: 10px; }
 .cand-side > .context-details { padding: 12px 0; }
 .cand-side > .context-details[open] > summary { margin-bottom: 12px; }
 .cand-side > .side-block { background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 16px 0; }

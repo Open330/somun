@@ -450,7 +450,7 @@ export default function Inbox() {
       <GenerationStatus onChange={reload} candidateTitles={Object.fromEntries((rows ?? []).map((c) => [c.id, c.title]))} compact />
       <SharedModelNotice block={blocked} />
       {settings && usesOwnClaude(settings.llm) && (
-        <OwnModelNotice provider={settings.llm.provider === "anthropic" ? "anthropic" : "local-agent"} />
+        <OwnModelNotice compact provider={settings.llm.provider === "anthropic" ? "anthropic" : "local-agent"} />
       )}
       {firstPreparation && settings && (
         <div className="card mb-14">
