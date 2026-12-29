@@ -524,12 +524,12 @@ it("leaves a post with its own code block as it is", async () => {
 });
 
 it("does not send a correct sentence back only because the product is not its subject", async () => {
-  const body = `겹치는 백업 둘을 놓쳤습니다. 그래서 cronpeek에 --within 옵션을 넣었습니다. cronpeek으로 지난 결과를 불러와 고쳐 쓸 수 있습니다.\n\n${LINK}`;
+  const body = `겹치는 백업 둘을 놓쳤습니다. 그래서 cronpeek에 --within 옵션을 넣었습니다. cronpeek으로 지난 결과를 불러와 고쳐 쓸 수 있습니다. cronpeek으로 "last" 결과를 불러와 고쳐 쓸 수 있습니다.\n\n${LINK}`;
   answer([post(body)], []);
   queueStep(ctx, ME, "draft", cid, "linkedin", "ko", { introduction: true });
   await processServerJob(ctx);
   expect(requests().map((r) => r.user).join()).not.toContain("ko_subject_mismatch");
-  expect(drafts()[0]!.lint.some((l) => l.rule === "ko_subject_mismatch")).toBe(false);
+  expect(drafts()[0]!.lint.some((l) => l.rule === "ko_subject_mismatch" && !l.ok)).toBe(false);
   const draft = drafts()[0]!, flagged = () => drafts()[0]!.lint.find((l) => l.rule === "ko_subject_mismatch") as { ok: boolean; args?: { phrases?: string } } | undefined;
   saveDraftEdit(ctx, ME, draft.id, { body: draft.body.replace("놓쳤습니다", "못 찾았습니다"), markCopied: false });
   expect(flagged()?.ok ?? true).toBe(true);
@@ -539,6 +539,10 @@ it("does not send a correct sentence back only because the product is not its su
     saveDraftEdit(ctx, ME, draft.id, { body, markCopied: false });
     expect(flagged()).toMatchObject({ ok: false, args: { phrases: expect.stringContaining("Claude가 겹치는 작업을 확인합니다") } });
   }
+  expect(flagged()?.args?.phrases).not.toContain("불러와");
+  // 그 문장을 지우면 경고도 사라진다.
+  saveDraftEdit(ctx, ME, draft.id, { body: draft.body, markCopied: false });
+  expect(flagged()?.ok ?? true).toBe(true);
   // 본인 Claude로 쓴 글이 아니면 그대로 짚는다.
   ctx.db.update(schema.drafts).set({ lint: [] }).run();
   saveDraftEdit(ctx, ME, draft.id, { body: draft.body, markCopied: false });

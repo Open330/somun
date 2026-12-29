@@ -10,7 +10,7 @@ import { missingPrerequisites, unsupportedQuantities } from "./intro-facts.js";
  */
 
 type Result = { rule: string; ok: boolean; detail?: string; args?: Record<string, string> };
-export type HumanVoiceFacts = { language?: string; editorInstruction?: string; sourceText?: string; why?: string; purpose?: "introduction" | "update" | "retitle" | null; publicName?: string; repo?: string; prerequisites?: string[] };
+export type HumanVoiceFacts = { language?: string; editorInstruction?: string; sourceText?: string; why?: string; purpose?: "introduction" | "update" | "retitle" | null; publicName?: string; repo?: string; prerequisites?: string[]; ownWriter?: boolean; checkedBody?: string; flaggedBefore?: string };
 
 /** 짧은 게시글 채널. 긴 글(Show HN·GN·블로그 개요)은 절과 목록이 형식의 일부다. */
 const POST_CHANNELS = new Set(["x", "threads", "linkedin"]);
@@ -146,7 +146,9 @@ export function humanVoiceChecks(channel: string, body: string, facts: HumanVoic
     if (korean && introduction && name) {
       // 제품이 주어인데 독자가 하는 일(봅니다·쓸 수 있습니다)이나 다른 주체의 행동(Claude가 … 확인합니다)으로 끝나는 문장(고정 점검표 C4).
       // 판정 모음 한국어 초안 147개에서 이 규칙에 걸린 18개 중 2개만 두 판정자를 통과했다(걸리지 않은 초안은 129개 중 33개).
-      const mismatched = koSubjectMismatch(statements, name);
+      // 문장 틀로 주어를 짐작하는 규칙이라 이야기로 쓴 글의 맞는 문장("지난주 식단을 불러와 고쳐 쓸 수 있습니다")도 짚는다. 본인 Claude로 쓴 글은 뜻을 자료와 대조하므로 빼고, 이용자가 고쳐 넣은 문장은 대조하지 않았으므로 그대로 본다.
+      const checked = facts.ownWriter ? segment(narration(facts.checkedBody ?? body)).filter((sentence) => !facts.flaggedBefore?.includes(sentence)) : [];
+      const mismatched = koSubjectMismatch(statements, name).filter((sentence) => !checked.includes(sentence));
       results.push({ rule: "ko_subject_mismatch", ok: mismatched.length === 0, detail: mismatched.length ? say(`주어와 행동이 맞지 않습니다: ${mismatched.map((x) => `“${x}”`).join(" ")} ${name}가 하는 일(알려 줍니다, 모아 줍니다, 보여 줍니다)로 쓰거나, 독자나 다른 도구가 하는 일이면 "${name}로 …할 수 있습니다", "…하게 해 줍니다"로 써 주세요.`, `Subject and action do not match: ${mismatched.map((x) => `“${x}”`).join(" ")}`) : undefined, args: mismatched.length ? { phrases: mismatched.join(" / "), name } : undefined });
     }
     if (korean) {
