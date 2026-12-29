@@ -648,4 +648,6 @@ it("takes a time given to a command option as the source of the same time in wor
   expect(unsupportedNumbers("15분마다 봅니다.", source)).toEqual([]);
   expect(unsupportedNumbers("512분 걸립니다. 500분도 걸립니다.", source)).toEqual(["512min", "500min"]);
   expect(unsupportedNumbers("10분 걸립니다.", "split --timeout 10M --chunk 10m")).toEqual(["10min"]);
+  expect(unsupportedNumbers("10분 걸립니다.", "git repack --window-memory 10m --retention-size 10m")).toEqual(["10min"]);
+  expect(unsupportedNumbers("10분 걸립니다.", "curl --max-time 10m")).toEqual([]);
 });

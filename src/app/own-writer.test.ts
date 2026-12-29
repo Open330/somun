@@ -153,6 +153,14 @@ it("keeps the shorter post when a second cut comes back longer", async () => {
   expect(requests().length).toBeLessThanOrEqual(OWN_WRITER_CALLS.server);
 });
 
+it("does not trade a length problem for a number the material does not have", async () => {
+  const long = (n: number, extra = "") => `cronpeek은 ${"가".repeat(n)}를 찾습니다.${extra}\n\n${LINK}`;
+  answer([post(long(150)), post(long(100, " 40% 빨라졌습니다.")), post(long(100, " 80% 빨라졌습니다."))], []);
+  queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(drafts()[0]!.body).not.toContain("%");
+});
+
 it("never exceeds the announced number of calls, and marks a sentence it could not support", async () => {
   const problem = () => out({ problems: [{ sentence: "02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다.", why: "누가 놓쳤는지 없다." }] });
   answer([post(POST)], Array.from({ length: 10 }, problem));
@@ -374,7 +382,7 @@ it.each<[string, string, () => void]>([
   expect(state?.autoChecked).toBeUndefined();
 });
 
-it.each([["130자 안에서 계기를 먼저 두느라 뺐습니다.", false], ["글자 200 자를 넘어 뺐습니다.", false], ["130자쯤이라 뺐습니다.", false], ["제3자에게만 영향이 있어 뺐습니다.", true], ["3자리 숫자만 다루어 뺐습니다.", true], ["계기와 이어지지 않아 뺐습니다.", true]])("shows the reason %s: %s", async (why, shown) => {
+it.each([["130자 안에서 계기를 먼저 두느라 뺐습니다.", false], ["글자 200 자를 넘어 뺐습니다.", false], ["130자쯤이라 뺐습니다.", false], ["제3자에게만 영향이 있어 뺐습니다.", true], ["200자까지라 뺐습니다.", false], ["JDK 17 자바 프로젝트에만 해당해 뺐습니다.", true], ["PR #182 자세한 내용이 자료에 없어 뺐습니다.", true], ["3자리 숫자만 다루어 뺐습니다.", true], ["계기와 이어지지 않아 뺐습니다.", true]])("shows the reason %s: %s", async (why, shown) => {
   const d = await written({ releaseNotes: "- 겹침 찾기" }, [out({ problems: [], sources: [], changes: [{ change: "겹침 찾기", used: false, sentence: "", why }] })]);
   const record = d.lint.find((l) => l.rule === OWN_WRITER_RECORD) as { args?: { notes?: { changes: { why?: string }[] } } };
   expect(record.args?.notes?.changes[0]?.why).toBe(shown ? why : undefined);

@@ -229,7 +229,7 @@ function placesOf(material: string): { place?: DraftNotes["sources"][number]["pl
 }
 
 /** 우리가 정한 글자 수를 까닭으로 대면 이용자가 보는 글자 수와 맞지 않는다. */
-const FORMAT_REASON = /(?<!제\s?)\d{2,}\s*자(?!릿|리|동|료|원|녀|체|막|연|신|산)/;
+const FORMAT_REASON = /\d{2,}\s*자(?=[^\p{L}]|$|[를가는로에의이도만씩안내]|까지|쯤|정도|보다|한도|제한|분량)/u;
 const MAX_SOURCES = 12, MAX_CHANGES = 10, MAX_NOTE = 300, MAX_REASON = 120;
 
 /** 대조 결과에서 보여 줄 근거만 남긴다. 글에 없는 문장이나 자료에 글자 그대로 없는 구절은 버린다. */
