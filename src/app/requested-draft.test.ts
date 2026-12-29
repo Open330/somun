@@ -338,6 +338,19 @@ it("does not carry an old request into later automatic processing, but keeps it 
   expect(drafts()).toEqual([]);
 });
 
+it.each([[true, []], [false, ["x:ko"]], ["true", ["x:ko"]]])("rests through the real job path only when the digest says upkeepOnly=%s", async (upkeepOnly, expected) => {
+  vi.mocked(runLlm).mockImplementation(async (_config, _prompt, kind) => output(
+    kind === "digest" ? { highlights: [], dropped: "", limitations: [], upkeepOnly }
+      : kind === "judge" ? { scores: { runnable: 2, numbers: 2, lesson: 2, novelty: 2, audience: 2 }, reasoning: "r", suggestedChannels: ["x"], angle: "" }
+        : { title: "b", body: "b fixes CRLF positions. https://github.com/a/b" }));
+  await request("/api/candidates/judge", { ids: [cid] });
+  await run();
+  expect(drafts()).toEqual(expected);
+  expect(ctx.db.select().from(schema.judgments).get()!.reasoning === QUIET_REASON[0]).toBe(upkeepOnly === true);
+  // 쉬는 글감도 직접 시키면 쓴다.
+  if (upkeepOnly === true) { await prepare(); await run(); expect(drafts()).toEqual(["x:ko"]); }
+});
+
 it("skips the reason for not writing once a draft exists", () => {
   for (const reason of [...RESERVED_REASON, ...HELD_REASON, ...ASKED_RESERVED_REASON, ...ASKED_RESERVED_READY_REASON, ...QUIET_REASON]) {
     expect(reasonLine(`${reason}\n\nUseful.`, false)).toBe(reason);

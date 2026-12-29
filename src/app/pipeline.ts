@@ -10,7 +10,7 @@ import { prepareIntroduction } from "../core/introduction-edit.js";
 import { channelSpec, knownChannel, enabledTargets, submittedTitle, type Channel } from "../core/channels.js";
 import { draftLintFacts, lintDraft, unsupportedNumbers } from "../core/lint.js";
 import { retitlePrompt } from "../core/retitle.js";
-import { type ProfileLike, DIGEST_REVISION, DRAFT_SCHEMA, digestGroundingFromPrompt, digestPrompt, draftPrompt, groundingText, judgePrompt, withoutFalseFirstClaims, withoutUnseenComparisons, type PromptSpec } from "../core/prompts.js";
+import { DIGEST_REVISION, DRAFT_SCHEMA, digestGroundingFromPrompt, digestPrompt, draftPrompt, groundingText, judgePrompt, withoutFalseFirstClaims, withoutUnseenComparisons, type PromptSpec } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
 import type { Decision, DraftPurpose, Evidence, GenerationKind, GenerationPlan, JobKind, SourceExcerptOrigin } from "../shared/types.js";
 import { getCandidateRow, recentOverrides, recentPublishedTitles } from "./candidates.js";
@@ -248,11 +248,11 @@ export function quietRelease(c: { repo: string; type: string }, e: Evidence): bo
 const STAGES = [/\balpha\d*\b|알파/i, /\bbeta\d*\b|베타/i, /\bexperiment(?:s|al)?\b|실험/i, /\b(?:wip|work in progress|early[- ](?:stage|access)|(?:under|in)(?: active)? development)\b|초기 단계|개발 중/i, /\bpre-?release\b|시험판/i];
 
 /** 원자료 어디에도 같은 단계 표시가 없는데 단계를 말하는 문장인가. 버전과 태그의 표시(v1.0.0-beta.2)도 원자료다. */
-function unstatedStage(text: string, e: Evidence, profile?: ProfileLike): boolean {
+function unstatedStage(text: string, e: Evidence, view?: ReturnType<typeof getProfile>): boolean {
   const said = STAGES.filter((stage) => stage.test(text));
   if (!said.length) return false;
-  // 모델이 만든 프로필은 원자료가 아니다. 작성자가 고친 프로필만 본다.
-  const source = [e.version, ...(profile?.authored ? [profile.stage, ...profile.limitations] : []), e.ompSummary, e.description, e.readmeForChecks || e.readmeExcerpt, e.releaseNotes, ...(e.windowReleaseNotes ?? []).flatMap((r) => [r.tag, r.notes]), ...(e.mergedPrTitles ?? []), ...(e.mergedPrDetails ?? []).map((pr) => pr.body), ...(e.commitSubjects ?? []), e.homepageSource?.text].filter(Boolean).join("\n");
+  // 모델이 만든 프로필은 원자료가 아니다. 작성자가 고친 항목만 본다.
+  const source = [e.version, ...(view?.editedFields.includes("stage") ? [view.profile.stage] : []), ...(view?.editedFields.includes("limitations") ? view.profile.limitations : []), e.ompSummary, e.description, e.readmeForChecks || e.readmeExcerpt, e.releaseNotes, ...(e.windowReleaseNotes ?? []).flatMap((r) => [r.tag, r.notes]), ...(e.mergedPrTitles ?? []), ...(e.mergedPrDetails ?? []).map((pr) => pr.body), ...(e.commitSubjects ?? []), e.homepageSource?.text].filter(Boolean).join("\n");
   return said.some((stage) => !stage.test(source));
 }
 
@@ -536,7 +536,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     // 지난 요약이 적은 한계는 README의 것이 아니다. 다시 분석하면 새 요약의 것으로 바꾼다.
     const fromReadme = Boolean(ev.limitations?.length) && ev.limitationsSource !== "digest";
     // 버전 번호만 보고 "beta 단계"라고 적은 한계가 자료처럼 글에 들어갔다. 단계를 말하는 문장은 원자료에도 그 말이 있을 때만 남긴다.
-    const limitations = fromReadme ? ev.limitations : strs(r.limitations, 3).filter((text) => !unstatedStage(text, ev, getProfile(ctx, ownerId, c.repo)?.profile));
+    const limitations = fromReadme ? ev.limitations : strs(r.limitations, 3).filter((text) => !unstatedStage(text, ev, getProfile(ctx, ownerId, c.repo)));
     ctx.db.update(schema.candidates).set({ evidence: { ...ev, highlights, upkeepOnly: r.upkeepOnly === true, unverifiedHighlights: unverifiedHighlights.length ? unverifiedHighlights : undefined, highlightsAt: now, digestRevision: args.digestRevision, digestSourceHash: args.digestSourceHash, limitations, limitationsSource: fromReadme ? ev.limitationsSource ?? "readme" : "digest" } as Record<string, unknown>, updatedAt: now }).where(eq(schema.candidates.id, c.id)).run();
     emit(ctx, ownerId, { resource: "candidates", id: c.id });
     // 배포 전에 시작한 작업을 현재 기준으로 인증하거나 후속 생성에 넘기지 않는다.
