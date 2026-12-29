@@ -7,7 +7,7 @@ import { INTRODUCTION_CRITIC_SCHEMA, INTRODUCTION_CRITIC_SYSTEM, INTRODUCTION_ED
 import { draftPurposeOf, koreanRegister } from "../core/prompts.js";
 import { voiceGuideFor } from "../core/voice.js";
 import { introFactsEligible, introFactsHint, introStory, retellMaterial, storyEligible } from "./intro-pipeline.js";
-import { confirmedGaps, OWN_CHECK_SCHEMA, OWN_CHECK_SYSTEM, OWN_CHECK_TOKENS, OWN_WRITER_CALLS, ownCheckPrompt, ownIssueText, ownProblems, ownRereadPrompt, SHORTER_ASK, usesOwnClaude, withShorter } from "../core/own-writer.js";
+import { confirmedGaps, OWN_CHECK_SCHEMA, OWN_CHECK_SYSTEM, OWN_CHECK_TOKENS, OWN_WRITER_CALLS, ownCheckPrompt, ownIssueText, ownProblems, ownPickPrompt, ownRereadPrompt, OWN_PICK_SCHEMA, OWN_VERSIONS, offersVersions, pickedIndex, usesOwnClaude, VERSIONS_ASK, withVersions } from "../core/own-writer.js";
 import { STORY_KINDS, storyBlock } from "../core/story.js";
 import { assembleRetell, isRetellChannel, RETELL_CHECK_SCHEMA, RETELL_CHECK_SYSTEM, RETELL_SYSTEM, retellCheckPrompt, retellLang, retellProblems, retellPrompt, retellSchema, retellStory, type RetellInput } from "../core/retell.js";
 import { channelSpec, type Channel } from "../core/channels.js";
@@ -177,18 +177,21 @@ async function polishOwnDraft(ctx: AppContext, ownerId: string, job: Job, first:
   if (!issues) return { res: first, gaps };
   // 쓰는 사이 버리거나 보관한 글감에는 이용자의 사용량을 더 쓰지 않는다.
   const ask: Run = (...args) => { if (!worthRepairing(ctx, ownerId, job.candidateId)) return Promise.reject(new Error("candidate closed")); left--; return run(...args); };
+  // 함께 받은 글 가운데 형식을 모두 지킨 것. 대조할 때 current와 견주어 하나를 고른다.
+  type Written = { res: LlmResult; issues: NonNullable<ReturnType<typeof draftIssues>> };
+  let rivals: Written[] = [];
   const rewrite = async (problems: string[]) => {
-    const limited = job.channel === "x", answer = await ask(ownRereadPrompt(job.user, read(current.json), problems) + (limited ? SHORTER_ASK : ""), limited ? withShorter(job.schemaJson) : job.schemaJson);
-    const { shorter, ...post } = (answer.json ?? {}) as { shorter?: unknown; [key: string]: unknown };
-    let next = { ...answer, json: post as unknown }, after = draftIssues(ctx, ownerId, job, next.json);
-    if (after?.some((i) => i.rule === "length") && typeof shorter === "string" && shorter.trim()) {
-      const cut = { ...next, json: { ...post, body: shorter } }, left = draftIssues(ctx, ownerId, job, cut.json);
-      if (left && isBetterRepair(after, left)) { next = cut; after = left; }
-    }
-    // 위반이 그대로이면 다듬은 글을 쓰고, 달라졌으면 나아졌을 때만 쓴다. 위반이 줄어도 근거 없는 수치가 새로 생긴 글은 버린다.
-    const same = after?.length === issues!.length && after.every((a) => issues!.some((b) => b.rule === a.rule && b.detail === a.detail));
-    if (!after || !(same || isBetterRepair(issues!, after))) return false;
-    current = next; issues = after; gaps = undefined; check = undefined;
+    const several = offersVersions(job.channel), answer = await ask(ownRereadPrompt(job.user, read(current.json), problems) + (several ? VERSIONS_ASK : ""), several ? withVersions(job.schemaJson) : job.schemaJson);
+    const post = { ...(answer.json as Record<string, unknown> | null) }, others = several ? OWN_VERSIONS.map((key) => post[key]) : [];
+    for (const key of OWN_VERSIONS) delete post[key];
+    const written = [post, ...others.filter((body): body is string => typeof body === "string" && Boolean(body.trim())).map((body) => ({ ...post, body }))]
+      .flatMap((json) => { const after = draftIssues(ctx, ownerId, job, json); return after ? [{ res: { ...answer, json: json as unknown }, issues: after }] : []; })
+      // 위반이 그대로이면 다듬은 글을 쓰고, 달라졌으면 나아졌을 때만 쓴다. 위반이 줄어도 근거 없는 수치가 새로 생긴 글은 버린다.
+      .filter(({ issues: after }) => (after.length === issues!.length && after.every((a) => issues!.some((b) => b.rule === a.rule && b.detail === a.detail))) || isBetterRepair(issues!, after));
+    if (!written.length) return false;
+    const best = written.reduce((a, b) => (isBetterRepair(a.issues, b.issues) ? b : a));
+    current = best.res; issues = best.issues; gaps = undefined; check = undefined;
+    rivals = issues.length ? [] : written.filter((w) => w !== best && !w.issues.length && read(w.res.json).body !== read(best.res.json).body);
     return true;
   };
   try {
@@ -197,11 +200,18 @@ async function polishOwnDraft(ctx: AppContext, ownerId: string, job: Job, first:
     // 한도를 넘은 글은 올릴 수 없다. 대조한 뒤 줄이면 다시 대조해야 하므로 먼저 한 번 더 줄인다.
     if (issues.some((issue) => issue.rule === "length")) await rewrite(said());
     while (left > 0) {
-      check = (await ask(ownCheckPrompt(job.user, read(current.json)), JSON.stringify(OWN_CHECK_SCHEMA), OWN_CHECK_SYSTEM)).json;
+      const options: Written[] = [{ res: current, issues: issues! }, ...rivals];
+      rivals = [];
+      const posts = options.map((o) => read(o.res.json)), answer = (await ask(options.length > 1 ? ownPickPrompt(job.user, posts) : ownCheckPrompt(job.user, read(current.json)), JSON.stringify(options.length > 1 ? OWN_PICK_SCHEMA : OWN_CHECK_SCHEMA), OWN_CHECK_SYSTEM)).json;
+      const picked = options.length > 1 ? pickedIndex(answer, posts) : 0;
+      // 고른 번호가 틀렸으면 앞의 글만 다시 대조한다.
+      if (picked === undefined && left > 0) continue;
+      if (picked !== undefined) { current = options[picked]!.res; issues = options[picked]!.issues; }
+      check = picked === undefined ? undefined : answer;
       const found = ownProblems(check, read(current.json));
       gaps = confirmedGaps(found);
       const problems = [...(found ?? []).map((p) => `“${p.sentence}”: ${p.why}`), ...said()];
-      ctx.log.info({ jobId: job.id, found: found?.length, issues: issues.map((l) => l.rule), left, checked: Boolean(gaps) }, "own model draft check");
+      ctx.log.info({ jobId: job.id, found: found?.length, issues: issues!.map((l) => l.rule), left, options: options.length, picked, checked: Boolean(gaps) }, "own model draft check");
       // 고친 글은 반드시 다시 대조한다. 대조할 호출이 남지 않으면 고치지 않고 남은 문장을 알린다.
       if (!problems.length || left < 2 || !await rewrite(problems)) break;
     }
@@ -279,7 +289,7 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
     try {
       // 확인 없이 들어온 작업(기준이 생기기 전, 본인 키로 넣은 뒤 공유 모델로 바꾼 것)은 다른 저장소의 내용이 섞였는지 알 수 없다.
       if (!job.shared && usesSharedModel(ctx, ownerId, config)) throw recheckNeeded(ctx, ownerId);
-      const call = (user: string, schemaJson = job.schemaJson, system = job.system, cfg = config, stop = signal) => callModel(ctx, ownerId, cfg, { system, user, schema: JSON.parse(schemaJson), schemaName: job.kind === "judge" ? "judgment" : job.kind === "lesson" ? "edit_lesson" : job.kind, ...(system === OWN_CHECK_SYSTEM ? { maxTokens: OWN_CHECK_TOKENS } : {}) }, modelKind, { repos, admitted, background: Boolean(job.background), signal: stop });
+      const call = (user: string, schemaJson = job.schemaJson, system = job.system, cfg = config, stop = signal) => callModel(ctx, ownerId, cfg, { system, user, schema: JSON.parse(schemaJson), schemaName: job.kind === "judge" ? "judgment" : job.kind === "lesson" ? "edit_lesson" : job.kind, ...(system === OWN_CHECK_SYSTEM || (job.ownWriter && usesOwnClaude(config) && offersVersions(job.channel)) ? { maxTokens: OWN_CHECK_TOKENS } : {}) }, modelKind, { repos, admitted, background: Boolean(job.background), signal: stop });
       // 본 호출은 끝나는 즉시 기록한다. 뒤의 보정·반영이 실패해도 이미 쓴 호출이 오류로 잘못 남지 않게.
       // 모델 호출 수를 작업마다 센다(첫 소개 호출 예산 확인용). 보정·재시도까지 포함한다.
       let calls = 0;
