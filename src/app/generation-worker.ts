@@ -7,6 +7,7 @@ import { INTRODUCTION_CRITIC_SCHEMA, INTRODUCTION_CRITIC_SYSTEM, INTRODUCTION_ED
 import { draftPurposeOf, koreanRegister } from "../core/prompts.js";
 import { voiceGuideFor } from "../core/voice.js";
 import { introFactsEligible, introFactsHint, introStory, retellMaterial, storyEligible } from "./intro-pipeline.js";
+import { OWN_CHECK_SCHEMA, OWN_CHECK_SYSTEM, OWN_WRITER_CALLS, ownCheckPrompt, ownProblems, ownRereadPrompt, usesOwnClaude } from "../core/own-writer.js";
 import { STORY_KINDS, storyBlock } from "../core/story.js";
 import { assembleRetell, isRetellChannel, RETELL_CHECK_SCHEMA, RETELL_CHECK_SYSTEM, RETELL_SYSTEM, retellCheckPrompt, retellLang, retellProblems, retellPrompt, retellSchema, retellStory, type RetellInput } from "../core/retell.js";
 import { channelSpec, type Channel } from "../core/channels.js";
@@ -23,7 +24,7 @@ import { claimJob, completeJob, pendingJobs } from "./jobs.js";
 import { getSettings } from "./settings.js";
 import { recentUpstreamFailure } from "./keys.js";
 import { readSourceExcerptResult } from "./source-excerpt.js";
-import { draftIssues, readJobDraft, repairPrompt, repairSchemaJson, SOURCE_EDIT_SYSTEM, worthRepairing } from "./draft-repair.js";
+import { draftIssues, issueText, readJobDraft, repairPrompt, repairSchemaJson, SOURCE_EDIT_SYSTEM, worthRepairing } from "./draft-repair.js";
 import type { LlmResult } from "../infra/llm/providers.js";
 import type { Job } from "../shared/types.js";
 
@@ -161,6 +162,43 @@ async function retellIntroduction(ctx: AppContext, ownerId: string, job: Job, fi
   return undefined;
 }
 
+/** 본인 Claude의 다시 읽기·대조에 쓰는 시간 상한. 작업 하나의 상한(180초) 안에서 첫 글을 쓸 시간을 남긴다. */
+export const OWN_WRITER_TIMEOUT_MS = 110_000;
+
+/**
+ * 본인 Claude로 쓴 글을 처음 보는 사람으로 다시 읽고, 자료와 대조해 걸린 문장만 고친다(core/own-writer).
+ * 첫 글까지 합쳐 OWN_WRITER_CALLS.server번을 넘지 않는다. 고친 글이 형식 위반을 늘리면 버린다.
+ * 마지막 대조에서 남은 문장은 gaps로 돌려준다.
+ */
+async function polishOwnDraft(ctx: AppContext, ownerId: string, job: Job, first: LlmResult, run: Run): Promise<{ res: LlmResult; gaps: string[] }> {
+  const settings = getSettings(ctx, ownerId);
+  const read = (json: unknown) => readJobDraft(job, json, settings.customChannels, settings.bannedPhrases);
+  let current = first, issues = draftIssues(ctx, ownerId, job, first.json), gaps: string[] = [], left = OWN_WRITER_CALLS.server - 1;
+  if (!issues) return { res: first, gaps };
+  const ask: Run = (...args) => { left--; return run(...args); };
+  const rewrite = async (problems: string[]) => {
+    const next = await ask(ownRereadPrompt(job.user, read(current.json), problems), job.schemaJson), after = draftIssues(ctx, ownerId, job, next.json);
+    // 다시 쓴 글이 비었거나 형식 위반이 늘었으면 앞의 글을 둔다.
+    if (!after || after.length > issues!.length) return false;
+    current = next; issues = after; gaps = [];
+    return true;
+  };
+  try {
+    await rewrite(issues.map(issueText));
+    while (left > 0) {
+      const found = ownProblems((await ask(ownCheckPrompt(job.user, read(current.json)), JSON.stringify(OWN_CHECK_SCHEMA), OWN_CHECK_SYSTEM)).json, read(current.json));
+      gaps = found?.map((p) => p.sentence) ?? [];
+      const problems = [...(found ?? []).map((p) => `“${p.sentence}”: ${p.why}`), ...issues.map(issueText)];
+      ctx.log.info({ jobId: job.id, found: found?.length, issues: issues.map((l) => l.rule), left }, "own model draft check");
+      // 고친 글은 반드시 다시 대조한다. 대조할 호출이 남지 않으면 고치지 않고 남은 문장을 알린다.
+      if (!problems.length || left < 2 || !await rewrite(problems)) break;
+    }
+  } catch (err) {
+    ctx.log.warn({ jobId: job.id, err: err instanceof Error ? err.message : String(err) }, "own model draft check failed; keeping the best draft so far");
+  }
+  return { res: current, gaps };
+}
+
 /** 첫 소개 후보 수 상한과 후보 모드의 호출 상한(무료 flash-lite, 유료 0). */
 export const INTRODUCTION_CALL_BUDGET = 20;
 
@@ -235,12 +273,14 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
       let calls = 0;
       const counted = (user: string, schemaJson?: string, system?: string) => { calls++; return call(user, schemaJson, system); };
       // 서버에서 도는 X·Threads 첫 소개는 원문에서 검증한 사실(필수 전제어·핵심 동작)을 프롬프트에 덧붙인다. 보정·비평도 같은 프롬프트를 본다.
-      if (introFactsEligible(ctx, ownerId, job)) {
+      const own = Boolean(job.ownWriter) && usesOwnClaude(config);
+      let gaps: string[] | undefined;
+      if (!job.ownWriter && introFactsEligible(ctx, ownerId, job)) {
         try { job = { ...job, user: job.user + await introFactsHint(ctx, ownerId, job, counted) }; }
         catch (err) { ctx.log.warn({ jobId: job.id, err: err instanceof Error ? err.message : String(err) }, "introduction facts failed; drafting without them"); }
       }
       // 모든 채널의 첫 소개에 원문에서 인용한 계기·배운 점·잰 값을 붙인다. 찾지 못하면 전과 같은 요청이다.
-      if (storyEligible(ctx, ownerId, job)) {
+      if (!job.ownWriter && storyEligible(ctx, ownerId, job)) {
         try { const story = await introStory(ctx, ownerId, job, counted); if (STORY_KINDS.some((kind) => story[kind])) job = { ...job, story, user: `${job.user}\n${storyBlock(story, job.channel ?? "", retellMaterial(ctx, ownerId, job, story)?.topics)}` }; }
         catch (err) { ctx.log.warn({ jobId: job.id, err: err instanceof Error ? err.message : String(err) }, "introduction story failed; drafting without it"); }
       }
@@ -267,8 +307,13 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
         };
         // 보정·편집도 같은 모델(~/.agents/AI_API.md: 문장 생성처럼 품질이 값어치를 하는 단계만 3.7-flash). 개인 키·다른 제공사는 사용자가 고른 모델 그대로.
         const run: Run = (user, schemaJson, system) => { calls++; return extra(user, schemaJson, system); };
+        if (own) {
+          const time = AbortSignal.timeout(OWN_WRITER_TIMEOUT_MS), stop = signal ? AbortSignal.any([signal, time]) : time;
+          const polished = await polishOwnDraft(ctx, ownerId, job, res, (user, schemaJson, system) => { calls++; return extra(user, schemaJson, system, config, stop); });
+          res = polished.res; gaps = polished.gaps;
+        }
         const limit = AbortSignal.timeout(RETELL_TIMEOUT_MS), before = calls, stop = signal ? AbortSignal.any([signal, limit]) : limit;
-        const retold = await retellIntroduction(ctx, ownerId, job, res, (user, schemaJson, system) => { calls++; return extra(user, schemaJson, system, config, stop); });
+        const retold = own ? res : await retellIntroduction(ctx, ownerId, job, res, (user, schemaJson, system) => { calls++; return extra(user, schemaJson, system, config, stop); });
         // 후보 비교의 호출 예산에는 다시 쓰기를 넣지 않는다.
         const spent = calls - before;
         const candidates = ctx.env.introCandidates ?? 1;
@@ -283,7 +328,7 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
       }
       ctx.log.info({ jobId: job.id, kind: job.kind, calls }, "generation calls");
       // 이용자가 시킨 작업의 다음 단계는 처음 요청에서 확인한 지역을 잇는다. 예약 작업의 다음 단계는 다시 확인한다.
-      const claimToken = claim.claimToken, finish = () => completeJob(ctx, ownerId, job.id, { claimToken, story: job.story, resultJson: JSON.stringify(res.json), model: `${res.provider}/${res.model}${res.keyLabel ? `@${res.keyLabel}` : ""}` }, "server");
+      const claimToken = claim.claimToken, finish = () => completeJob(ctx, ownerId, job.id, { claimToken, gaps, story: job.story, resultJson: JSON.stringify(res.json), model: `${res.provider}/${res.model}${res.keyLabel ? `@${res.keyLabel}` : ""}` }, "server");
       if (admitted) withRegion("ok", finish); else outsideRequest(finish);
     } catch (err) {
       // Upstream error bodies may echo credentials; persist only a bounded diagnostic.

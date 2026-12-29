@@ -623,7 +623,7 @@ it("repairs duplicate introduction sentences while preserving the source and pro
 });
 
 it.each(["server", "local"] as const)("prepares generated introductions consistently for %s while preserving the original response", async executor => {
-  if (executor === "local") updateSettings(ctx, "local", { llm: { provider: "local-agent" } });
+  if (executor === "local") updateSettings(ctx, "local", { llm: { provider: "local-agent", agentCli: "codex" } });
   const first = "b는 Windows와 Mac에서 파일 창을 엽니다.";
   const next = "파일 창에서 SSH로 원격 폴더를 열고 항목을 복사합니다.";
   const link = "\nhttps://github.com/a/b";

@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { Candidate, Judgment } from "@shared/types";
 import { LANGS, type ChannelSpec, type CustomChannel } from "@core/channels";
+import { recordedGaps } from "@core/own-writer";
 import { dateLocale, getLocale, t } from "../i18n";
 
 /** 라벨 표는 한국어 원문(번역 키)이다. 화면에 쓸 때는 channelLabel·typeLabel처럼 t()를 거친다. */
@@ -205,6 +206,12 @@ export function lintDetail(l: { rule: string; detail?: string; args?: Record<str
     return t("제공된 근거에서 찾지 못한 수치: {numbers}. 원문과 단위를 확인해 주세요.", { numbers: l.args.numbers });
   if (l.rule === "claims_need_review" && l.args?.phrases)
     return t("근거에서 찾지 못한 최상급·최초 주장: {phrases}. 원문에 있는 사실로 바꾸거나 빼 주세요.", { phrases: l.args.phrases });
+  if (l.rule === "source_gap" && l.args?.sentences)
+    return t("저장소 자료에서 확인하지 못한 문장: {sentences}", {
+      sentences: recordedGaps([l])
+        .map((s) => `“${s}”`)
+        .join(" "),
+    });
   if (l.rule === "endorsement_need_review" && l.args?.phrases)
     return t("근거에 없는 평가·추천 표현: {phrases}. 확인된 기능이나 독자에게 묻는 질문으로 바꿔 주세요.", { phrases: l.args.phrases });
   if (l.rule === "author_role_need_review" && l.args?.phrases)
@@ -259,6 +266,7 @@ export function LintBadges({ lint }: { lint: { rule: string; ok: boolean; detail
     no_invented_limit: t("한계 확인"),
     numbers_need_review: t("수치 확인"),
     claims_need_review: t("주장 확인"),
+    source_gap: t("근거 확인"),
     source_conditions_need_review: t("원문 조건 확인"),
     endorsement_need_review: t("평가 근거 확인"),
     author_role_need_review: t("작성자 역할 확인"),
