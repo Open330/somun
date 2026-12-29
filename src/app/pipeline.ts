@@ -236,12 +236,20 @@ export function lacksMaterial(repo: string, evidence: Evidence): boolean {
   return blogHost(repo) === undefined && !evidence.highlights?.some((text) => text.trim());
 }
 
+/** 릴리스 노트의 줄, PR, 커밋이 모두 이름만으로 정리 작업인가. 요약 모델이 같은 자료에 다르게 답할 때가 있어(여섯 번에 한 번) 이름으로도 본다. */
+const UPKEEP_NAME = /^(?:chore|ci|docs|build|style|test)(?:\([^)]*\))?:|^(?:bump|upgrade|update) .*(?:\bdeps?\b|dependenc)|^bump \S+ from v?\d|^fix(?:e[ds])? (?:an? |some |the )?typos?\b|^(?:개발 )?의존성 (?:업데이트|갱신|올림)|^오타 (?:수정|고침)/i;
+export function upkeepByName(e: Evidence): boolean {
+  const lines = [e.releaseNotes, ...(e.windowReleaseNotes ?? []).map((r) => r.notes)].flatMap((notes) => (notes ?? "").split("\n"));
+  const items = [...lines, ...(e.mergedPrTitles ?? []), ...(e.commitSubjects ?? [])].map((line) => line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "").trim()).filter((line) => line && !line.startsWith("#") && !/^\**full changelog/i.test(line));
+  return items.length > 0 && items.every((item) => UPKEEP_NAME.test(item));
+}
+
 /**
  * 의존성, 오타, CI처럼 정리 작업만 담은 릴리스인가. 요약이 빈 것만으로는 알 수 없다(프로필이나 다른 글감과 겹친 변경도 빠진다).
- * 요약 모델이 정리 작업뿐이라고 밝힌 때만 그렇다고 한다. 별 기록이 함께 있거나 소개하려고 만든 글감은 쉬지 않는다.
+ * 요약 모델이 정리 작업뿐이라고 밝혔거나 변경의 이름이 모두 정리 작업일 때만 그렇다고 한다. 별 기록이 함께 있거나 소개하려고 만든 글감은 쉬지 않는다.
  */
 export function quietRelease(c: { repo: string; type: string }, e: Evidence): boolean {
-  return c.type === "release" && e.upkeepOnly === true && Boolean(e.highlightsAt) && lacksMaterial(c.repo, e) && !e.unverifiedHighlights?.length && !e.milestones?.length && !e.introductionSeed;
+  return c.type === "release" && (e.upkeepOnly === true || upkeepByName(e)) && Boolean(e.highlightsAt) && lacksMaterial(c.repo, e) && !e.unverifiedHighlights?.length && !e.milestones?.length && !e.introductionSeed;
 }
 
 /** 같은 뜻의 단계 표시끼리 묶는다. README에 "alpha channel"이 있다고 "beta 단계"가 확인된 것은 아니다. */

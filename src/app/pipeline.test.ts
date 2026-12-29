@@ -457,6 +457,16 @@ describe("never-announced projects are judged as introductions", () => {
   });
 
   it.each([
+    [["- Bump dev dependencies", "- Fix a typo in the docs"], ["chore(deps): bump vite from 7.1 to 7.2"], "ask"],
+    [["- Bump dev dependencies", "- Fix a typo in the parser output"], ["Update the output format from v1 to v2"], "draft"],
+    [["- Bump dev dependencies", "- New `--json` option"], [], "draft"],
+    [[], [], "draft"],
+  ])("reads upkeep from the names when the digest is unsure: %j %j", (notes, mergedPrTitles, decision) => {
+    ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", releaseNotes: notes.join("\n"), mergedPrTitles, upkeepOnly: false, highlights: [], highlightsAt: 1 } }).run();
+    expect(judge(modest).decision).toBe(decision);
+  });
+
+  it.each([
     ["a new repository", "new-repo", { upkeepOnly: true }],
     ["a release that also passed a star milestone", "release", { upkeepOnly: true, milestones: [{ metric: "stars", threshold: 100, at: 1 }] }],
     ["the candidate made to introduce a newly added repository", "release", { upkeepOnly: true, introductionSeed: true }],

@@ -144,6 +144,16 @@ it("shortens an over-long X post twice before the source check, naming how much 
   expect(ownIssueText({ rule: "length", detail: "너무 짧음" }, "x")).toBe("length: 너무 짧음");
 });
 
+it("uses the shorter version from the same answer when the rewritten X post is too long", async () => {
+  const long = (n: number) => `cronpeek은 ${"가".repeat(n)}를 찾습니다.\n\n${LINK}`;
+  answer([post(long(150)), out({ title: "", body: long(140), shorter: long(80) })], []);
+  queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(drafts()[0]!.body).toBe(long(80));
+  expect(requests()).toHaveLength(3);
+  expect(requests()[1]!.schema).toMatchObject({ required: ["title", "body", "shorter"] });
+});
+
 it("keeps the shorter post when a second cut comes back longer", async () => {
   const long = (n: number) => `cronpeek은 ${"가".repeat(n)}를 찾습니다.\n\n${LINK}`;
   answer([post(long(150)), post(long(130)), post(long(170))], []);
