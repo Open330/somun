@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { verifyFacts } from "./intro-facts.js";
-import { assembleRetell, retellCheckPrompt, retellParts, retellProblems, retellPrompt, retellSchema, retellStory, type RetellInput } from "./retell.js";
-import { storyBlock, storyTopics } from "./story.js";
+import { assembleRetell, retellCheckPrompt, retellLang, retellParts, retellProblems, retellPrompt, retellSchema, retellStory, type RetellInput } from "./retell.js";
+import { storyBlock, storyTopics, UNNAMED_CHANGE } from "./story.js";
 
 const origin = "매주 비슷한 식단을 다시 적는 일이 귀찮다는 의견이 있어 넣었습니다.", lesson = "단위가 다르면 합치지 않고 따로 둡니다.", measured = "목록을 만드는 시간이 3초에서 1초로 줄었습니다.";
 const input: RetellInput = { name: "mealbox", channel: "x", lang: "ko", register: "합니다체", about: "README:\nmealbox는 장보기 목록을 만듭니다.", story: { origin }, topics: { origin: "지난주 식단 불러오기" }, draft: { body: "mealbox는 장보기 목록을 만듭니다.\n\nhttps://github.com/a/mealbox" } };
@@ -28,17 +28,41 @@ it("joins the parts and carries the draft's own link", () => {
 it("names the change a quote came from, unless the README tells it too", () => {
   const e = { repo: "a/b", repoUrl: "https://github.com/a/b", readmeForChecks: "# b", mergedPrDetails: [{ number: 1, title: "지난주 식단 불러오기", body: origin, url: "https://github.com/a/b/pull/1" }] };
   expect(storyTopics({ origin }, e)).toEqual({ origin: "지난주 식단 불러오기" });
-  expect(storyTopics({ origin }, { ...e, readmeForChecks: `# b\n\n${origin}` })).toEqual({});
+  const whole = "디스크가 꽉 찬 뒤에 만들었습니다.";
+  expect(storyTopics({ origin: whole }, { ...e, readmeForChecks: `# b\n\n${whole}`, mergedPrDetails: [{ ...e.mergedPrDetails[0]!, body: whole }] })).toEqual({});
   expect(storyBlock({ origin }, "linkedin", { origin: "지난주 식단 불러오기" })).toContain("지난주 식단 불러오기");
   expect(retellPrompt(input)).toContain('the change "지난주 식단 불러오기", not for the whole product');
   expect(retellCheckPrompt(input, input.draft)).toContain("지난주 식단 불러오기");
 });
 
-it("uses only complaints that quote the post, and treats a malformed answer as unchecked", () => {
-  const post = { body: "mealbox는 장보기 목록을 만듭니다." };
-  expect(retellProblems({ problems: [{ quote: post.body, why: "없음" }, { quote: "없는 문장", why: "" }, null] }, post)).toEqual([`"${post.body}": 없음`]);
-  expect(retellProblems({ problems: [] }, post)).toEqual([]);
-  expect(retellProblems({}, post)).toBeUndefined();
+it("keeps every complaint, even one that paraphrases the post, and treats a malformed answer as unchecked", () => {
+  expect(retellProblems({ problems: [{ quote: "Title: mealbox - 표", why: "없음" }, null] })).toEqual(['"Title: mealbox - 표": 없음', '"": ']);
+  expect(retellProblems({ problems: [] })).toEqual([]);
+  expect(retellProblems({})).toBeUndefined();
+});
+
+it("leaves out the usage part when the sources say nothing, and finds the link above a hashtag line", () => {
+  const long = { ...input, channel: "linkedin" as const, draft: { body: "mealbox입니다.\n\nhttps://github.com/a/mealbox\n\n#cli" } };
+  expect(assembleRetell({ scene: "가", product: "나", use: "" }, long)?.body).toBe("가\n\n나\n\nhttps://github.com/a/mealbox");
+});
+
+it("tells both the writer and the checker what must not be mentioned", () => {
+  const hidden = { ...input, never: ["팀 공유 모드"], guide: "담백하게" };
+  expect(retellPrompt(hidden)).toMatch(/Never mention[^\n]*\n- 팀 공유 모드/);
+  expect(retellPrompt(hidden)).toContain("담백하게");
+  expect(retellCheckPrompt(hidden, input.draft)).toMatch(/Never mention[^\n]*\n- 팀 공유 모드/);
+  expect(retellPrompt(input)).not.toContain("Never mention, describe");
+});
+
+it("does not turn the reason for one feature into the reason for the product", () => {
+  const why = "흰 화면이 눈부시다는 요청으로 다크 테마를 넣었습니다.", whole = "디스크가 꽉 찬 뒤에 만들었습니다.", e = { repo: "a/b", repoUrl: "https://github.com/a/b" };
+  expect(storyTopics({ origin: why }, { ...e, releaseNotes: `- ${why}` })).toEqual({ origin: UNNAMED_CHANGE });
+  expect(storyTopics({ origin: why }, { ...e, readmeForChecks: why })).toEqual({ origin: UNNAMED_CHANGE });
+  expect(storyTopics({ origin: whole }, { ...e, readmeForChecks: whole })).toEqual({});
+});
+
+it("only rewrites the languages it has examples for", () => {
+  expect(["ko", "en", "en-US", "ja", "es", "kok"].map(retellLang)).toEqual([true, true, true, false, false, false]);
 });
 
 it("does not take a tool named only in a setup command as the place the product works", () => {

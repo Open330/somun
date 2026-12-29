@@ -4,7 +4,8 @@ import { framingText, FACTS_SCHEMA, FACTS_SYSTEM, factsPrompt, introFactsHash, i
 import { blogHost } from "../shared/blog.js";
 import { disputedFor } from "./learning.js";
 import { storyEvidence } from "./pipeline.js";
-import { allowedStory, STORY_SCHEMA, STORY_SYSTEM, storyHash, storyPrompt, storySource, storyTopics, verifyStory, type Story } from "../core/story.js";
+import { allowedStory, STORY_SCHEMA, STORY_SYSTEM, storyHash, storyPrompt, storySource, storyTopics, UNNAMED_CHANGE, verifyStory, type Story } from "../core/story.js";
+import type { RetellInput } from "../core/retell.js";
 import { draftLintFacts } from "../core/lint.js";
 import { draftPurposeOf, instructionOf } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
@@ -76,9 +77,10 @@ export async function introStory(ctx: AppContext, ownerId: string, job: Job, cal
   // 금지 목록은 원문과 따로 바뀌므로 저장한 이야기에도 매번 적용한다.
   const terms = [...(profile?.unreleased ?? []), ...(profile?.avoid ?? [])];
   const allowed = (story: Story) => {
-    const kept = allowedStory(story, { terms, disputed: disputedFor(ctx, ownerId, row.repo) }), topics = storyTopics(kept, ev), shown = allowedStory(topics, { terms });
-    // 제목이 공개하지 않은 기능이면 그 변경에서 온 이야기도 쓰지 않는다.
-    return Object.fromEntries(Object.entries(kept).filter(([kind]) => !(kind in topics) || kind in shown)) as Story;
+    const disputed = disputedFor(ctx, ownerId, row.repo), kept = allowedStory(story, { terms, disputed }), topics = storyTopics(kept, ev);
+    // 제목이 공개하지 않은 기능이거나 작성자가 틀렸다고 표시한 변경이면 거기서 온 이야기도 쓰지 않는다.
+    const named = Object.fromEntries(Object.entries(topics).filter(([, title]) => title !== UNNAMED_CHANGE)), shown = allowedStory(named, { terms, disputed });
+    return Object.fromEntries(Object.entries(kept).filter(([kind]) => !(kind in named) || kind in shown)) as Story;
   };
   if (ev.story?.hash === hash) return allowed(ev.story.story);
   const source = storySource(ev);
@@ -91,14 +93,15 @@ export async function introStory(ctx: AppContext, ownerId: string, job: Job, cal
   return allowed(story);
 }
 
-/** 다시 쓰기에 넘길 자료: 제품 이름, 저장소 설명과 README, 이야기가 나온 변경의 제목. */
-export function retellMaterial(ctx: AppContext, ownerId: string, job: Job, story: Story): { name: string; about: string; topics: Story } | undefined {
+/** 다시 쓰기에 넘길 자료: 제품 이름, 저장소 설명과 README, 이야기가 나온 변경의 제목, 쓰면 안 되는 내용(원래 초안 요청과 같은 목록). */
+export function retellMaterial(ctx: AppContext, ownerId: string, job: Job, story: Story): Pick<RetellInput, "name" | "about" | "topics" | "never" | "required"> | undefined {
   const row = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, job.candidateId), eq(schema.candidates.ownerId, ownerId))).get();
   if (!row) return undefined;
-  const ev = storyEvidence(ctx, ownerId, row), disputed = disputedFor(ctx, ownerId, row.repo);
-  const name = draftLintFacts({ title: row.title, type: row.type, evidence: ev }, getProfile(ctx, ownerId, row.repo)?.profile, "introduction").publicName ?? row.repo.split("/").at(-1)!;
+  const ev = storyEvidence(ctx, ownerId, row), profile = getProfile(ctx, ownerId, row.repo)?.profile;
+  const facts = draftLintFacts({ title: row.title, type: row.type, evidence: ev }, profile, "introduction");
   return {
-    name, topics: storyTopics(story, ev),
-    about: [ev.description ? `Description: ${ev.description}` : "", `README:\n${(ev.readmeForChecks || ev.readmeExcerpt || "").slice(0, 8000)}`, disputed.length ? `The author marked these statements as wrong. Never use them:\n- ${disputed.join("\n- ")}` : ""].filter(Boolean).join("\n\n"),
+    name: facts.publicName ?? row.repo.split("/").at(-1)!, required: facts.prerequisites, topics: storyTopics(story, ev),
+    about: [ev.description ? `Description: ${ev.description}` : "", `README:\n${(ev.readmeForChecks || ev.readmeExcerpt || "").slice(0, 8000)}`].filter(Boolean).join("\n\n"),
+    never: [...(profile?.unreleased ?? []), ...(profile?.avoid ?? []), ...(ev.experimental ?? []), ...disputedFor(ctx, ownerId, row.repo)],
   };
 }

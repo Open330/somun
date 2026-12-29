@@ -119,12 +119,21 @@ export function missingStory(body: string, story: Story, channel: string, maxSen
   return known.filter((k) => k.told === false).map((k) => k.kind).slice(0, Math.max(0, need - told));
 }
 
-/** 인용이 병합한 변경의 본문에서 왔으면 그 변경의 제목. 본문만으로는 무엇을 두고 한 말인지 알 수 없다. README나 릴리스에도 있는 인용은 제품 이야기로 본다. */
+/** "넣었습니다"처럼 한 기능을 더한 까닭. 제품을 만든 까닭("만들었습니다")과 가른다. */
+const ONE_CHANGE = /넣었|넣어|추가|더했|바꿨|바꾸었|고쳤|지원하|\b(?:added|adds|changed|introduced|now supports?)\b/i;
+const WHOLE = /만들었|만들게|시작했|개발했|\b(?:built|created|started|wrote)\b/i;
+/** 어느 변경인지 제목은 모르지만 제품 전체의 이야기는 아닌 인용. */
+export const UNNAMED_CHANGE = "one feature, named only in the quote itself";
+
+/** 인용이 병합한 변경의 본문에서 왔으면 그 변경의 제목. 본문만으로는 무엇을 두고 한 말인지 알 수 없다. README나 릴리스에만 있어도 한 기능의 까닭이면 제품 이야기로 보지 않는다. */
 export function storyTopics(story: Story, e: EvidenceLike): Story {
-  const own = [e.readmeForChecks || e.readmeExcerpt, e.releaseNotes].filter((t): t is string => Boolean(t));
+  const readme = e.readmeForChecks || e.readmeExcerpt || "";
   return Object.fromEntries(STORY_KINDS.flatMap((kind) => {
-    const quote = story[kind], pr = quote && !own.some((t) => quoteInSource(quote, t)) ? (e.mergedPrDetails ?? []).find((p) => quoteInSource(quote, p.body)) : undefined;
-    return pr?.title.trim() ? [[kind, pr.title.trim()]] : [];
+    const quote = story[kind];
+    if (!quote) return [];
+    const title = quoteInSource(quote, readme) && WHOLE.test(quote) ? undefined : (e.mergedPrDetails ?? []).find((p) => quoteInSource(quote, p.body))?.title.trim();
+    if (title) return [[kind, title]];
+    return kind === "origin" && !WHOLE.test(quote) && (ONE_CHANGE.test(quote) || !quoteInSource(quote, readme)) ? [[kind, UNNAMED_CHANGE]] : [];
   }));
 }
 

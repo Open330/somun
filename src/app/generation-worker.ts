@@ -5,9 +5,10 @@ import { isBetterRepair, keepsEdit } from "../core/draft-repair.js";
 import { judgmentTextIssues } from "../core/judgment-text.js";
 import { INTRODUCTION_CRITIC_SCHEMA, INTRODUCTION_CRITIC_SYSTEM, INTRODUCTION_EDITOR_SYSTEM, introductionCritiquePrompt, introductionEditPrompt, KOREAN_CRITIC_SCHEMA, KOREAN_CRITIC_SYSTEM, koreanCritiquePrompt } from "../core/introduction-editor.js";
 import { draftPurposeOf, koreanRegister } from "../core/prompts.js";
+import { voiceGuideFor } from "../core/voice.js";
 import { introFactsEligible, introFactsHint, introStory, retellMaterial, storyEligible } from "./intro-pipeline.js";
 import { STORY_KINDS, storyBlock } from "../core/story.js";
-import { assembleRetell, isRetellChannel, RETELL_CHECK_SCHEMA, RETELL_CHECK_SYSTEM, RETELL_SYSTEM, retellCheckPrompt, retellProblems, retellPrompt, retellSchema, retellStory, type RetellInput } from "../core/retell.js";
+import { assembleRetell, isRetellChannel, RETELL_CHECK_SCHEMA, RETELL_CHECK_SYSTEM, RETELL_SYSTEM, retellCheckPrompt, retellLang, retellProblems, retellPrompt, retellSchema, retellStory, type RetellInput } from "../core/retell.js";
 import { channelSpec, type Channel } from "../core/channels.js";
 import { asc, eq, inArray, and } from "drizzle-orm";
 import { schema } from "../infra/db/index.js";
@@ -125,6 +126,8 @@ async function editIntroduction(ctx: AppContext, ownerId: string, job: Job, curr
 
 /** 다시 쓰기 시도 상한. 시도마다 쓰기 1회와 원문 대조 1회다. */
 export const RETELL_ATTEMPTS = 2;
+/** 다시 쓰기 전체의 시간 상한. 작업 하나의 상한(180초)을 다 쓰면 원래 초안의 형식 보정까지 못 한다. */
+export const RETELL_TIMEOUT_MS = 75_000;
 
 /**
  * 이야기가 있는 첫 소개를 채널 구성에 맞춰 다시 쓴다(core/retell). 형식 점검과 원문 대조를 모두 통과한 글만 돌려준다.
@@ -132,18 +135,21 @@ export const RETELL_ATTEMPTS = 2;
  */
 async function retellIntroduction(ctx: AppContext, ownerId: string, job: Job, first: LlmResult, run: Run): Promise<LlmResult | undefined> {
   const channel = job.channel;
-  if (ctx.env.introductionEditor === false || !job.story || job.sourceExcerpt || job.approvedLine || !isRetellChannel(channel) || !worthRepairing(ctx, ownerId, job.candidateId)) return undefined;
+  if (ctx.env.introductionEditor === false || !job.story || job.sourceExcerpt || job.approvedLine || !isRetellChannel(channel) || !retellLang(job.lang ?? "ko") || !worthRepairing(ctx, ownerId, job.candidateId)) return undefined;
   const settings = getSettings(ctx, ownerId), story = retellStory(channel, job.story), material = retellMaterial(ctx, ownerId, job, story);
   if (!material) return undefined;
   const read = (json: unknown) => readJobDraft(job, json, settings.customChannels, settings.bannedPhrases);
-  const input: RetellInput = { ...material, channel, lang: job.lang ?? "ko", register: koreanRegister(channelSpec(channel, settings.customChannels).identity?.tone), story, draft: read(first.json) };
+  const draft = read(first.json), lang = job.lang ?? "ko";
+  // 문체 지침까지 읽고 쓴 첫 초안이 해요체면 그대로 따른다. 채널 어조만 보면 이용자가 고른 해요체를 합니다체로 바꾼다.
+  const register = /(?:아요|어요|예요|해요|돼요|줘요|봐요)[.!。！]/.test(draft.body) && !/니다[.!。！]/.test(draft.body) ? "해요체" : koreanRegister(channelSpec(channel, settings.customChannels).identity?.tone);
+  const input: RetellInput = { ...material, channel, lang, register, story, guide: voiceGuideFor(settings.voice, lang, channel), draft };
   let problems: string[] = [];
   for (let attempt = 1; attempt <= RETELL_ATTEMPTS; attempt++) {
     try {
       const res = await run(retellPrompt(input, problems), JSON.stringify(retellSchema(input)), RETELL_SYSTEM), json = assembleRetell(res.json, input);
       const issues = json ? draftIssues(ctx, ownerId, job, json) : null;
       if (!json || !issues) { problems = ["A part was empty. Fill every part."]; continue; }
-      const checked = issues.length ? undefined : retellProblems((await run(retellCheckPrompt(input, read(json)), JSON.stringify(RETELL_CHECK_SCHEMA), RETELL_CHECK_SYSTEM)).json, read(json));
+      const checked = issues.length ? undefined : retellProblems((await run(retellCheckPrompt(input, read(json)), JSON.stringify(RETELL_CHECK_SCHEMA), RETELL_CHECK_SYSTEM)).json);
       ctx.log.info({ jobId: job.id, attempt, issues: issues.map((l) => l.rule), problems: checked?.length }, "introduction retell");
       if (checked && !checked.length) return { ...res, json };
       problems = issues.length ? issues.map((l) => `${l.rule}${l.detail ? `: ${l.detail}` : ""}`) : checked ?? [];
@@ -223,7 +229,7 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
     try {
       // 확인 없이 들어온 작업(기준이 생기기 전, 본인 키로 넣은 뒤 공유 모델로 바꾼 것)은 다른 저장소의 내용이 섞였는지 알 수 없다.
       if (!job.shared && usesSharedModel(ctx, ownerId, config)) throw recheckNeeded(ctx, ownerId);
-      const call = (user: string, schemaJson = job.schemaJson, system = job.system, cfg = config) => callModel(ctx, ownerId, cfg, { system, user, schema: JSON.parse(schemaJson), schemaName: job.kind === "judge" ? "judgment" : job.kind === "lesson" ? "edit_lesson" : job.kind }, modelKind, { repos, admitted, background: Boolean(job.background), signal });
+      const call = (user: string, schemaJson = job.schemaJson, system = job.system, cfg = config, stop = signal) => callModel(ctx, ownerId, cfg, { system, user, schema: JSON.parse(schemaJson), schemaName: job.kind === "judge" ? "judgment" : job.kind === "lesson" ? "edit_lesson" : job.kind }, modelKind, { repos, admitted, background: Boolean(job.background), signal: stop });
       // 본 호출은 끝나는 즉시 기록한다. 뒤의 보정·반영이 실패해도 이미 쓴 호출이 오류로 잘못 남지 않게.
       // 모델 호출 수를 작업마다 센다(첫 소개 호출 예산 확인용). 보정·재시도까지 포함한다.
       let calls = 0;
@@ -254,19 +260,22 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
         }
       }
       if (job.kind === "draft" && job.channel && job.lang) {
-        const extra = async (user: string, schemaJson?: string, system?: string, cfg = config) => {
+        const extra = async (user: string, schemaJson?: string, system?: string, cfg = config, stop = signal) => {
           const t = Date.now();
-          try { const r = await call(user, schemaJson, system, cfg); recordLlmUsage(ctx, ownerId, cfg, t, { res: r }); return r; }
+          try { const r = await call(user, schemaJson, system, cfg, stop); recordLlmUsage(ctx, ownerId, cfg, t, { res: r }); return r; }
           catch (err) { if (!notSent(err)) recordLlmUsage(ctx, ownerId, cfg, t, { failedModel: modelFor(cfg, modelKind), error: err }); throw err; }
         };
         // 보정·편집도 같은 모델(~/.agents/AI_API.md: 문장 생성처럼 품질이 값어치를 하는 단계만 3.7-flash). 개인 키·다른 제공사는 사용자가 고른 모델 그대로.
         const run: Run = (user, schemaJson, system) => { calls++; return extra(user, schemaJson, system); };
-        const retold = await retellIntroduction(ctx, ownerId, job, res, run);
+        const limit = AbortSignal.timeout(RETELL_TIMEOUT_MS), before = calls, stop = signal ? AbortSignal.any([signal, limit]) : limit;
+        const retold = await retellIntroduction(ctx, ownerId, job, res, (user, schemaJson, system) => { calls++; return extra(user, schemaJson, system, config, stop); });
+        // 후보 비교의 호출 예산에는 다시 쓰기를 넣지 않는다.
+        const spent = calls - before;
         const candidates = ctx.env.introCandidates ?? 1;
         // 승인 문장을 요구한 작업은 후보 비교(비평 점수)로 다른 문장을 고르지 않는다.
         if (retold) res = retold;
         else if (candidates > 1 && ctx.env.introductionEditor !== false && !job.approvedLine && introFactsEligible(ctx, ownerId, job)) {
-          res = await bestIntroduction(ctx, ownerId, job, res, run, () => calls, candidates);
+          res = await bestIntroduction(ctx, ownerId, job, res, run, () => calls - spent, candidates);
         } else {
           res = await repairDraft(ctx, ownerId, job, res, run);
           res = await editIntroduction(ctx, ownerId, job, res, run);

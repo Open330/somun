@@ -999,8 +999,30 @@ describe("retelling an introduction that has a story", () => {
     expect(await storyDraft()).toEqual([STORY_TOLD]);
     expect(vi.mocked(runLlm).mock.calls.some(([, prompt]) => prompt.user.includes("Your last version failed") && prompt.user.includes("원문과 다름"))).toBe(true);
   });
-  it.each([["an empty part", { scene: SCENE, product: "" }, []], ["a number the sources do not have", { ...ok, product: "그래서 b를 만들었고 시간이 87% 줄었습니다." }, []], ["an unreadable check", ok, [{}, {}]]])("keeps the original draft after %s", async (_name, parts, checks) => {
-    retell(parts, checks);
+  const asked = (kind: "scene" | "check") => vi.mocked(runLlm).mock.calls.filter(([, p]) => kind === "scene" ? "scene" in (p.schema as { properties: object }).properties : p.system.startsWith("You compare a post"));
+  it.each([["an empty part", { scene: SCENE, product: "" }, 0], ["a number the sources do not have", { ...ok, product: "그래서 겹치는 작업을 보여 주는 b를 만들었고 시간이 87% 줄었습니다." }, 0], ["an unreadable check", ok, 2]])("keeps the original draft after %s", async (_name, parts, checked) => {
+    // 형식 점검에서 떨어진 글은 대조까지 가지 않는다. 대조가 통과라고 답해도 쓰지 않아야 한다.
+    retell(parts, checked ? [{}, {}] : [{ problems: [] }, { problems: [] }]);
     expect(await storyDraft()).toEqual([STORY_TOLD]);
+    expect([asked("scene").length, asked("check").length]).toEqual([2, checked]);
+  });
+  it("leaves a draft in another language alone", async () => {
+    retell(ok, [{ problems: [] }]);
+    await storyDraft([{ channel: "x", lang: "ja" }]);
+    expect(asked("scene")).toHaveLength(0);
+  });
+  it("passes hidden features and the author's voice, and drops a story whose change has a hidden title", async () => {
+    const lesson = "02:58과 03:00에 시작하는 백업 둘을 놓쳐서 기준을 바꿨습니다.";
+    ctx.db.insert(schema.repoProfiles).values({ ownerId: "local", repo: "a/b", profile: { what: "", audience: "", claims: [], stage: "", limitations: [], naming: "", avoid: [] }, edits: { unreleased: ["팀 공유 모드"] }, model: "test", readmeHash: "h", createdAt: Date.now(), updatedAt: Date.now() }).run();
+    retell(ok, [{ problems: [] }]);
+    const model = vi.mocked(runLlm).getMockImplementation()!;
+    vi.mocked(runLlm).mockImplementation(async (...args) => "origin" in (args[1].schema as { properties: object }).properties ? output({ origin: STORY_ORIGIN, lesson, measured: "" }) : model(...args));
+    ctx.env.introductionEditor = undefined;
+    ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", readmeForChecks: STORY_README, readmeTruncated: false, mergedPrDetails: [{ number: 3, title: "팀 공유 모드", body: lesson, url: "https://github.com/a/b/pull/3" }] } }).run();
+    await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "threads", lang: "ko" }], introduction: true });
+    while (await processServerJob(ctx));
+    const prompt = asked("scene")[0]![1].user;
+    expect(prompt).toMatch(/Never mention[^\n]*\n- 팀 공유 모드/);
+    expect(prompt).not.toContain(lesson);
   });
 });
