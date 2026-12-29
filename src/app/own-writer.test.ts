@@ -136,10 +136,21 @@ it("shortens an over-long X post twice before the source check, naming how much 
   expect(requests().map((r) => r.system === OWN_CHECK_SYSTEM)).toEqual([false, false, false, true]);
   expect(requests()[1]!.user).toMatch(/한글로 \d+자쯤 덜어 낸다/);
   expect(requests()[1]!.user).not.toContain("/280");
+  expect(requests()[1]!.user).not.toContain("비슷하게 두고");
   expect(drafts()[0]!.body).toBe(POST);
-  expect(ownIssueText({ rule: "length", detail: "330/280" }, "x")).toContain("한글로 60자쯤");
-  expect(ownIssueText({ rule: "length", detail: "530/500" }, "threads")).toContain("한글로 70자쯤");
+  expect(ownIssueText({ rule: "length", detail: "330/280" }, "x")).toContain("한글로 55자쯤");
+  expect(ownIssueText({ rule: "length", detail: "525/280" }, "x")).toContain("한글로 158자쯤");
+  expect(ownIssueText({ rule: "length", detail: "530/500" }, "threads")).toContain("한글로 65자쯤");
   expect(ownIssueText({ rule: "length", detail: "너무 짧음" }, "x")).toBe("length: 너무 짧음");
+});
+
+it("keeps the shorter post when a second cut comes back longer", async () => {
+  const long = (n: number) => `cronpeek은 ${"가".repeat(n)}를 찾습니다.\n\n${LINK}`;
+  answer([post(long(150)), post(long(130)), post(long(170))], []);
+  queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(drafts()[0]!.body).toContain(`${"가".repeat(130)}를`);
+  expect(requests().length).toBeLessThanOrEqual(OWN_WRITER_CALLS.server);
 });
 
 it("never exceeds the announced number of calls, and marks a sentence it could not support", async () => {
@@ -363,7 +374,7 @@ it.each<[string, string, () => void]>([
   expect(state?.autoChecked).toBeUndefined();
 });
 
-it.each([["130자 안에서 계기를 먼저 두느라 뺐습니다.", false], ["글자 200 자를 넘어 뺐습니다.", false], ["3자리 숫자만 다루어 뺐습니다.", true], ["계기와 이어지지 않아 뺐습니다.", true]])("shows the reason %s: %s", async (why, shown) => {
+it.each([["130자 안에서 계기를 먼저 두느라 뺐습니다.", false], ["글자 200 자를 넘어 뺐습니다.", false], ["130자쯤이라 뺐습니다.", false], ["제3자에게만 영향이 있어 뺐습니다.", true], ["3자리 숫자만 다루어 뺐습니다.", true], ["계기와 이어지지 않아 뺐습니다.", true]])("shows the reason %s: %s", async (why, shown) => {
   const d = await written({ releaseNotes: "- 겹침 찾기" }, [out({ problems: [], sources: [], changes: [{ change: "겹침 찾기", used: false, sentence: "", why }] })]);
   const record = d.lint.find((l) => l.rule === OWN_WRITER_RECORD) as { args?: { notes?: { changes: { why?: string }[] } } };
   expect(record.args?.notes?.changes[0]?.why).toBe(shown ? why : undefined);

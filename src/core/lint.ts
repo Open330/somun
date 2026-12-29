@@ -135,10 +135,11 @@ export function unsupportedNumbers(text: string, source: string): string[] {
   return numberTokens(prose(text)).filter((value) => !supported.has(canonical(value)));
 }
 
-/** 명령 옵션의 시간 값(--within 10m, --timeout=30s)은 "10분"의 근거다. 10m은 크기로도 쓰므로 크기를 정하는 옵션은 뺀다. */
+/** 명령 옵션의 시간 값(--within 10m, --timeout=30s)은 "10분"의 근거다. 10M이나 500m은 크기와 CPU에도 쓰므로 이름이 시간을 뜻하는 옵션만 본다. */
+const TIME_OPTION = /(?:^|-)(?:within|gap|timeout|interval|since|until|every|ttl|delay|wait|age|window|duration|period|expir\w*|retention|refresh|poll|older-than|newer-than|cooldown|grace)(?:$|-)/i;
 const optionTimes = (source: string) =>
-  [...source.normalize("NFC").matchAll(/(?<![\w-])--([a-z][\w-]*)[ =]["']?(\d+)(ms|s|m|h)(?![\w.])/gi)]
-    .filter(([, name]) => !/mem|size|heap|disk|storage|cache|buffer|limit|bytes|rate|swap/i.test(name!)).map(([, , value, unit]) => `${Number(value)}${unit!.toLowerCase() === "m" ? "min" : unit!.toLowerCase()}`);
+  [...source.normalize("NFC").matchAll(/(?<![\w-])--([a-z][\w-]*)[ =]["']?(\d+)(ms|s|m|h)(?!\w|\.\d)/g)]
+    .filter(([, name]) => TIME_OPTION.test(name!)).map(([, , value, unit]) => `${Number(value)}${unit === "m" ? "min" : unit}`);
 
 const withoutUnit = (token: string) => token.replace(/(?<=\d)(?:ms|s|min|h|kb|mb|gb|tb)$/, "");
 

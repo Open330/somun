@@ -179,8 +179,9 @@ async function polishOwnDraft(ctx: AppContext, ownerId: string, job: Job, first:
   const ask: Run = (...args) => { if (!worthRepairing(ctx, ownerId, job.candidateId)) return Promise.reject(new Error("candidate closed")); left--; return run(...args); };
   const rewrite = async (problems: string[]) => {
     const next = await ask(ownRereadPrompt(job.user, read(current.json), problems), job.schemaJson), after = draftIssues(ctx, ownerId, job, next.json);
-    // 다시 쓴 글이 비었거나 형식 위반이 늘었으면 앞의 글을 둔다.
-    if (!after || after.length > issues!.length) return false;
+    // 다시 쓴 글이 비었거나, 형식 위반이 늘었거나, 위반 수는 같아도 다른 위반이 생겼거나 더 길어졌으면 앞의 글을 둔다.
+    const before = issues!, over = (list: typeof before) => { const [, length, limit] = /^(\d+)\/(\d+)$/.exec(list.find((i) => i.rule === "length")?.detail ?? "") ?? []; return length ? Number(length) - Number(limit) : 0; };
+    if (!after || after.length > before.length || over(after) > Math.max(0, over(before)) || (after.length === before.length && after.some((i) => !before.some((b) => b.rule === i.rule)))) return false;
     current = next; issues = after; gaps = undefined; check = undefined;
     return true;
   };

@@ -641,9 +641,11 @@ it("reads a Korean unit whatever particle or ending follows it", () => {
 });
 
 it("takes a time given to a command option as the source of the same time in words", () => {
-  const source = "```\ncronpeek overlap /etc/crontab --within 10m --timeout=30s\n```\ndocker run --memory 512m app";
+  const source = "```\ncronpeek overlap /etc/crontab --within 10m --timeout=30s\n```\ndocker run --memory 512m --cpus 500m app\nsplit --chunk 10M\nUse --interval 15m.";
   expect(unsupportedNumbers("10분 안에 시작하면 겹친다고 보고, 30초까지 기다립니다.", source)).toEqual([]);
   expect(unsupportedNumbers("Finds jobs that start within 10 minutes.", source)).toEqual([]);
   expect(unsupportedNumbers("20분 안에 시작하면 겹친다고 봅니다.", source)).toEqual(["20min"]);
-  expect(unsupportedNumbers("512분 걸립니다.", source)).toEqual(["512min"]);
+  expect(unsupportedNumbers("15분마다 봅니다.", source)).toEqual([]);
+  expect(unsupportedNumbers("512분 걸립니다. 500분도 걸립니다.", source)).toEqual(["512min", "500min"]);
+  expect(unsupportedNumbers("10분 걸립니다.", "split --timeout 10M --chunk 10m")).toEqual(["10min"]);
 });
