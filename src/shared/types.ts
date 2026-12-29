@@ -45,6 +45,8 @@ export type Evidence = {
   retitle?: import("../core/retitle.js").RetitleBrief;
   /** 첫 소개용으로 원문에서 뽑아 검증한 사실(app/intro-pipeline). hash가 원문과 맞을 때만 다시 쓴다. */
   introFacts?: { hash: string; facts: import("../core/intro-facts.js").IntroFacts };
+  /** 첫 소개에 넣을 계기·배운 점·잰 값. 원문 인용만 담는다(core/story). */
+  story?: { hash: string; story: import("../core/story.js").Story };
   repo: string; repoUrl: string; description?: string; version?: string; releaseNotes?: string; stars?: number; forks?: number;
   commitCount?: number; releaseCount?: number; firstReleaseAt?: string; language?: string; license?: string; homepage?: string;
   npmPackage?: string; npmMonthlyDownloads?: number; demoAsset?: string; limitations?: string[]; /** 한계의 출처. readme면 다음 수집 때 README 결과로 통째로 바뀐다. */ limitationsSource?: "readme" | "digest"; readmeExcerpt?: string;
@@ -177,7 +179,7 @@ export type PrProgress = { repo: string; merged: number; needed: number };
 
 export type JobProgress = { id: number; kind: JobKind; candidateId: number; /** profile 작업의 저장소. */ repo?: string; channel?: Channel; lang?: string; status: JobStatus; executor: "local" | "server"; error?: string; createdAt: number; finishedAt?: number };
 
-export type Job = { sourceExcerpt?: SourceExcerptOrigin; editorInstruction?: string; approvedLine?: string; continuation?: GenerationPlan; /** 공유 모델 기준을 확인하고 넣은 작업(JobMeta.shared). */ shared?: { repos: string[]; scheduled?: true }; /** 글감이 없는 작업(프로필)의 저장소. */ repo?: string; /** 자동 처리가 시작한 작업(공유 한도의 마지막 몫을 쓰지 않는다). */ background?: boolean; id: number; kind: JobKind; candidateId: number; channel?: Channel; lang?: string; system: string; user: string; schemaJson: string; status: JobStatus; runner?: string; error?: string; createdAt: number };
+export type Job = { /** 서버 작업자가 초안 요청에 붙인 이야기. 저장하지 않는다. */ story?: import("../core/story.js").Story; sourceExcerpt?: SourceExcerptOrigin; editorInstruction?: string; approvedLine?: string; continuation?: GenerationPlan; /** 공유 모델 기준을 확인하고 넣은 작업(JobMeta.shared). */ shared?: { repos: string[]; scheduled?: true }; /** 글감이 없는 작업(프로필)의 저장소. */ repo?: string; /** 자동 처리가 시작한 작업(공유 한도의 마지막 몫을 쓰지 않는다). */ background?: boolean; id: number; kind: JobKind; candidateId: number; channel?: Channel; lang?: string; system: string; user: string; schemaJson: string; status: JobStatus; runner?: string; error?: string; createdAt: number };
 
 /** 저장소 프로필: 정체성의 기준선. 다이제스트·판단·초안이 "이 프로젝트는 이런 것"으로 받는다. */
 export type RepoProfile = {

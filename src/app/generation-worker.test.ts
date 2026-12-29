@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import { eq } from "drizzle-orm";
 import pino from "pino";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, schema } from "../infra/db/index.js";
 import { LlmError, runLlm, type LlmResult } from "../infra/llm/providers.js";
 import { createApp } from "../server/app.js";
@@ -892,4 +892,147 @@ it("retitles a published blog post from the supplied text and saves the candidat
   const { rankForPick } = await import("./weekly-pick.js");
   expect(rankForPick(ctx, "local").map((r) => r.id)).not.toContain(candidateId);
   expect(job.meta?.draftPurpose).toBe("retitle");
+});
+
+const STORY_README = "# b\n\nb는 crontab을 읽어 겹치는 작업을 보여 줍니다. 백업 작업 두 개가 새벽 3시에 함께 돌다가 디스크가 꽉 찬 뒤에 만들었습니다.";
+const STORY_ORIGIN = "백업 작업 두 개가 새벽 3시에 함께 돌다가 디스크가 꽉 찬 뒤에 만들었습니다.";
+const STORY_PLAIN = "b는 crontab을 읽어 겹치는 작업을 보여 줍니다.\n\nhttps://github.com/a/b";
+const STORY_TOLD = "b는 crontab을 읽어 겹치는 작업을 보여 줍니다. 새벽 3시에 백업 작업 두 개가 함께 돌아 디스크가 꽉 찬 일이 계기였습니다.\n\nhttps://github.com/a/b";
+/** 요청한 스키마로 어느 단계인지 가려 답한다. */
+const storyModel = (answers: { story: unknown; draft: string; edited: string }) => vi.mocked(runLlm).mockImplementation(async (_config, prompt) => {
+  const props = Object.keys((prompt.schema as { properties: object }).properties);
+  if (props.includes("origin")) { if (answers.story instanceof Error) throw answers.story; return output(answers.story); }
+  if (props.includes("prerequisites")) return output({ prerequisites: [], actions: [] });
+  if (props.includes("publishable")) return output({ publishable: false, problems: ["계기 문장을 빼세요."] });
+  if (props.includes("problems")) return output({ problems: [] });
+  return output({ title: "", body: prompt.user.includes("## Draft to edit") ? answers.edited : answers.draft });
+});
+const storyDraft = async (targets = [{ channel: "x", lang: "ko" }]) => {
+  ctx.env.introductionEditor = undefined;
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", description: "겹치는 작업을 보여 주는 도구", readmeForChecks: STORY_README, readmeTruncated: false } }).run();
+  await request(`/api/candidates/${cid}/redraft`, { targets, introduction: true });
+  while (await processServerJob(ctx));
+  return ctx.db.select().from(schema.drafts).all().map((d) => d.body);
+};
+
+it("keeps a story quoted from the README when the editing round removes it", async () => {
+  storyModel({ story: { origin: STORY_ORIGIN, lesson: "", measured: "" }, draft: STORY_TOLD, edited: STORY_PLAIN });
+  expect(await storyDraft()).toEqual([STORY_TOLD]);
+  expect(vi.mocked(runLlm).mock.calls.some(([, prompt]) => prompt.user.includes(`Why it exists: "${STORY_ORIGIN}"`))).toBe(true);
+});
+
+it("finds the story once and shares it between channels", async () => {
+  storyModel({ story: { origin: STORY_ORIGIN, lesson: "", measured: "" }, draft: STORY_TOLD, edited: STORY_TOLD });
+  await storyDraft([{ channel: "x", lang: "ko" }, { channel: "linkedin", lang: "ko" }]);
+  const asked = vi.mocked(runLlm).mock.calls.filter(([, prompt]) => "origin" in (prompt.schema as { properties: object }).properties);
+  expect(asked).toHaveLength(1);
+  expect(vi.mocked(runLlm).mock.calls.filter(([, prompt]) => prompt.user.includes("## Story (quoted")).length).toBeGreaterThan(1);
+});
+
+it.each([
+  ["an invented quote", { origin: "장애로 밤을 새운 뒤에 만들었습니다.", lesson: "", measured: "" }],
+  ["a failed lookup", new Error("offline")],
+])("drafts without a story after %s", async (_name, story) => {
+  storyModel({ story, draft: STORY_PLAIN, edited: STORY_PLAIN });
+  expect(await storyDraft()).toEqual([STORY_PLAIN]);
+  expect(vi.mocked(runLlm).mock.calls.some(([, prompt]) => prompt.user.includes("## Story (quoted"))).toBe(false);
+});
+
+it("keeps the quoted change under review after edits, and leaves other drafts' confirmations alone", async () => {
+  const pr = { number: 11, title: "겹침", body: "02:58과 03:00에 시작하는 백업 둘을 놓쳐서 --within 옵션을 넣었습니다. 설정이 활성화된 경우에만 동작합니다.", url: "https://github.com/a/b/pull/11" };
+  const lesson = "02:58과 03:00에 시작하는 백업 둘을 놓쳐서 --within 옵션을 넣었습니다.";
+  storyModel({ story: { origin: "", lesson, measured: "" }, draft: `b는 crontab을 읽어 겹치는 작업을 보여 줍니다. ${lesson}\n\nhttps://github.com/a/b`, edited: STORY_PLAIN });
+  ctx.env.introductionEditor = undefined;
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", readmeForChecks: "# b\n\nb는 crontab을 읽어 겹치는 작업을 보여 줍니다.", readmeTruncated: false, mergedPrDetails: [pr] } }).run();
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true });
+  // 초안을 쓰는 사이 수집이 새 PR을 붙여도 요청에 넣은 인용은 남는다.
+  const model = vi.mocked(runLlm).getMockImplementation()!;
+  vi.mocked(runLlm).mockImplementation(async (...args) => {
+    const now = ctx.db.select().from(schema.candidates).get()!, ev = now.evidence as { mergedPrDetails: unknown[] };
+    if (ev.mergedPrDetails.length === 1 && args[1].user.includes("## Story (quoted")) ctx.db.update(schema.candidates).set({ evidence: { ...now.evidence, mergedPrDetails: [pr, { ...pr, number: 12, title: "새 변경", body: "새로 붙은 변경입니다." }] } }).run();
+    return model(...args);
+  });
+  while (await processServerJob(ctx));
+  const kinds = async () => (await (await app.request(`/api/candidates/${cid}`, { headers })).json()).drafts[0].conditionReview.sources.map((s: { ref: string }) => s.ref);
+  expect(await kinds()).toContain("#11 겹침");
+  const saved = ctx.db.select().from(schema.drafts).get()!;
+  await app.request(`/api/drafts/${saved.id}`, { method: "PATCH", headers, body: JSON.stringify({ body: `${saved.body} ` , markCopied: false }) });
+  // 글감의 이야기가 다른 것으로 바뀌어도 이 초안이 인용한 PR은 남는다.
+  const row = ctx.db.select().from(schema.candidates).get()!;
+  ctx.db.update(schema.candidates).set({ evidence: { ...row.evidence, story: { hash: "other", story: {} } } }).run();
+  expect(await kinds()).toContain("#11 겹침");
+});
+
+it("does not look for a story in changes merged after the latest release", async () => {
+  storyModel({ story: { origin: "", lesson: "", measured: "" }, draft: STORY_PLAIN, edited: STORY_PLAIN });
+  const sourceId = Number(ctx.db.insert(schema.sources).values({ ownerId: "local", kind: "github", targets: ["a/b"], enabled: true }).run().lastInsertRowid);
+  const signal = (kind: "release" | "pr_merged", title: string, occurredAt: number) => ctx.db.insert(schema.signals).values({ ownerId: "local", candidateId: cid, kind, repo: "a/b", title, sourceId, ref: title, payload: {}, occurredAt }).run();
+  signal("release", "a/b v1", 10); signal("pr_merged", "Old", 5); signal("pr_merged", "New", 20);
+  const details = ["Old", "New"].map((title, i) => ({ number: i + 1, title, body: `${title} body text`, url: "https://github.com/a/b" }));
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", readmeForChecks: STORY_README, readmeTruncated: false, mergedPrDetails: details } }).run();
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true });
+  while (await processServerJob(ctx));
+  const asked = vi.mocked(runLlm).mock.calls.find(([, prompt]) => "origin" in (prompt.schema as { properties: object }).properties)![1].user;
+  expect(asked).toContain("Old body text");
+  expect(asked).not.toContain("New body text");
+});
+
+describe("retelling an introduction that has a story", () => {
+  const SCENE = "새벽 3시에 백업 작업 두 개가 함께 돌아 디스크가 꽉 찼습니다.", RETOLD = `${SCENE} 그래서 겹치는 작업을 보여 주는 b를 만들었습니다.\n\nhttps://github.com/a/b`;
+  const retell = (parts: unknown, checks: unknown[]) => {
+    storyModel({ story: { origin: STORY_ORIGIN, lesson: "", measured: "" }, draft: STORY_TOLD, edited: STORY_TOLD });
+    const model = vi.mocked(runLlm).getMockImplementation()!;
+    vi.mocked(runLlm).mockImplementation(async (...args) => {
+      if ("scene" in (args[1].schema as { properties: object }).properties) return output(parts);
+      if (args[1].system.startsWith("You compare a post")) return output(checks.shift());
+      return model(...args);
+    });
+  };
+  const ok = { scene: SCENE, product: "그래서 겹치는 작업을 보여 주는 b를 만들었습니다." };
+  it("uses the retold post when it passes the format and source checks", async () => {
+    retell(ok, [{ problems: [] }]);
+    expect(await storyDraft()).toEqual([RETOLD]);
+  });
+  it("tries again with the reported sentence, then keeps the original draft", async () => {
+    const bad = { problems: [{ quote: SCENE, why: "원문과 다름" }] };
+    retell(ok, [bad, bad]);
+    expect(await storyDraft()).toEqual([STORY_TOLD]);
+    expect(vi.mocked(runLlm).mock.calls.some(([, prompt]) => prompt.user.includes("Your last version failed") && prompt.user.includes("원문과 다름"))).toBe(true);
+  });
+  const asked = (kind: "scene" | "check") => vi.mocked(runLlm).mock.calls.filter(([, p]) => kind === "scene" ? "scene" in (p.schema as { properties: object }).properties : p.system.startsWith("You compare a post"));
+  it.each([["an empty part", { scene: SCENE, product: "" }, 0], ["a number the sources do not have", { ...ok, product: "그래서 겹치는 작업을 보여 주는 b를 만들었고 시간이 87% 줄었습니다." }, 0], ["an unreadable check", ok, 2]])("keeps the original draft after %s", async (_name, parts, checked) => {
+    // 형식 점검에서 떨어진 글은 대조까지 가지 않는다. 대조가 통과라고 답해도 쓰지 않아야 한다.
+    retell(parts, checked ? [{}, {}] : [{ problems: [] }, { problems: [] }]);
+    expect(await storyDraft()).toEqual([STORY_TOLD]);
+    expect([asked("scene").length, asked("check").length]).toEqual([2, checked]);
+  });
+  it("leaves a draft in another language alone", async () => {
+    retell(ok, [{ problems: [] }]);
+    await storyDraft([{ channel: "x", lang: "ja" }]);
+    expect(asked("scene")).toHaveLength(0);
+  });
+  it("passes hidden features and the author's voice, and drops a story whose change has a hidden title", async () => {
+    const lesson = "02:58과 03:00에 시작하는 백업 둘을 놓쳐서 기준을 바꿨습니다.";
+    ctx.db.insert(schema.repoProfiles).values({ ownerId: "local", repo: "a/b", profile: { what: "", audience: "", claims: [], stage: "", limitations: [], naming: "", avoid: [] }, edits: { unreleased: ["팀 공유 모드"] }, model: "test", readmeHash: "h", createdAt: Date.now(), updatedAt: Date.now() }).run();
+    retell(ok, [{ problems: [] }]);
+    const model = vi.mocked(runLlm).getMockImplementation()!;
+    vi.mocked(runLlm).mockImplementation(async (...args) => "origin" in (args[1].schema as { properties: object }).properties ? output({ origin: STORY_ORIGIN, lesson, measured: "" }) : model(...args));
+    ctx.env.introductionEditor = undefined;
+    ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", readmeForChecks: STORY_README, readmeTruncated: false, mergedPrDetails: [{ number: 3, title: "팀 공유 모드", body: lesson, url: "https://github.com/a/b/pull/3" }] } }).run();
+    await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "threads", lang: "ko" }], introduction: true });
+    while (await processServerJob(ctx));
+    const prompt = asked("scene")[0]![1].user;
+    expect(prompt).toMatch(/Never mention[^\n]*\n- 팀 공유 모드/);
+    expect(prompt).not.toContain(lesson);
+  });
+  it("keeps a story from an English-titled change when an unrelated Korean fact is marked wrong", async () => {
+    const lesson = "02:58과 03:00에 시작하는 백업 둘을 놓쳐서 기준을 바꿨습니다.";
+    ctx.db.insert(schema.changeLedger).values({ ownerId: "local", repo: "a/b", text: "주간 통계를 이메일로 보내는 기능을 추가했습니다.", normalized: "주간 통계", disputedAt: Date.now(), firstSeenAt: Date.now(), lastSeenAt: Date.now() } as never).run();
+    storyModel({ story: { origin: "", lesson, measured: "" }, draft: STORY_PLAIN, edited: STORY_PLAIN });
+    ctx.env.introductionEditor = undefined;
+    ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", readmeForChecks: STORY_README, readmeTruncated: false, mergedPrDetails: [{ number: 3, title: "Add overlap window", body: lesson, url: "https://github.com/a/b/pull/3" }] } }).run();
+    await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "threads", lang: "ko" }], introduction: true });
+    while (await processServerJob(ctx));
+    expect(vi.mocked(runLlm).mock.calls.some(([, prompt]) => prompt.user.includes("## Story (quoted") && prompt.user.includes(lesson))).toBe(true);
+  });
 });

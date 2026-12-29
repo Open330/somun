@@ -1,3 +1,5 @@
+import { STORY_MISSING } from "./story.js";
+
 /**
  * 수치를 지우는 대신 막연한 크기 표현으로 바꾼 흔적. "40% lower"를 "dramatically lower"로 바꾸면 경고는 사라져도 근거 없는 주장은 남는다.
  */
@@ -15,8 +17,17 @@ const overflow = (issues: { rule: string; detail?: string }[]) => {
   return m ? Number(m[1]) - Number(m[2]) : undefined;
 };
 
+type Issue = { rule: string; detail?: string };
+
 export function isBetterRepair(before: { rule: string; detail?: string }[], after: { rule: string; detail?: string }[] | null, texts?: { before: string; after: string }): boolean {
   if (after === null) return false;
+  // 이야기는 권장 내용이다. 길이나 공개 금지 같은 위반을 고치려고 이야기를 뺀 보정은 받아들이고, 위반이 같으면 빠진 이야기가 줄어야 한다.
+  if ([...before, ...after].some(isStory)) {
+    const had = before.filter((i) => !isStory(i)), has = after.filter((i) => !isStory(i));
+    if (had.length && isBetterRepair(had, has, texts)) return true;
+    const lost = before.filter(isStory), still = after.filter(isStory);
+    return has.length <= had.length && has.every((i) => had.some((h) => h.rule === i.rule && h.detail === i.detail)) && still.length < lost.length && still.every((i) => lost.some((l) => l.rule === i.rule)) && (!texts || keepsVoice(before, after, texts));
+  }
   // 같은 위반만 남았지만 길이 초과가 줄었다면 진전이다. 반복 보정이 한 번에 못 줄인 길이를 이어서 줄일 수 있게 한다.
   const shorter = after.length === before.length && after.every((issue) => before.some((b) => b.rule === issue.rule)) && (overflow(after) ?? Infinity) < (overflow(before) ?? -Infinity);
   if (!shorter && after.length >= before.length) return false;
@@ -27,7 +38,19 @@ export function isBetterRepair(before: { rule: string; detail?: string }[], afte
       previous.has(issue.rule) &&
       (!grounding.has(issue.rule) || before.some((original) => original.rule === issue.rule && original.detail === issue.detail)),
   );
-  if (!fewer || !texts) return fewer;
+  return fewer && (!texts || keepsVoice(before, after, texts));
+}
+
+const isStory = (issue: { rule: string }) => issue.rule.startsWith(STORY_MISSING);
+
+/** 비평을 반영한 편집본을 쓸 것인가. 위반을 줄인 편집은 이야기를 빼도 받고, 그 밖의 편집은 이야기를 지우지 못한다. */
+export function keepsEdit(before: { rule: string }[], after: { rule: string }[]): boolean {
+  const had = before.filter((i) => !isStory(i)), has = after.filter((i) => !isStory(i));
+  if (has.length > had.length || !has.every((i) => had.some((h) => h.rule === i.rule))) return false;
+  return has.length < had.length || after.filter(isStory).every((i) => before.some((b) => b.rule === i.rule));
+}
+
+function keepsVoice(before: Issue[], after: Issue[], texts: { before: string; after: string }): boolean {
   // 사실·형식을 고치면서 원래 일관된 한국어 말투를 바꾸는 보정은 채택하지 않는다.
   const haeyo = (text: string) => /(?:아요|어요|예요|해요|돼요|줘요|봐요)[.!。！]/.test(text);
   const formal = (text: string) => /(?:습니다|입니다|합니다|됩니다)[.!。！]/.test(text);

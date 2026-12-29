@@ -17,6 +17,7 @@ import { emit, GenerationConflictError, type AppContext } from "./context.js";
 import { getSettings, styleKeyOf } from "./settings.js";
 import { getProfile, pendingProfileJob } from "./profiles.js";
 import { alreadyPublished, alreadyTold, recordHighlights } from "./ledger.js";
+import { storyRecord, type Story } from "../core/story.js";
 import { disputedFor, repoDropCount } from "./learning.js";
 import { channelResultsForJudge, hasAnnounced, lastAnnouncedAt } from "./publications.js";
 import { localeOf, say } from "./i18n.js";
@@ -150,7 +151,7 @@ function recentFeedback(ctx: AppContext, ownerId: string, limit: number, cross: 
  * 글감 창에 묶인 릴리스와, 최신 릴리스 뒤에 머지되어 아직 릴리스되지 않은 PR.
  * 초안이 창의 모든 변경을 최신 태그 하나에 몰아 "v0.8.56 adds …"라고 쓰지 않게 사실로 넘긴다.
  */
-export function windowFacts(ctx: AppContext, ownerId: string, candidateId: number, row: { title: string; repo: string } = getCandidateRow(ctx, ownerId, candidateId)): { windowReleases?: string[]; unreleasedPrTitles?: string[] } {
+export function windowFacts(ctx: AppContext, ownerId: string, candidateId: number, row: { title: string; repo: string } = getCandidateRow(ctx, ownerId, candidateId), max = 15): { windowReleases?: string[]; unreleasedPrTitles?: string[] } {
   const { title, repo } = row;
   const signals = ctx.db.select().from(schema.signals).where(and(eq(schema.signals.ownerId, ownerId), eq(schema.signals.candidateId, candidateId))).all();
   const releases = signals.filter((s) => s.kind === "release").sort((a, b) => a.occurredAt - b.occurredAt);
@@ -162,8 +163,14 @@ export function windowFacts(ctx: AppContext, ownerId: string, candidateId: numbe
   const unreleased = latestAt === undefined ? [] : signals.filter((s) => s.kind === "pr_merged" && s.occurredAt > latestAt && !housekeeping.test(s.title)).map((s) => s.title);
   return {
     ...(releases.length > 1 ? { windowReleases: releases.map((s) => String((s.payload as { tag?: string }).tag ?? s.title)) } : {}),
-    ...(unreleased.length ? { unreleasedPrTitles: unreleased.slice(0, 15) } : {}),
+    ...(unreleased.length ? { unreleasedPrTitles: unreleased.slice(0, max) } : {}),
   };
+}
+
+/** 이야기를 찾을 근거. 아직 릴리스하지 않은 PR은 이미 쓸 수 있는 기능처럼 소개되지 않게 뺀다. */
+export function storyEvidence(ctx: AppContext, ownerId: string, row: { id: number; title: string; repo: string; evidence: unknown }): Evidence {
+  const ev = row.evidence as Evidence, unreleased = new Set(windowFacts(ctx, ownerId, row.id, row, Infinity).unreleasedPrTitles);
+  return { ...ev, mergedPrDetails: ev.mergedPrDetails?.filter((pr) => !unreleased.has(pr.title) && !unreleased.has(`${pr.title} (#${pr.number})`)) };
 }
 
 /**
@@ -449,7 +456,7 @@ export function lintDraftFor(ctx: AppContext, ownerId: string, candidateId: numb
 }
 
 /** 결과 반영. 다음 단계(판단 → 채널별 초안)는 같은 트랜잭션에서 큐에 넣는다. */
-export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScope?: "readme"; kind: GenerationKind; candidateId: number; channel?: Channel; lang?: string; result: unknown; model: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; editorInstruction?: string; approvedLine?: string; promptText?: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string; requested?: boolean; deferred?: boolean }, continuation?: GenerationPlan): Applied {
+export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScope?: "readme"; story?: Story; kind: GenerationKind; candidateId: number; channel?: Channel; lang?: string; result: unknown; model: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; editorInstruction?: string; approvedLine?: string; promptText?: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string; requested?: boolean; deferred?: boolean }, continuation?: GenerationPlan): Applied {
   const c = getCandidateRow(ctx, ownerId, args.candidateId);
   const settings = getSettings(ctx, ownerId);
   const now = Date.now();
@@ -538,6 +545,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   const body = withPostLink(ctx, ownerId, c.id, written, args.editorInstruction, excerpt && !origin?.adapted ? undefined : channel); // 원문 그대로 옮긴 발췌는 문단을 바꾸지 않는다.
   const adaptedIssues = origin?.adapted ? adaptedSourceIssues(body, origin.sourceBody) : [];
   const lint = [...lintDraftFor(ctx, ownerId, c.id, channel, title, body, args.draftPurpose, { language: lang, editorInstruction: args.editorInstruction, readmeOnly: args.sourceScope === "readme", approvedLine: args.approvedLine }), ...adaptedIssues];
+  if (args.story) lint.push(...storyRecord(body, args.story));
   // Known mechanical failures must not create a new version. Human-review
   // warnings about factual scope remain visible and do not veto generation.
   const required = new Set(["length", "has_link", "preferred_link", "introduction_name_missing"]);

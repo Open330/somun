@@ -78,11 +78,13 @@ export function verifyFacts(raw: unknown, source: string, framing = source): Int
   };
   const list = (v: unknown) => (Array.isArray(v) ? v : []);
   const src = norm(source);
+  // 설치 명령에만 나오는 도구(docker compose up)는 제품이 동작하는 곳이 아니다. "docker compose에서 식단을 적으면"이 나왔다(2026-12-29).
+  const prose = norm(framing.replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, " "));
   const prerequisites = list(r.prerequisites).map((p) => p as { term?: unknown; quote?: unknown })
     .filter((p): p is { term: string; quote: string } => typeof p.term === "string" && typeof p.quote === "string")
     .map((p) => ({ term: p.term.trim(), quote: p.quote.trim() }))
     // 하드웨어·버전 요구 사항은 전제가 아니라 설치 조건이다(소개에는 쓰지 않는다).
-    .filter((p) => p.term.length >= 2 && p.term.length <= 40 && !/apple silicon|\d/i.test(p.term) && quoteInSource(p.quote, source) && norm(p.quote).includes(norm(p.term)) && src.includes(norm(p.term)) && norm(framing).includes(norm(p.term)))
+    .filter((p) => p.term.length >= 2 && p.term.length <= 40 && !/apple silicon|\d/i.test(p.term) && quoteInSource(p.quote, source) && norm(p.quote).includes(norm(p.term)) && src.includes(norm(p.term)) && prose.includes(norm(p.term)))
     .slice(0, 4);
   return {
     audience: quoted(r.audience),
@@ -126,5 +128,5 @@ export function introFactsSource(e: FactsEvidence): string {
 }
 /** 저장한 사실이 지금 원문·이름에서 뽑은 것인지 가리는 열쇠. 원문이 바뀌면 저장한 사실은 쓰지 않는다. */
 export function introFactsHash(name: string, e: FactsEvidence): string {
-  return createHash("sha256").update(name).update("\n").update(introFactsSource(e)).digest("hex").slice(0, 16);
+  return createHash("sha256").update("2\n").update(name).update("\n").update(introFactsSource(e)).digest("hex").slice(0, 16);
 }
