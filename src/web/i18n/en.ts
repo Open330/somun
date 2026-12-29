@@ -187,7 +187,7 @@ export const en: Record<string, string> = {
   "근거 확인": "Check the source",
   "저장소 자료와 대조를 마치지 못했습니다. 복사하기 전에 자료와 맞는지 직접 확인해 주세요.":
     "The check against the repository sources did not finish. Read the post against the sources before copying it.",
-  "저장소 자료에서 확인하지 못한 문장: {sentences}": "Not confirmed in the repository sources: {sentences}",
+  "저장소 자료와 맞지 않거나 다르게 읽힐 수 있는 문장: {sentences}": "May not match the repository sources, or may be misread: {sentences}",
   "초안은 연결한 본인 Claude 모델로 씁니다. 한국어 X·Threads·LinkedIn·Show GN 글은 쓴 뒤 저장소 자료와 대조해 고치므로 글을 한 번 쓸 때 최대 {n}번 호출합니다. 사용량과 요금은 본인 Anthropic 계정에 붙습니다.":
     "Drafts are written by your own connected Claude model. Korean posts for X, Threads, LinkedIn and Show GN are checked against the repository sources and corrected, so writing a post takes up to {n} calls each time. Usage and cost go to your own Anthropic account.",
   "초안은 내 컴퓨터의 Claude Code로 씁니다. 글을 한 번 쓸 때 최대 {n}번 실행하고, 사용량은 본인 Claude 계정에 붙습니다.":

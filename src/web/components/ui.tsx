@@ -207,7 +207,7 @@ export function lintDetail(l: { rule: string; detail?: string; args?: Record<str
   if (l.rule === "claims_need_review" && l.args?.phrases)
     return t("근거에서 찾지 못한 최상급·최초 주장: {phrases}. 원문에 있는 사실로 바꾸거나 빼 주세요.", { phrases: l.args.phrases });
   if (l.rule === "source_gap" && l.args?.sentences)
-    return t("저장소 자료에서 확인하지 못한 문장: {sentences}", {
+    return t("저장소 자료와 맞지 않거나 다르게 읽힐 수 있는 문장: {sentences}", {
       sentences: (recordedGaps([l]) ?? []).map((s) => `“${s}”`).join(" "),
     });
   if (l.rule === "source_unchecked") return t("저장소 자료와 대조를 마치지 못했습니다. 복사하기 전에 자료와 맞는지 직접 확인해 주세요.");

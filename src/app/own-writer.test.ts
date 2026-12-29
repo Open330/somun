@@ -639,11 +639,15 @@ it("keeps the reason a feature was added apart from the reason the tool was made
   expect(rest.at(-1)!.user).toContain("도구 전체를 만든 까닭으로 옮긴 문장");
 });
 
-it("asks every reader of a post whether a problem that is already fixed still sounds open", () => {
-  const post = { body: "처음에는 9시와 9시 1분 알림을 묶지 못했습니다." };
-  expect(ownCheckPrompt("자료", post)).toContain("이미 고친 문제를 말하면서");
-  expect(ownPickPrompt("자료", [post, post])).toContain("이미 고친 문제가 지금도 있는 것처럼 읽히는 글");
+it("holds server checks, local checks and the pick to one rule about problems that are already fixed", () => {
+  const post = { body: "처음에는 9시와 9시 1분 알림을 묶지 못했습니다." }, rule = "이미 고친 문제인데 글 어디에서도 지난 일이고 이제 된다고 하지 않아";
+  expect(ownCheckPrompt("자료", post)).toContain(rule);
+  expect(ownPickPrompt("자료", [post, post])).toContain(`${rule} 지금도 있는 문제로 읽히는 글`);
   // 로컬 워커는 따로 대조하는 호출이 없어 다시 읽을 때 함께 본다.
-  expect(ownRereadPrompt("자료", post, [], true)).toContain("이미 고친 문제가 지금도 있는 것처럼 읽히거나");
-  expect(ownRereadPrompt("자료", post)).not.toContain("이미 고친 문제가 지금도 있는 것처럼 읽히거나");
+  expect(ownRereadPrompt("자료", post, [], true)).toContain(rule);
+  expect(ownRereadPrompt("자료", post)).not.toContain(rule);
+  // 근거가 있는 문장도 짚으므로, 대조의 첫 지시가 근거 없는 문장으로만 좁히지 않는다.
+  expect(OWN_CHECK_SYSTEM).toContain("자료와 다르게 읽히는 문장");
+  // LinkedIn은 해결을 뒤 문단에서 말한다. 같은 문단에 쓰라는 요구는 문단이 둘인 글에만 있다.
+  expect(OWN_WRITER_SYSTEM).toContain("문단이 둘뿐인 짧은 글이면 같은 문단에서");
 });
