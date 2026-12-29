@@ -937,3 +937,35 @@ it.each([
   expect(await storyDraft()).toEqual([STORY_PLAIN]);
   expect(vi.mocked(runLlm).mock.calls.some(([, prompt]) => prompt.user.includes("## Story (quoted"))).toBe(false);
 });
+
+it("keeps the quoted change under review after edits, and leaves other drafts' confirmations alone", async () => {
+  const pr = { number: 11, title: "겹침", body: "02:58과 03:00에 시작하는 백업 둘을 놓쳐서 --within 옵션을 넣었습니다. 설정이 활성화된 경우에만 동작합니다.", url: "https://github.com/a/b/pull/11" };
+  const lesson = "02:58과 03:00에 시작하는 백업 둘을 놓쳐서 --within 옵션을 넣었습니다.";
+  storyModel({ story: { origin: "", lesson, measured: "" }, draft: `b는 crontab을 읽어 겹치는 작업을 보여 줍니다. ${lesson}\n\nhttps://github.com/a/b`, edited: STORY_PLAIN });
+  ctx.env.introductionEditor = undefined;
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", readmeForChecks: "# b\n\nb는 crontab을 읽어 겹치는 작업을 보여 줍니다.", readmeTruncated: false, mergedPrDetails: [pr] } }).run();
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true });
+  while (await processServerJob(ctx));
+  const kinds = async () => (await (await app.request(`/api/candidates/${cid}`, { headers })).json()).drafts[0].conditionReview.sources.map((s: { ref: string }) => s.ref);
+  expect(await kinds()).toContain("#11 겹침");
+  const saved = ctx.db.select().from(schema.drafts).get()!;
+  await app.request(`/api/drafts/${saved.id}`, { method: "PATCH", headers, body: JSON.stringify({ body: `${saved.body} ` , markCopied: false }) });
+  // 글감의 이야기가 다른 것으로 바뀌어도 이 초안이 인용한 PR은 남는다.
+  const row = ctx.db.select().from(schema.candidates).get()!;
+  ctx.db.update(schema.candidates).set({ evidence: { ...row.evidence, story: { hash: "other", story: {} } } }).run();
+  expect(await kinds()).toContain("#11 겹침");
+});
+
+it("does not look for a story in changes merged after the latest release", async () => {
+  storyModel({ story: { origin: "", lesson: "", measured: "" }, draft: STORY_PLAIN, edited: STORY_PLAIN });
+  const sourceId = Number(ctx.db.insert(schema.sources).values({ ownerId: "local", kind: "github", targets: ["a/b"], enabled: true }).run().lastInsertRowid);
+  const signal = (kind: "release" | "pr_merged", title: string, occurredAt: number) => ctx.db.insert(schema.signals).values({ ownerId: "local", candidateId: cid, kind, repo: "a/b", title, sourceId, ref: title, payload: {}, occurredAt }).run();
+  signal("release", "a/b v1", 10); signal("pr_merged", "Old", 5); signal("pr_merged", "New", 20);
+  const details = ["Old", "New"].map((title, i) => ({ number: i + 1, title, body: `${title} body text`, url: "https://github.com/a/b" }));
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", readmeForChecks: STORY_README, readmeTruncated: false, mergedPrDetails: details } }).run();
+  await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true });
+  while (await processServerJob(ctx));
+  const asked = vi.mocked(runLlm).mock.calls.find(([, prompt]) => "origin" in (prompt.schema as { properties: object }).properties)![1].user;
+  expect(asked).toContain("Old body text");
+  expect(asked).not.toContain("New body text");
+});

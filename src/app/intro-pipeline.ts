@@ -2,7 +2,9 @@ import { and, eq } from "drizzle-orm";
 import { readmeBased } from "../core/condition-review.js";
 import { framingText, FACTS_SCHEMA, FACTS_SYSTEM, factsPrompt, introFactsHash, introFactsSource, verifyFacts, type IntroFacts } from "../core/intro-facts.js";
 import { blogHost } from "../shared/blog.js";
-import { STORY_SCHEMA, STORY_SYSTEM, storyHash, storyPrompt, storySource, verifyStory, type Story } from "../core/story.js";
+import { disputedFor } from "./learning.js";
+import { storyEvidence } from "./pipeline.js";
+import { allowedStory, STORY_SCHEMA, STORY_SYSTEM, storyHash, storyPrompt, storySource, verifyStory, type Story } from "../core/story.js";
 import { draftLintFacts } from "../core/lint.js";
 import { draftPurposeOf, instructionOf } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
@@ -68,9 +70,12 @@ export function storyEligible(ctx: AppContext, ownerId: string, job: Job): boole
 export async function introStory(ctx: AppContext, ownerId: string, job: Job, call: Call): Promise<Story> {
   const row = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, job.candidateId), eq(schema.candidates.ownerId, ownerId))).get();
   if (!row) return {};
-  const ev = row.evidence as Evidence;
+  const ev = storyEvidence(ctx, ownerId, row);
   const hash = storyHash(ev);
-  if (ev.story?.hash === hash) return ev.story.story;
+  const profile = getProfile(ctx, ownerId, row.repo)?.profile;
+  // 금지 목록은 원문과 따로 바뀌므로 저장한 이야기에도 매번 적용한다.
+  const allowed = (story: Story) => allowedStory(story, { terms: [...(profile?.unreleased ?? []), ...(profile?.avoid ?? [])], disputed: disputedFor(ctx, ownerId, row.repo) });
+  if (ev.story?.hash === hash) return allowed(ev.story.story);
   const source = storySource(ev);
   const r = await call(storyPrompt(row.repo.split("/").at(-1)!, source), JSON.stringify(STORY_SCHEMA), STORY_SYSTEM);
   const story = verifyStory(r.json, source, ev.description);
@@ -78,5 +83,5 @@ export async function introStory(ctx: AppContext, ownerId: string, job: Job, cal
   ctx.db.update(schema.candidates).set({ evidence: { ...(fresh?.evidence as Evidence), story: { hash, story } } as Record<string, unknown> }).where(eq(schema.candidates.id, row.id)).run();
   emit(ctx, ownerId, { resource: "candidates", id: row.id });
   ctx.log.info({ jobId: job.id, found: Object.keys(story) }, "introduction story");
-  return story;
+  return allowed(story);
 }

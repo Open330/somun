@@ -3,7 +3,7 @@ import type { SourceExcerptOrigin } from "../shared/types.js";
 import { and, eq } from "drizzle-orm";
 import { channelSpec, draftChannelSpec, lengthInstruction, submittedTitle, type Channel, type CustomChannel } from "../core/channels.js";
 import { requestsQuestion, type LintResult } from "../core/lint.js";
-import { missingStory, type Story } from "../core/story.js";
+import { missingStory, STORY_MISSING, type Story } from "../core/story.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { approvedPrefixEnd } from "../core/text-match.js";
 import { prepareIntroduction } from "../core/introduction-edit.js";
@@ -53,7 +53,7 @@ export function draftIssues(ctx: AppContext, ownerId: string, job: DraftJob, jso
   const issues = lintDraftFor(ctx, ownerId, job.candidateId, channel, d.title, d.body, purpose, { language: job.lang, editorInstruction: instructionOf(job.user, job), approvedLine: job.approvedLine }).filter((l) => !l.ok && REPAIRABLE.has(l.rule) && !(verbatim && HUMAN_VOICE_RULES.has(l.rule)));
   if (job.sourceExcerpt?.adapted) issues.push(...adaptedSourceIssues(d.body, (json as { sourceBody: string }).sourceBody));
   // 인용한 이야기가 본문에서 빠지면 다시 쓰게 하고, 뒤의 편집이 지우면 그 편집을 버린다. 화면에 보이는 경고는 아니다.
-  if (job.story) issues.push(...missingStory(d.body, job.story, channel).map((kind) => ({ rule: "story_missing", ok: false, detail: `The Story section's quote is not told in the body. Add it in the draft's language: "${job.story![kind]}"` })));
+  if (job.story) issues.push(...missingStory(d.body, job.story, channel, draftChannelSpec(channelSpec(channel, settings.customChannels), purpose, job.lang).maxSentences).map((kind) => ({ rule: `${STORY_MISSING}${kind}`, ok: false, detail: `The Story section's quote is not told in the body. Add it in the draft's language: "${job.story![kind]}"` })));
   // A pending editing step, not an automatically detected semantic defect.
   // Never let this signal mask an existing repairable violation in comparison.
   if (introductionEdit && job.sourceExcerpt?.adapted && !issues.length) issues.push({ rule: "introduction_edit", ok: false, detail: "Edit the introduction once against its selected source." });

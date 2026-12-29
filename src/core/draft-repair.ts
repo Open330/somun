@@ -1,3 +1,5 @@
+import { STORY_MISSING } from "./story.js";
+
 /**
  * 수치를 지우는 대신 막연한 크기 표현으로 바꾼 흔적. "40% lower"를 "dramatically lower"로 바꾸면 경고는 사라져도 근거 없는 주장은 남는다.
  */
@@ -17,6 +19,14 @@ const overflow = (issues: { rule: string; detail?: string }[]) => {
 
 export function isBetterRepair(before: { rule: string; detail?: string }[], after: { rule: string; detail?: string }[] | null, texts?: { before: string; after: string }): boolean {
   if (after === null) return false;
+  // 이야기는 권장 내용이다. 길이나 공개 금지 같은 위반을 고치려고 이야기를 뺀 보정은 받아들이고, 위반이 같으면 빠진 이야기가 줄어야 한다.
+  const story = (issue: { rule: string }) => issue.rule.startsWith(STORY_MISSING);
+  if ([...before, ...after].some(story)) {
+    const had = before.filter((i) => !story(i)), has = after.filter((i) => !story(i));
+    if (had.length && isBetterRepair(had, has, texts)) return true;
+    const lost = before.filter(story), still = after.filter(story);
+    return has.length <= had.length && has.every((i) => had.some((h) => h.rule === i.rule && h.detail === i.detail)) && still.length < lost.length && still.every((i) => lost.some((l) => l.rule === i.rule));
+  }
   // 같은 위반만 남았지만 길이 초과가 줄었다면 진전이다. 반복 보정이 한 번에 못 줄인 길이를 이어서 줄일 수 있게 한다.
   const shorter = after.length === before.length && after.every((issue) => before.some((b) => b.rule === issue.rule)) && (overflow(after) ?? Infinity) < (overflow(before) ?? -Infinity);
   if (!shorter && after.length >= before.length) return false;

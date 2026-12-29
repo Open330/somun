@@ -82,7 +82,12 @@ function grams(text: string): Set<string> {
 }
 
 const numbers = (text: string) => new Set(text.match(/\d+(?:[.:,]\d+)*/g) ?? []);
-const hangul = (text: string) => /[가-힣]/.test(text);
+/** 한국어 글인가. 영어 글 속 제품 이름 한 낱말은 한국어로 보지 않는다. */
+const hangul = (text: string) => (text.match(/[가-힣]/g)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0) / 3;
+const COMMON = new Set("about after again because been before being could does doing done each every from have into just made make more most only other over project shows some such than that their them then there these they this those tool under used using very were what when where which while will with would your".split(" "));
+/** 영어는 글자 조각이 아무 글과도 겹쳐서 낱말로 본다. 앞 다섯 글자만 봐서 활용을 묶는다. */
+const words = (text: string) => new Set((normalizeForMatch(text).match(/[a-z]{4,}/g) ?? []).filter((w) => !COMMON.has(w)).map((w) => w.slice(0, 5)));
+const share = (want: Set<string>, have: Set<string>) => [...want].filter((x) => have.has(x)).length / want.size;
 const TOLD = 0.35;
 
 /**
@@ -90,26 +95,53 @@ const TOLD = 0.35;
  * 언어가 다르면 글자로 비교할 수 없어 숫자만 보고, 숫자도 없으면 undefined(알 수 없음)다.
  */
 export function tells(body: string, quote: string): boolean | undefined {
-  const own = numbers(quote), said = numbers(body);
-  if (hangul(body) !== hangul(quote)) return own.size ? [...own].some((n) => said.has(n)) : undefined;
-  const want = grams(quote), have = grams(body);
-  return want.size > 0 && [...want].filter((g) => have.has(g)).length / want.size >= TOLD;
+  body = body.replace(/https?:\/\/\S+/g, " ");
+  if (hangul(body) !== hangul(quote)) {
+    const own = numbers(quote), said = numbers(body);
+    return own.size ? [...own].some((n) => said.has(n)) : undefined;
+  }
+  const pick = hangul(quote) ? grams : words, want = pick(quote);
+  return want.size ? share(want, pick(body)) >= TOLD : undefined;
 }
 
-/** 짧은 X는 하나, 나머지 채널은 찾은 것을 모두 담는다. */
-export function missingStory(body: string, story: Story, channel: string): StoryKind[] {
+/** X는 하나, 나머지 채널은 찾은 것을 모두 담는다. 첫 문장을 뺀 문장 수가 모자라면 그만큼만 요구한다. */
+export function missingStory(body: string, story: Story, channel: string, maxSentences?: number): StoryKind[] {
   const known = STORY_KINDS.filter((kind) => story[kind]).map((kind) => ({ kind, told: tells(body, story[kind]!) }));
-  const missing = known.filter((k) => k.told === false).map((k) => k.kind);
-  return channel === "x" ? (known.some((k) => k.told !== false) ? [] : missing.slice(0, 1)) : missing;
+  const need = Math.min(channel === "x" ? 1 : known.length, maxSentences === undefined ? Infinity : Math.max(0, maxSentences - 1));
+  const told = known.filter((k) => k.told !== false).length;
+  return known.filter((k) => k.told === false).map((k) => k.kind).slice(0, Math.max(0, need - told));
 }
+
+/** 프로필이 공개하지 않거나 쓰지 말라고 한 말, 작성자가 틀렸다고 표시한 내용이 든 인용을 뺀다. */
+export function allowedStory(story: Story, block: { terms?: string[]; disputed?: string[] }): Story {
+  const terms = (block.terms ?? []).map((t) => normalizeForMatch(t).trim()).filter(Boolean);
+  return Object.fromEntries(Object.entries(story).filter(([, quote]) => {
+    const text = normalizeForMatch(quote);
+    return !terms.some((t) => text.includes(t)) && !(block.disputed ?? []).some((d) => tells(quote, d) === true || tells(d, quote) === true);
+  }));
+}
+
+/** 이 초안이 쓴 인용을 초안의 점검 기록에 남긴다. 글감의 이야기가 나중에 바뀌어도 확인할 원문은 그대로다. */
+export const STORY_RECORD = "story_quotes";
+export function storyRecord(body: string, story: Story): { rule: string; ok: true; args: { quotes: string } }[] {
+  const quotes = STORY_KINDS.flatMap((kind) => story[kind] && tells(body, story[kind]) !== false ? [story[kind]] : []);
+  return quotes.length ? [{ rule: STORY_RECORD, ok: true, args: { quotes: JSON.stringify(quotes) } }] : [];
+}
+export function recordedQuotes(lint: { rule: string; args?: Record<string, unknown> }[]): string[] {
+  const raw = lint.find((l) => l.rule === STORY_RECORD)?.args?.quotes;
+  return typeof raw === "string" ? JSON.parse(raw) as string[] : [];
+}
+
+/** 보정 단계에서만 쓰는 규칙 이름의 앞부분. 어떤 이야기가 빠졌는지까지 이름에 담는다. */
+export const STORY_MISSING = "story_missing_";
 
 const LABEL: Record<StoryKind, string> = { origin: "Why it exists", lesson: "What was learned while building it", measured: "Measured result" };
 
 const PLACE = (channel: string): string => channel === "x"
   ? "After the first sentence, add ONE sentence that tells the first item above that fits the length limit. Shorten the first sentence if both do not fit."
   : channel === "threads"
-    ? "After the first sentence, tell every item above in one short sentence each, as its own short paragraph. This replaces the one-or-two-sentence shape; the channel's sentence and character limits still apply."
-    : "After the opening, tell every item above in one or two short paragraphs of their own, before any install path and the link. This replaces any limit on the number of supporting points; the channel's character limits still apply.";
+    ? "After the first sentence, tell every item above in one short sentence each, as its own short paragraph. This replaces the one-or-two-sentence shape. The channel's sentence and character limits still apply; leave out the last items that do not fit."
+    : "After the opening, tell every item above in one or two short paragraphs of their own, before any install path and the link. This replaces any limit on the number of supporting points. The channel's sentence and character limits still apply; leave out the last items that do not fit.";
 
 /** 초안 요청에 덧붙이는 이야기. 이야기가 없으면 "". */
 export function storyBlock(story: Story, channel: string): string {

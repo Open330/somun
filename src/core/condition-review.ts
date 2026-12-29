@@ -15,13 +15,14 @@ export function reviewConditionParagraphs(text: string): string[] {
  * 첫 소개 초안이 실제로 근거로 쓰는 자료: 홈페이지·README·프로필 한계. 릴리스 노트와 PR은 이야기로 인용한 것만 소개 초안에 넘기므로 그것만 확인 대상이다.
  * Tend 운영 초안은 확인할 원문이 29개(PR 20)였다(2026-11-12).
  */
-export function introductionEvidence<T extends EvidenceLike>(e: T): T {
-  // 소개에 넣은 이야기(core/story)를 인용한 릴리스·PR은 이 글의 근거다. README에도 같은 문장이 있으면 README만 본다.
+export function introductionEvidence<T extends EvidenceLike>(e: T, quotes: string[] = []): T {
+  // 초안에 쓴 이야기(core/story)를 인용한 릴리스·PR은 이 글의 근거다. README에도 같은 문장이 있으면 README만 본다.
   const readme = [e.readmeForChecks, e.readmeExcerpt].find((text) => text?.trim()) ?? "";
-  const quotes = Object.values(e.story?.story ?? {}).filter((quote) => !quoteInSource(quote, readme));
-  const quoted = (text: string) => quotes.some((quote) => quoteInSource(quote, text));
-  const releases = (e.windowReleaseNotes ?? []).filter((r) => quoted(r.notes)), prs = (e.mergedPrDetails ?? []).filter((pr) => quoted(pr.body));
-  return { ...e, windowReleaseNotes: releases.length ? releases : undefined, releaseNotes: !releases.length && e.releaseNotes && quoted(e.releaseNotes) ? e.releaseNotes : undefined, mergedPrDetails: prs.length ? prs : undefined };
+  const outside = quotes.filter((quote) => !quoteInSource(quote, readme));
+  const quoted = (text: string) => outside.some((quote) => quoteInSource(quote, text));
+  const releases = (e.windowReleaseNotes ?? []).filter((r) => quoted(r.notes)), prs = (e.mergedPrDetails ?? []).filter((pr) => quoted(`${pr.title}\n${pr.body}`));
+  const latest = e.releaseNotes && outside.some((quote) => quoteInSource(quote, e.releaseNotes!) && !releases.some((r) => quoteInSource(quote, r.notes)));
+  return { ...e, windowReleaseNotes: releases.length ? releases : undefined, releaseNotes: latest ? e.releaseNotes : undefined, mergedPrDetails: prs.length ? prs : undefined };
 }
 
 /** README가 있어야 소개 초안이 README를 근거로 쓴다. 없으면 PR·릴리스가 근거이므로 그 조건도 확인 대상이다. */
