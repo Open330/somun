@@ -1084,6 +1084,14 @@ export const en: Record<string, string> = {
   "v{version} 이전 판을 보고 있습니다.": "Viewing earlier version v{version}.",
   "이 판으로 수정 시작": "Start editing from this version",
   "현재 판으로": "Back to current version",
+  "글의 근거와 판단": "Sources and verdict",
+  "본인 Claude로 쓰고, 사용량도 본인 몫입니다.": "Written with your own Claude; the usage is yours.",
+  "한마디 보태기": "Add a remark",
+  "글 끝에 붙일 한마디": "Your remark, added at the end",
+  "예: 저도 매주 손으로 옮겨 적고 있었습니다.": "e.g. I had been copying it by hand every week.",
+  "적은 그대로 붙입니다. 앞의 글은 바꾸지 않고, 저장하기 전에 바뀐 부분을 보여 줍니다.":
+    "Added exactly as you write it. The rest stays as is, and you see the difference before saving.",
+  "붙여서 보기": "Add and preview",
   "초안 제목": "Draft title",
   "초안 본문": "Draft body",
   "바뀐 부분. 복사하면 이 글이 내 문체 예시가 되고, 바꾼 이유는 문체 규칙 제안으로 돌아옵니다.":

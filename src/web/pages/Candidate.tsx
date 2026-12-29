@@ -66,6 +66,7 @@ export default function Candidate() {
   const [busy, setBusy] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState(false);
   const [profileUnsaved, setProfileUnsaved] = useState(false);
+  const [whyOpen, setWhyOpen] = useState(false);
   // 초안은 주소의 ?draft만 바뀌어도 사라지고, 프로필 칸은 글감을 옮길 때 사라진다.
   const leaveNotice = useUnsavedGuard(unsaved || profileUnsaved, unsaved);
   const [generationNotice, showGenerationNotice] = useState<{ text: string; error?: boolean; channels?: boolean; plain?: boolean } | null>(
@@ -284,9 +285,6 @@ export default function Candidate() {
             : t("점수와 관계없이, 알릴 만한 변경을 찾지 못해 초안을 쓰지 않았습니다.")}
         </p>
       )}
-      {lowScoreDraft && (
-        <p className="small muted">{t("추천 기준보다 점수가 낮은 글감입니다. 초안을 올리기 전에 판단 이유를 확인해 보세요.")}</p>
-      )}
     </div>
   );
 
@@ -411,6 +409,9 @@ export default function Candidate() {
         </div>
         {angle && <p className={hasDraft ? "angle is-brief" : "angle"}>{angle}</p>}
         {!hasDraft && judgeDetails}
+        {lowScoreDraft && (
+          <p className="small muted">{t("추천 기준보다 점수가 낮은 글감입니다. 초안을 올리기 전에 판단 이유를 확인해 보세요.")}</p>
+        )}
       </div>
 
       {settingsError && (
@@ -427,7 +428,7 @@ export default function Candidate() {
       )}
       <SharedModelNotice block={block} />
       {settings && usesOwnClaude(settings.llm) && c.status !== "dropped" && (
-        <OwnModelNotice provider={settings.llm.provider === "anthropic" ? "anthropic" : "local-agent"} />
+        <OwnModelNotice compact provider={settings.llm.provider === "anthropic" ? "anthropic" : "local-agent"} />
       )}
       {generationNotice && (
         <div
@@ -580,229 +581,241 @@ export default function Candidate() {
         </section>
 
         <aside className="cand-side">
-          {!isBlog && (
-            <details className="context-details">
-              <summary>{t("프로젝트 배경과 문체 참고")}</summary>
-              {/* 글감이 바뀌면 새로 연다. 적던 내용이 다른 저장소로 저장되거나, 버리고 옮긴 뒤에 남지 않게 한다. */}
-              <ProfileBlock
-                key={`${cid}:${c.repo}`}
-                repo={c.repo}
-                view={profile}
-                blocked={blocked}
-                showToast={tell}
-                onDirty={setProfileUnsaved}
-              />
-            </details>
-          )}
-          <section className="side-block">
-            <h2>{isBlog ? t("글의 요점") : t("무엇이 달라졌나")}</h2>
-            {e.highlights?.length ? (
-              <ul className="hl check">
-                {e.highlights.map((h, i) => (
-                  <li key={i}>{h}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="small muted m-0">
-                {stage.busy
-                  ? t("다이제스트를 만드는 중입니다.")
-                  : e.highlightsAt && e.unverifiedHighlights?.length
-                    ? t("찾은 내용의 수치를 원자료에서 확인하지 못했습니다.")
-                    : e.highlightsAt
-                      ? isBlog
-                        ? t("글을 정리했지만 알릴 만한 요점을 찾지 못했습니다.")
-                        : t("자료를 정리했지만 알릴 만한 변경을 찾지 못했습니다.")
-                      : isBlog
-                        ? t("초안 쓰기를 누르면 글의 요점을 먼저 정리합니다.")
-                        : t("초안 쓰기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.")}
-              </p>
-            )}
-            {e.unverifiedHighlights?.length ? (
-              <details className="raw">
-                <summary>{t("원자료에서 확인하지 못해 뺀 요약 {n}개", { n: e.unverifiedHighlights.length })}</summary>
-                <p className="tiny muted">
-                  {t("요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다.")}
-                  {/* 발행하거나 보관한 글감은 새로 가져온 내용으로 갱신되지 않는다. */}
-                  {!["dropped", "published"].includes(c.status) &&
-                    ` ${t("맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적고 새 변경을 가져온 뒤 다시 분석해 주세요.")}`}
-                </p>
-                <ul className="hl small">
-                  {e.unverifiedHighlights.map((h, i) => (
-                    <li key={i}>
-                      {h.text} <span className="badge warn">{h.numbers.join(", ")}</span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ) : null}
-            {e.ompSummary && (
-              <details className="raw">
-                <summary>{t("에이전트 세션 요약")}</summary>
-                <pre className="evidence">{e.ompSummary}</pre>
+          {/* 초안이 있으면 글과 복사가 먼저다. 적던 프로필이 가려지지 않게 저장 전에는 닫지 않는다. */}
+          <details
+            className="cand-why"
+            open={!hasDraft || profileUnsaved || whyOpen}
+            onToggle={(ev) => hasDraft && setWhyOpen(ev.currentTarget.open)}
+          >
+            <summary onClick={(ev) => profileUnsaved && ev.preventDefault()}>{t("글의 근거와 판단")}</summary>
+            {!isBlog && (
+              <details className="context-details">
+                <summary>{t("프로젝트 배경과 문체 참고")}</summary>
+                {/* 글감이 바뀌면 새로 연다. 적던 내용이 다른 저장소로 저장되거나, 버리고 옮긴 뒤에 남지 않게 한다. */}
+                <ProfileBlock
+                  key={`${cid}:${c.repo}`}
+                  repo={c.repo}
+                  view={profile}
+                  blocked={blocked}
+                  showToast={tell}
+                  onDirty={setProfileUnsaved}
+                />
               </details>
             )}
-            {told.length > 0 && (
-              <details className="raw">
-                <summary>
-                  {t("이 저장소에서 이미 다룬 변경 {n}개 · 발행 {published}개", {
-                    n: told.length,
-                    published: told.filter((x) => x.publishedAt).length,
-                  })}
-                </summary>
-                <ul className="hl small told">
-                  {told.map((x, i) => (
-                    <li key={i} className={x.publishedAt ? "pub" : ""}>
-                      {x.text}
-                      {x.publishedAt && <span className="badge ok ml-6">{t("{channel} 발행", { channel: x.publishedChannel ?? "" })}</span>}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </section>
-
-          {(!isBlog || Boolean(e.limitations?.length)) && (
             <section className="side-block">
-              {!isBlog && (
-                <>
-                  <h2>{t("사실")}</h2>
-                  <dl className="kv">
-                    {e.stars !== undefined && (
-                      <>
-                        <dt>{t("스타")}</dt>
-                        <dd>{e.stars}</dd>
-                      </>
-                    )}
-                    {e.forks !== undefined && (
-                      <>
-                        <dt>{t("포크")}</dt>
-                        <dd>{e.forks}</dd>
-                      </>
-                    )}
-                    {e.commitCount !== undefined && (
-                      <>
-                        <dt>{t("커밋")}</dt>
-                        <dd>{e.commitCount}</dd>
-                      </>
-                    )}
-                    {e.releaseCount !== undefined && (
-                      <>
-                        <dt>{t("릴리스")}</dt>
-                        <dd>
-                          {e.releaseCount}
-                          {e.version ? ` · ${t("최신")} ${e.version}` : ""}
-                        </dd>
-                      </>
-                    )}
-                    {e.firstReleaseAt && (
-                      <>
-                        <dt>{t("첫 릴리스")}</dt>
-                        <dd>{e.firstReleaseAt}</dd>
-                      </>
-                    )}
-                    {e.npmPackage && (
-                      <>
-                        <dt>npm</dt>
-                        <dd>
-                          {e.npmPackage} · {e.npmMonthlyDownloads}/{t("월")}
-                        </dd>
-                      </>
-                    )}
-                    {(e.language || e.license) && (
-                      <>
-                        <dt>{t("언어 · 라이선스")}</dt>
-                        <dd>{[e.language, e.license].filter(Boolean).join(" · ")}</dd>
-                      </>
-                    )}
-                    {e.milestones?.length ? (
-                      <>
-                        <dt>{t("이번 창 임계")}</dt>
-                        <dd>{e.milestones.map((m) => `${m.metric === "stars" ? t("스타") : t("다운로드")} ${m.threshold}`).join(" · ")}</dd>
-                      </>
-                    ) : null}
-                    <dt>{t("데모")}</dt>
-                    <dd className={e.demoAsset ? "" : "muted"}>
-                      {e.demoAsset ? e.demoAsset.split("/").pop() : t("없음 (올리기 전 GIF나 스크린샷을 준비하세요)")}
-                    </dd>
-                  </dl>
-                </>
-              )}
-              <h2 className="limits-head">{t("한계")}</h2>
-              {e.limitations?.length ? (
-                e.limitations.map((l, i) => (
-                  <div key={i} className="callout">
-                    {l}
-                  </div>
-                ))
+              <h2>{isBlog ? t("글의 요점") : t("무엇이 달라졌나")}</h2>
+              {e.highlights?.length ? (
+                <ul className="hl check">
+                  {e.highlights.map((h, i) => (
+                    <li key={i}>{h}</li>
+                  ))}
+                </ul>
               ) : (
-                <div className="callout muted-box">
-                  {t(
-                    "README에 명시된 한계가 없습니다. 릴리스 노트의 요구 사항(OS·런타임 버전 등)과 알려진 제약을 게시 전에 직접 확인하세요.",
-                  )}
-                </div>
-              )}
-            </section>
-          )}
-
-          {!isBlog && <LaunchCheckBlock cid={cid} homepage={e.homepage} />}
-
-          {j && (
-            <section className="side-block">
-              <h2>{t("판단 이유")}</h2>
-              {hasDraft && judgeDetails}
-              {j.purpose === "introduction" && (
-                <p className="small muted">
-                  {t(
-                    "아직 어느 채널에도 게시한 기록이 없는 프로젝트라, 이번 변경의 크기가 아니라 프로젝트를 소개할 만한지로 판단했습니다. 숫자·배운 점 점수는 결정에 쓰지 않았습니다.",
-                  )}
+                <p className="small muted m-0">
+                  {stage.busy
+                    ? t("다이제스트를 만드는 중입니다.")
+                    : e.highlightsAt && e.unverifiedHighlights?.length
+                      ? t("찾은 내용의 수치를 원자료에서 확인하지 못했습니다.")
+                      : e.highlightsAt
+                        ? isBlog
+                          ? t("글을 정리했지만 알릴 만한 요점을 찾지 못했습니다.")
+                          : t("자료를 정리했지만 알릴 만한 변경을 찾지 못했습니다.")
+                        : isBlog
+                          ? t("초안 쓰기를 누르면 글의 요점을 먼저 정리합니다.")
+                          : t("초안 쓰기를 누르면 이 글감의 변경 내용을 먼저 정리합니다.")}
                 </p>
               )}
-              <p className="small reasoning">{reasoning}</p>
-              <div className="meta-line">
-                <code>{j.model.split("@")[0].replace("gemini/", "")}</code>
-                <span>{fmtDate(j.createdAt)}</span>
-              </div>
+              {e.unverifiedHighlights?.length ? (
+                <details className="raw">
+                  <summary>{t("원자료에서 확인하지 못해 뺀 요약 {n}개", { n: e.unverifiedHighlights.length })}</summary>
+                  <p className="tiny muted">
+                    {t("요약에 원자료에 없는 수치가 있어 판단과 초안에 넘기지 않았습니다.")}
+                    {/* 발행하거나 보관한 글감은 새로 가져온 내용으로 갱신되지 않는다. */}
+                    {!["dropped", "published"].includes(c.status) &&
+                      ` ${t("맞는 내용이면 원자료(릴리스 노트 등)에 수치를 적고 새 변경을 가져온 뒤 다시 분석해 주세요.")}`}
+                  </p>
+                  <ul className="hl small">
+                    {e.unverifiedHighlights.map((h, i) => (
+                      <li key={i}>
+                        {h.text} <span className="badge warn">{h.numbers.join(", ")}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+              {e.ompSummary && (
+                <details className="raw">
+                  <summary>{t("에이전트 세션 요약")}</summary>
+                  <pre className="evidence">{e.ompSummary}</pre>
+                </details>
+              )}
+              {told.length > 0 && (
+                <details className="raw">
+                  <summary>
+                    {t("이 저장소에서 이미 다룬 변경 {n}개 · 발행 {published}개", {
+                      n: told.length,
+                      published: told.filter((x) => x.publishedAt).length,
+                    })}
+                  </summary>
+                  <ul className="hl small told">
+                    {told.map((x, i) => (
+                      <li key={i} className={x.publishedAt ? "pub" : ""}>
+                        {x.text}
+                        {x.publishedAt && (
+                          <span className="badge ok ml-6">{t("{channel} 발행", { channel: x.publishedChannel ?? "" })}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </section>
-          )}
 
-          <section className="side-block">
-            <details className="raw">
-              <summary>{isBlog ? t("원자료 · 피드에서 가져온 글") : t("원자료 · 릴리스 노트, 머지된 PR, 커밋 제목")}</summary>
-              <div className="source-evidence">
-                {e.releaseNotes && (
-                  <section>
-                    <h3>{isBlog ? t("블로그 글") : t("릴리스 노트")}</h3>
-                    <div className="source-notes">{e.releaseNotes}</div>
-                  </section>
+            {(!isBlog || Boolean(e.limitations?.length)) && (
+              <section className="side-block">
+                {!isBlog && (
+                  <>
+                    <h2>{t("사실")}</h2>
+                    <dl className="kv">
+                      {e.stars !== undefined && (
+                        <>
+                          <dt>{t("스타")}</dt>
+                          <dd>{e.stars}</dd>
+                        </>
+                      )}
+                      {e.forks !== undefined && (
+                        <>
+                          <dt>{t("포크")}</dt>
+                          <dd>{e.forks}</dd>
+                        </>
+                      )}
+                      {e.commitCount !== undefined && (
+                        <>
+                          <dt>{t("커밋")}</dt>
+                          <dd>{e.commitCount}</dd>
+                        </>
+                      )}
+                      {e.releaseCount !== undefined && (
+                        <>
+                          <dt>{t("릴리스")}</dt>
+                          <dd>
+                            {e.releaseCount}
+                            {e.version ? ` · ${t("최신")} ${e.version}` : ""}
+                          </dd>
+                        </>
+                      )}
+                      {e.firstReleaseAt && (
+                        <>
+                          <dt>{t("첫 릴리스")}</dt>
+                          <dd>{e.firstReleaseAt}</dd>
+                        </>
+                      )}
+                      {e.npmPackage && (
+                        <>
+                          <dt>npm</dt>
+                          <dd>
+                            {e.npmPackage} · {e.npmMonthlyDownloads}/{t("월")}
+                          </dd>
+                        </>
+                      )}
+                      {(e.language || e.license) && (
+                        <>
+                          <dt>{t("언어 · 라이선스")}</dt>
+                          <dd>{[e.language, e.license].filter(Boolean).join(" · ")}</dd>
+                        </>
+                      )}
+                      {e.milestones?.length ? (
+                        <>
+                          <dt>{t("이번 창 임계")}</dt>
+                          <dd>
+                            {e.milestones.map((m) => `${m.metric === "stars" ? t("스타") : t("다운로드")} ${m.threshold}`).join(" · ")}
+                          </dd>
+                        </>
+                      ) : null}
+                      <dt>{t("데모")}</dt>
+                      <dd className={e.demoAsset ? "" : "muted"}>
+                        {e.demoAsset ? e.demoAsset.split("/").pop() : t("없음 (올리기 전 GIF나 스크린샷을 준비하세요)")}
+                      </dd>
+                    </dl>
+                  </>
                 )}
-                {e.mergedPrTitles?.length ? (
-                  <section>
-                    <h3>
-                      {t("머지된 PR")} <span>{e.mergedPrTitles.length}</span>
-                    </h3>
-                    <ul>
-                      {e.mergedPrTitles.map((title, i) => (
-                        <li key={i}>{title}</li>
-                      ))}
-                    </ul>
-                  </section>
-                ) : null}
-                {e.commitSubjects?.length ? (
-                  <section>
-                    <h3>
-                      {t("커밋")} <span>{e.commitSubjects.length}</span>
-                    </h3>
-                    <ul>
-                      {e.commitSubjects.map((subject, i) => (
-                        <li key={i}>{subject}</li>
-                      ))}
-                    </ul>
-                  </section>
-                ) : null}
-                {!e.releaseNotes && !e.mergedPrTitles?.length && !e.commitSubjects?.length && <p className="muted">{t("(없음)")}</p>}
-              </div>
-            </details>
-          </section>
+                <h2 className="limits-head">{t("한계")}</h2>
+                {e.limitations?.length ? (
+                  e.limitations.map((l, i) => (
+                    <div key={i} className="callout">
+                      {l}
+                    </div>
+                  ))
+                ) : (
+                  <div className="callout muted-box">
+                    {t(
+                      "README에 명시된 한계가 없습니다. 릴리스 노트의 요구 사항(OS·런타임 버전 등)과 알려진 제약을 게시 전에 직접 확인하세요.",
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {!isBlog && <LaunchCheckBlock cid={cid} homepage={e.homepage} />}
+
+            {j && (
+              <section className="side-block">
+                <h2>{t("판단 이유")}</h2>
+                {hasDraft && judgeDetails}
+                {j.purpose === "introduction" && (
+                  <p className="small muted">
+                    {t(
+                      "아직 어느 채널에도 게시한 기록이 없는 프로젝트라, 이번 변경의 크기가 아니라 프로젝트를 소개할 만한지로 판단했습니다. 숫자·배운 점 점수는 결정에 쓰지 않았습니다.",
+                    )}
+                  </p>
+                )}
+                <p className="small reasoning">{reasoning}</p>
+                <div className="meta-line">
+                  <code>{j.model.split("@")[0].replace("gemini/", "")}</code>
+                  <span>{fmtDate(j.createdAt)}</span>
+                </div>
+              </section>
+            )}
+
+            <section className="side-block">
+              <details className="raw">
+                <summary>{isBlog ? t("원자료 · 피드에서 가져온 글") : t("원자료 · 릴리스 노트, 머지된 PR, 커밋 제목")}</summary>
+                <div className="source-evidence">
+                  {e.releaseNotes && (
+                    <section>
+                      <h3>{isBlog ? t("블로그 글") : t("릴리스 노트")}</h3>
+                      <div className="source-notes">{e.releaseNotes}</div>
+                    </section>
+                  )}
+                  {e.mergedPrTitles?.length ? (
+                    <section>
+                      <h3>
+                        {t("머지된 PR")} <span>{e.mergedPrTitles.length}</span>
+                      </h3>
+                      <ul>
+                        {e.mergedPrTitles.map((title, i) => (
+                          <li key={i}>{title}</li>
+                        ))}
+                      </ul>
+                    </section>
+                  ) : null}
+                  {e.commitSubjects?.length ? (
+                    <section>
+                      <h3>
+                        {t("커밋")} <span>{e.commitSubjects.length}</span>
+                      </h3>
+                      <ul>
+                        {e.commitSubjects.map((subject, i) => (
+                          <li key={i}>{subject}</li>
+                        ))}
+                      </ul>
+                    </section>
+                  ) : null}
+                  {!e.releaseNotes && !e.mergedPrTitles?.length && !e.commitSubjects?.length && <p className="muted">{t("(없음)")}</p>}
+                </div>
+              </details>
+            </section>
+          </details>
 
           {publications.length > 0 && (
             <section className="side-block">

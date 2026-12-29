@@ -221,3 +221,35 @@ it("shows a restored story in the same state as before it was archived", () => {
   expect(stage("drop")).toEqual(stage());
   expect(stage("drop").key).toBe("ask");
 });
+
+it("folds the sources and verdict once a draft is ready", () => {
+  const detail = (drafts: unknown[]) => ({
+    candidate: { ...candidate, status: "drafted" },
+    drafts,
+    judgments: [low],
+    publications: [],
+    consistency: [],
+    told: [],
+  });
+  const made = {
+    id: 1,
+    candidateId: 1,
+    channel: "x",
+    lang: "ko",
+    version: 1,
+    body: "글",
+    lint: [],
+    status: "proposed",
+    model: "m",
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  resources.set("/candidates/1", detail([]));
+  show(Candidate, "/c/1", "/c/:id");
+  const why = () => screen.getByText("글의 근거와 판단").closest("details")!;
+  expect(why().open).toBe(true);
+  set("/candidates/1", detail([made]));
+  expect(why().open).toBe(false);
+  // 낮은 점수 안내는 접힌 칸 밖에 남는다.
+  expect(screen.getByText(/추천 기준보다 점수가 낮은 글감입니다/).closest("details")).toBeNull();
+});

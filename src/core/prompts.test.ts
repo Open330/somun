@@ -549,3 +549,11 @@ describe("approved one-liner language", () => {
     }
   });
 });
+
+it("keeps a release's new features even when a later profile already lists them", () => {
+  const profile = { what: "식단 앱", audience: "혼자 쓰는 사람", claims: ["지난주 식단을 불러온다"], stage: "beta", limitations: [], naming: "mealbox", avoid: [] };
+  const p = digestPrompt({ title: "mealbox v1.4.0", type: "release", evidence: { repo: "a/mealbox", repoUrl: "https://github.com/a/mealbox", releaseNotes: "- 지난주 식단을 불러옵니다" } } as never, { profile });
+  expect(p.system).toContain("keep it even when the profile mentions it");
+  expect(p.system).toContain("because the profile or the \"Already told\" list covers it");
+  expect(p.user).toContain("what a release or PR below introduces is still a change");
+});

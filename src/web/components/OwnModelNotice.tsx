@@ -1,8 +1,15 @@
 import { OWN_WRITER_CALLS } from "@core/own-writer";
 import { t } from "../i18n";
 
-/** 본인 Claude로 글을 쓴다는 것과 사용량이 본인 몫임을 알린다. 호출 상한은 서버가 지키는 수와 같은 값을 보여 준다. */
-export function OwnModelNotice({ provider }: { provider: "anthropic" | "local-agent" }) {
+/** 본인 Claude로 글을 쓴다는 것과 사용량이 본인 몫임을 알린다. 호출 상한은 서버가 지키는 수와 같은 값을 보여 준다. 글감 화면에서는 한 줄만 보이고 나머지는 펼쳐 읽는다. */
+export function OwnModelNotice({ provider, compact }: { provider: "anthropic" | "local-agent"; compact?: boolean }) {
+  if (compact)
+    return (
+      <details className="own-model tiny muted">
+        <summary>{t("본인 Claude로 쓰고, 사용량도 본인 몫입니다.")}</summary>
+        <OwnModelNotice provider={provider} />
+      </details>
+    );
   return (
     <p className="small muted" data-own-model>
       {provider === "anthropic"
