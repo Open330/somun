@@ -151,12 +151,19 @@ export function ownIssueText(issue: { rule: string; detail?: string }, channel?:
 }
 
 /**
- * X 글을 다시 쓸 때 더 짧은 글도 함께 받는다. 한도를 넘을 때마다 다시 부르면 대조할 시간이 남지 않았다(2026-12-30 측정: 네 번 만에 110초를 넘김).
+ * 짧은 글은 문장 하나만 어색해도 그대로 올릴 수 없고, 같은 지시로 써도 글마다 다르게 나온다. 다시 쓸 때 다르게 쓴 글을 함께 받고, 자료와 대조하는 호출에서 하나를 고른다.
+ * 호출은 늘지 않는다. X는 한도를 넘을 때마다 다시 부르면 대조할 시간이 남지 않아(2026-12-30 측정: 네 번 만에 110초를 넘김) 짧은 글도 여기에 들어 있어야 한다.
  */
-export const SHORTER_ASK = "\nshorter에는 고친 글에서 덜 중요한 사실 하나와 꾸미는 말을 빼 눈에 띄게 짧게 쓴 글을 낸다. 문단과 주소 줄은 그대로 두고, 판단 기준이 되는 말은 빼지 않는다.";
-export function withShorter(schemaJson: string): string {
+export const OWN_VERSIONS = ["other", "shorter"] as const;
+export const offersVersions = (channel?: string | null): boolean => channel === "x" || channel === "threads";
+export const VERSIONS_ASK = `
+같은 답에 다르게 쓴 글 두 편을 더 낸다. 셋 다 그대로 올릴 수 있는 완성된 글이고, 주소 줄과 말끝은 같게 둔다. 판단 기준이 되는 말은 빼지 않는다.
+other에는 다른 장면으로 시작하는 글을 쓴다. 자료에 시각, 이름, 값이 적힌 일이 있으면 그 장면을 그대로 보여 준다("처음에는 같은 분만 봤습니다"가 아니라 "9시와 9시 1분에 온 알림이 따로 울렸습니다").
+shorter에는 덜 중요한 사실 하나와 꾸미는 말을 빼 세 문장으로 눈에 띄게 짧게 쓴 글을 낸다.
+옵션 이름은 문장의 말처럼 쓰지 않는다. "--gap 5m 안에 온 알림도 묶습니다"가 아니라 "5분 안에 이어진 알림도 묶습니다(--gap 5m)"처럼 뜻을 먼저 말한다.`;
+export function withVersions(schemaJson: string): string {
   const schema = JSON.parse(schemaJson) as { properties?: Record<string, unknown>; required?: string[] };
-  return JSON.stringify({ ...schema, properties: { ...schema.properties, shorter: { type: "string" } }, required: [...(schema.required ?? []), "shorter"] });
+  return JSON.stringify({ ...schema, properties: { ...schema.properties, ...Object.fromEntries(OWN_VERSIONS.map((key) => [key, { type: "string" }])) }, required: [...(schema.required ?? []), ...OWN_VERSIONS] });
 }
 
 /** 다시 읽기. 자료 대조에서 나온 문제나 형식 위반이 있으면 함께 고친다. */
@@ -193,15 +200,30 @@ export const OWN_CHECK_SCHEMA = {
   additionalProperties: false,
 };
 
-export function ownCheckPrompt(user: string, post: Post): string {
+export function ownCheckPrompt(user: string, post: Post | string): string {
   return `${user}
 
 ## 확인할 글
-${shown(post)}
+${typeof post === "string" ? post : shown(post)}
 
 ## 할 일
 자료로 뒷받침되지 않는 말이 있는 문장, 도구가 실제로 판단하는 기준보다 크게 말한 문장, 조건이 빠져 다르게 읽힐 문장, "지금 릴리스에서 쓸 수 없는 것"이나 "쓰지 않을 것"에 적힌 내용을 되는 것처럼 말한 문장을 찾는다. 자료에서 바로 따라 나오는 말은 뒷받침된 것으로 본다. 다만 왜 그렇게 만들었는지를 말한 문장은 그 까닭이 자료에 적혀 있어야 한다. 그럴듯해도 적혀 있지 않으면 찾아 적는다. 기능 하나를 넣은 까닭으로 적힌 말을 도구 전체를 만든 까닭으로 옮긴 문장도 찾아 적는다. PR이나 릴리스 노트의 "그래서 넣었습니다"는 그 기능의 까닭이다. 조건이나 기준을 같은 글의 앞뒤 문장에서 말했으면 적지 않는다. 문체는 보지 않는다. sentence에는 글의 문장을 글자 그대로 옮기고 why에는 무엇이 문제인지 한 문장으로 적는다. 없으면 빈 배열을 낸다.
 ${NOTES_ASK}`;
+}
+
+/** 여러 글 가운데 하나를 고르고, 고른 글만 대조한다. */
+export const OWN_PICK_SCHEMA = { ...OWN_CHECK_SCHEMA, properties: { pick: { type: "integer" }, ...OWN_CHECK_SCHEMA.properties }, required: ["pick", ...OWN_CHECK_SCHEMA.required] };
+export const ownPickPrompt = (user: string, posts: Post[]): string => `${ownCheckPrompt(user, posts.map((post, i) => `### 글 ${i + 1}\n${shown(post)}`).join("\n\n"))}
+
+## 먼저 고를 글
+확인할 글이 ${posts.length}편이다. 이 도구를 처음 보는 개발자가 휴대폰에서 이 글만 읽는다고 생각하고, 고치지 않고 올릴 글 하나를 골라 pick에 번호를 적는다. problems, sources, changes는 고른 글만 보고 적는다.
+- 고르지 않을 글: 한 번에 안 읽히는 문장이 있는 글, 옵션 이름이나 명령을 문장의 말처럼 끼워 넣은 글, 앞뒤 문장이 끊기는 글, 무엇을 하는 도구인지 알 수 없는 글, 자료와 다른 글.
+- 남은 글 가운데서는 실제로 있었던 장면이 눈에 그려지고 끝까지 자연스럽게 이어지는 글을 고른다. 짧다는 것만으로 고르지 않는다.`;
+
+/** 고른 글의 자리. 번호가 없거나 틀리면 undefined이고, 그 답의 대조 결과도 쓰지 않는다. */
+export function pickedIndex(raw: unknown, count: number): number | undefined {
+  const pick = (raw as { pick?: unknown } | null)?.pick;
+  return typeof pick === "number" && Number.isInteger(pick) && pick >= 1 && pick <= count ? pick - 1 : undefined;
 }
 
 /** 문장마다 근거까지 적는 답은 길다. 중간에 잘리면 대조 자체를 잃는다. */

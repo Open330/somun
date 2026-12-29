@@ -151,7 +151,45 @@ it("uses the shorter version from the same answer when the rewritten X post is t
   await processServerJob(ctx);
   expect(drafts()[0]!.body).toBe(long(80));
   expect(requests()).toHaveLength(3);
-  expect(requests()[1]!.schema).toMatchObject({ required: ["title", "body", "shorter"] });
+  expect(requests()[1]!.schema).toMatchObject({ required: ["title", "body", "other", "shorter"] });
+});
+
+const versions = { other: POST.replace("놓쳤습니다", "처음에는 못 찾았습니다"), shorter: `cronpeek은 겹치는 작업을 보여 줍니다.\n\n${LINK}` };
+const checks = () => requests().filter((r) => r.system === OWN_CHECK_SYSTEM);
+
+it.each(["x", "threads"] as const)("has the check choose among the versions of a %s post, without an extra call", async (channel) => {
+  const forChannel = (v: string) => (channel === "x" ? v : v.replace(`\n\n${LINK}`, "").replaceAll("놓쳤습니다", "놓쳤어요").replaceAll("넣었습니다", "넣었어요").replaceAll("찾았습니다", "찾았어요").replaceAll("줍니다", "줘요"));
+  const [body, other, shorter] = [POST, versions.other, versions.shorter].map(forChannel);
+  answer([post(body!), out({ title: "", body, other, shorter })], [out({ pick: 2, problems: [], sources: [], changes: [] })]);
+  queueStep(ctx, ME, "draft", cid, channel, "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(requests()).toHaveLength(3);
+  expect(checks()[0]!.user).toContain(`### 글 2\n${other}`);
+  expect(checks()[0]!.user).toContain(`### 글 3\n${shorter}`);
+  expect(checks()[0]!.schema).toMatchObject({ required: ["pick", "problems", "sources", "changes"] });
+  expect(drafts()[0]!.body).toBe(other);
+  expect(drafts()[0]!.lint.some((l) => l.rule === "source_unchecked" || l.rule === "source_gap")).toBe(false);
+});
+
+it("reports a problem in the chosen version, and offers only versions that keep the format", async () => {
+  const gap = { sentence: "02:58과 03:00에 시작하는 백업 둘을 처음에는 못 찾았습니다.", why: "누가 못 찾았는지 없다." };
+  answer([post(POST), out({ title: "", body: POST, other: versions.other.replace("백업 둘을 놓쳤습니다", gap.sentence), shorter: `cronpeek은 ${"가".repeat(150)}를 찾습니다.\n\n${LINK}` })], Array.from({ length: 6 }, () => out({ pick: 2, problems: [{ ...gap, sentence: "처음에는 못 찾았습니다." }], sources: [], changes: [] })));
+  queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(checks()[0]!.user).toContain("확인할 글이 2편이다");
+  expect(checks()[0]!.user).not.toContain("가가가");
+  expect(drafts()[0]!.lint).toContainEqual(expect.objectContaining({ rule: "source_gap", ok: false }));
+  expect(requests().length).toBeLessThanOrEqual(OWN_WRITER_CALLS.server);
+});
+
+it("checks the first version alone when the chosen number does not exist", async () => {
+  answer([post(POST), out({ title: "", body: POST, ...versions })], [out({ pick: 9, problems: [], sources: [], changes: [] }), clean]);
+  queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(checks()).toHaveLength(2);
+  expect(checks()[1]!.user).not.toContain("### 글 2");
+  expect(drafts()[0]!.body).toBe(POST);
+  expect(drafts()[0]!.lint.some((l) => l.rule === "source_unchecked")).toBe(false);
 });
 
 it("keeps the shorter post when a second cut comes back longer", async () => {
