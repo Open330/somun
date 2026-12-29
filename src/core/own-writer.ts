@@ -97,7 +97,7 @@ export function ownWriterPrompt(input: OwnWriterInput): string {
     `이름: ${input.name}`,
     // 소개인지 소식인지는 이 제목으로 되찾는다(prompts.draftPurposeOf).
     input.introduction
-      ? "## First introduction\n이 채널에 처음 소개하는 글이다. README에 만든 계기가 적혀 있으면 그 일로 시작하고, 그 일과 이어지는 기능과 만들면서 놓쳤던 일로 이어 간다."
+      ? "## First introduction\n이 채널에 처음 소개하는 글이다. README에 만든 계기가 적혀 있으면 그 일로 시작하고, 그 일과 이어지는 기능과 만들면서 놓쳤던 일로 이어 간다. 계기가 없으면 어떤 일을 할 때 쓰는 도구인지로 시작하고, 무엇을 넣으면 무엇이 나오는지 자료에 있는 만큼만 말한다. 오타 수정, 의존성, CI처럼 쓰는 사람에게 달라지는 것이 없는 변경은 소개 글에 쓰지 않는다."
       : "## 이미 소개한 도구의 소식\n만든 계기는 지난 글에서 썼으니 되풀이하지 않는다. 쓰는 사람에게 달라지는 것 하나를 중심으로 쓴다.",
     input.guide ? `## 이 사람이 고른 문체(위의 말끝과 다르면 이쪽을 따른다)\n${input.guide}` : "",
     input.examples?.length ? `## 이 사람이 전에 직접 쓴 글\n${input.examples.map((x) => `- ${[x.title, x.body].filter(Boolean).join(" / ").replace(/\s+/g, " ")}`).join("\n")}\n문장 길이와 끝맺음만 따른다. 내용과 문장은 가져오지 않는다.` : "",
