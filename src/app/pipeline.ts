@@ -17,7 +17,7 @@ import { emit, GenerationConflictError, type AppContext } from "./context.js";
 import { getSettings, styleKeyOf } from "./settings.js";
 import { getProfile, pendingProfileJob } from "./profiles.js";
 import { alreadyPublished, alreadyTold, recordHighlights } from "./ledger.js";
-import { storyHash, storyRecord } from "../core/story.js";
+import { storyRecord, type Story } from "../core/story.js";
 import { disputedFor, repoDropCount } from "./learning.js";
 import { channelResultsForJudge, hasAnnounced, lastAnnouncedAt } from "./publications.js";
 import { localeOf, say } from "./i18n.js";
@@ -456,7 +456,7 @@ export function lintDraftFor(ctx: AppContext, ownerId: string, candidateId: numb
 }
 
 /** 결과 반영. 다음 단계(판단 → 채널별 초안)는 같은 트랜잭션에서 큐에 넣는다. */
-export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScope?: "readme"; kind: GenerationKind; candidateId: number; channel?: Channel; lang?: string; result: unknown; model: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; editorInstruction?: string; approvedLine?: string; promptText?: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string; requested?: boolean; deferred?: boolean }, continuation?: GenerationPlan): Applied {
+export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScope?: "readme"; story?: Story; kind: GenerationKind; candidateId: number; channel?: Channel; lang?: string; result: unknown; model: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; editorInstruction?: string; approvedLine?: string; promptText?: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string; requested?: boolean; deferred?: boolean }, continuation?: GenerationPlan): Applied {
   const c = getCandidateRow(ctx, ownerId, args.candidateId);
   const settings = getSettings(ctx, ownerId);
   const now = Date.now();
@@ -545,8 +545,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   const body = withPostLink(ctx, ownerId, c.id, written, args.editorInstruction, excerpt && !origin?.adapted ? undefined : channel); // 원문 그대로 옮긴 발췌는 문단을 바꾸지 않는다.
   const adaptedIssues = origin?.adapted ? adaptedSourceIssues(body, origin.sourceBody) : [];
   const lint = [...lintDraftFor(ctx, ownerId, c.id, channel, title, body, args.draftPurpose, { language: lang, editorInstruction: args.editorInstruction, readmeOnly: args.sourceScope === "readme", approvedLine: args.approvedLine }), ...adaptedIssues];
-  const story = (c.evidence as Evidence).story;
-  if (args.sourceScope === "readme" && !origin && story && story.hash === storyHash(storyEvidence(ctx, ownerId, c))) lint.push(...storyRecord(body, story.story));
+  if (args.story) lint.push(...storyRecord(body, args.story));
   // Known mechanical failures must not create a new version. Human-review
   // warnings about factual scope remain visible and do not veto generation.
   const required = new Set(["length", "has_link", "preferred_link", "introduction_name_missing"]);

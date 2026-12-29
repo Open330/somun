@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { introductionEvidence } from "./condition-review.js";
-import { isBetterRepair } from "./draft-repair.js";
+import { isBetterRepair, keepsEdit } from "./draft-repair.js";
 import { allowedStory, missingStory, recordedQuotes, storyBlock, storyRecord, storyHash, storySource, tells, verifyStory } from "./story.js";
 
 const pr = { number: 11, title: "겹치는 작업 찾기", body: "처음에는 정확히 같은 분만 찾았는데 02:58과 03:00에 시작하는 백업 둘을 놓쳐서 --within 옵션을 넣었습니다.", url: "https://github.com/a/cronpeek/pull/11" };
@@ -97,4 +97,32 @@ it("lets a repair drop the story to fix a real violation, but not the other way 
   expect(isBetterRepair([miss], [{ rule: "length" }])).toBe(false);
   expect(isBetterRepair([miss], [other])).toBe(false);
   expect(isBetterRepair([], [miss])).toBe(false);
+});
+
+it("still checks voice and vague magnitudes when a repair adds the story back", () => {
+  const miss = { rule: "story_missing_origin" };
+  expect(isBetterRepair([{ rule: "numbers_need_review" }, miss], [], { before: "40% 줄여요.", after: "대폭 줄여요. 계기가 있어요." })).toBe(false);
+  expect(isBetterRepair([miss], [], { before: "보여 줘요.", after: "보여 줍니다. 계기입니다." })).toBe(false);
+  expect(isBetterRepair([miss], [], { before: "보여 줘요.", after: "보여 줘요. 계기가 있어요." })).toBe(true);
+});
+
+it("lets an edit drop the story only when it clears a violation", () => {
+  const miss = { rule: "story_missing_origin" };
+  expect(keepsEdit([{ rule: "unreleased_feature" }], [miss])).toBe(true);
+  expect(keepsEdit([], [miss])).toBe(false);
+  expect(keepsEdit([{ rule: "length" }], [{ rule: "length" }, miss])).toBe(false);
+  expect(keepsEdit([miss], [])).toBe(true);
+  expect(keepsEdit([], [{ rule: "length" }])).toBe(false);
+});
+
+it("counts a measurement as told only when its number is there", () => {
+  const measured = "Parse time fell from 2.1s to 0.3s for 400 jobs.";
+  const plain = "cronpeek parses your crontab and shows the time each of your jobs will run.";
+  expect(missingStory(plain, { measured }, "linkedin")).toEqual(["measured"]);
+  expect(storyRecord(plain, { measured })).toEqual([]);
+  expect(missingStory(`${plain} It now takes 0.3s.`, { measured }, "linkedin")).toEqual([]);
+});
+
+it("drops a quote it cannot compare with a flagged fact in another language", () => {
+  expect(allowedStory({ origin }, { disputed: ["Cloud sync locks prevent duplicate saves"] })).toEqual({});
 });

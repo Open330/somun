@@ -945,6 +945,13 @@ it("keeps the quoted change under review after edits, and leaves other drafts' c
   ctx.env.introductionEditor = undefined;
   ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", readmeForChecks: "# b\n\nb는 crontab을 읽어 겹치는 작업을 보여 줍니다.", readmeTruncated: false, mergedPrDetails: [pr] } }).run();
   await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "x", lang: "ko" }], introduction: true });
+  // 초안을 쓰는 사이 수집이 새 PR을 붙여도 요청에 넣은 인용은 남는다.
+  const model = vi.mocked(runLlm).getMockImplementation()!;
+  vi.mocked(runLlm).mockImplementation(async (...args) => {
+    const now = ctx.db.select().from(schema.candidates).get()!, ev = now.evidence as { mergedPrDetails: unknown[] };
+    if (ev.mergedPrDetails.length === 1 && args[1].user.includes("## Story (quoted")) ctx.db.update(schema.candidates).set({ evidence: { ...now.evidence, mergedPrDetails: [pr, { ...pr, number: 12, title: "새 변경", body: "새로 붙은 변경입니다." }] } }).run();
+    return model(...args);
+  });
   while (await processServerJob(ctx));
   const kinds = async () => (await (await app.request(`/api/candidates/${cid}`, { headers })).json()).drafts[0].conditionReview.sources.map((s: { ref: string }) => s.ref);
   expect(await kinds()).toContain("#11 겹침");

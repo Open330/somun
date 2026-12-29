@@ -1,7 +1,7 @@
 import { callModel, notSent } from "./model-call.js";
 import { outsideRequest, recheckNeeded, SharedModelBlockedError, withRegion } from "./shared-guard.js";
 import { SharedQuotaError, usesSharedModel } from "./shared-quota.js";
-import { isBetterRepair } from "../core/draft-repair.js";
+import { isBetterRepair, keepsEdit } from "../core/draft-repair.js";
 import { judgmentTextIssues } from "../core/judgment-text.js";
 import { INTRODUCTION_CRITIC_SCHEMA, INTRODUCTION_CRITIC_SYSTEM, INTRODUCTION_EDITOR_SYSTEM, introductionCritiquePrompt, introductionEditPrompt, KOREAN_CRITIC_SCHEMA, KOREAN_CRITIC_SYSTEM, koreanCritiquePrompt } from "../core/introduction-editor.js";
 import { draftPurposeOf, koreanRegister } from "../core/prompts.js";
@@ -109,7 +109,7 @@ async function editIntroduction(ctx: AppContext, ownerId: string, job: Job, curr
       const edited = await run(introductionEditPrompt(job.user, body, job.lang ?? "ko", [...problems, ...remaining], koreanRegister(channelSpec(job.channel as Channel, settings.customChannels).identity?.tone)), job.schemaJson, INTRODUCTION_EDITOR_SYSTEM);
       const after = draftIssues(ctx, ownerId, job, edited.json);
       const editedBody = after === null ? "" : readJobDraft(job, edited.json, settings.customChannels, settings.bannedPhrases).body;
-      const keep = after !== null && editedBody.trim().length > 0 && after.length <= before.length && after.every((issue) => before!.some((b) => b.rule === issue.rule));
+      const keep = after !== null && editedBody.trim().length > 0 && keepsEdit(before, after);
       ctx.log.info({ jobId: job.id, round, after: after?.map((l) => l.rule), kept: keep ? "edited" : "previous" }, "introduction edit");
       if (!keep) continue;
       current = edited;
@@ -239,7 +239,7 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
       }
       ctx.log.info({ jobId: job.id, kind: job.kind, calls }, "generation calls");
       // 이용자가 시킨 작업의 다음 단계는 처음 요청에서 확인한 지역을 잇는다. 예약 작업의 다음 단계는 다시 확인한다.
-      const claimToken = claim.claimToken, finish = () => completeJob(ctx, ownerId, job.id, { claimToken, resultJson: JSON.stringify(res.json), model: `${res.provider}/${res.model}${res.keyLabel ? `@${res.keyLabel}` : ""}` }, "server");
+      const claimToken = claim.claimToken, finish = () => completeJob(ctx, ownerId, job.id, { claimToken, story: job.story, resultJson: JSON.stringify(res.json), model: `${res.provider}/${res.model}${res.keyLabel ? `@${res.keyLabel}` : ""}` }, "server");
       if (admitted) withRegion("ok", finish); else outsideRequest(finish);
     } catch (err) {
       // Upstream error bodies may echo credentials; persist only a bounded diagnostic.

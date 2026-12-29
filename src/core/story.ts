@@ -104,27 +104,34 @@ export function tells(body: string, quote: string): boolean | undefined {
   return want.size ? share(want, pick(body)) >= TOLD : undefined;
 }
 
+/** 측정값은 숫자가 본문에 있어야 담은 것이다. 낱말만 겹친 글은 값을 말한 것이 아니다. */
+function toldOf(kind: StoryKind, body: string, quote: string): boolean | undefined {
+  if (kind !== "measured") return tells(body, quote);
+  const said = numbers(body.replace(/https?:\/\/\S+/g, " "));
+  return [...numbers(quote)].some((n) => said.has(n));
+}
+
 /** X는 하나, 나머지 채널은 찾은 것을 모두 담는다. 첫 문장을 뺀 문장 수가 모자라면 그만큼만 요구한다. */
 export function missingStory(body: string, story: Story, channel: string, maxSentences?: number): StoryKind[] {
-  const known = STORY_KINDS.filter((kind) => story[kind]).map((kind) => ({ kind, told: tells(body, story[kind]!) }));
+  const known = STORY_KINDS.filter((kind) => story[kind]).map((kind) => ({ kind, told: toldOf(kind, body, story[kind]!) }));
   const need = Math.min(channel === "x" ? 1 : known.length, maxSentences === undefined ? Infinity : Math.max(0, maxSentences - 1));
   const told = known.filter((k) => k.told !== false).length;
   return known.filter((k) => k.told === false).map((k) => k.kind).slice(0, Math.max(0, need - told));
 }
 
-/** 프로필이 공개하지 않거나 쓰지 말라고 한 말, 작성자가 틀렸다고 표시한 내용이 든 인용을 뺀다. */
+/** 프로필이 공개하지 않거나 쓰지 말라고 한 말, 작성자가 틀렸다고 표시한 내용이 든 인용을 뺀다. 언어가 달라 틀린 내용인지 비교할 수 없으면 쓰지 않는다. */
 export function allowedStory(story: Story, block: { terms?: string[]; disputed?: string[] }): Story {
   const terms = (block.terms ?? []).map((t) => normalizeForMatch(t).trim()).filter(Boolean);
   return Object.fromEntries(Object.entries(story).filter(([, quote]) => {
     const text = normalizeForMatch(quote);
-    return !terms.some((t) => text.includes(t)) && !(block.disputed ?? []).some((d) => tells(quote, d) === true || tells(d, quote) === true);
+    return !terms.some((t) => text.includes(t)) && !(block.disputed ?? []).some((d) => { const a = tells(quote, d), b = tells(d, quote); return a === true || b === true || a === undefined || b === undefined; });
   }));
 }
 
 /** 이 초안이 쓴 인용을 초안의 점검 기록에 남긴다. 글감의 이야기가 나중에 바뀌어도 확인할 원문은 그대로다. */
 export const STORY_RECORD = "story_quotes";
 export function storyRecord(body: string, story: Story): { rule: string; ok: true; args: { quotes: string } }[] {
-  const quotes = STORY_KINDS.flatMap((kind) => story[kind] && tells(body, story[kind]) !== false ? [story[kind]] : []);
+  const quotes = STORY_KINDS.flatMap((kind) => story[kind] && toldOf(kind, body, story[kind]) !== false ? [story[kind]] : []);
   return quotes.length ? [{ rule: STORY_RECORD, ok: true, args: { quotes: JSON.stringify(quotes) } }] : [];
 }
 export function recordedQuotes(lint: { rule: string; args?: Record<string, unknown> }[]): string[] {
