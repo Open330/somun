@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { eq } from "drizzle-orm";
 import pino from "pino";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { OWN_CHECK_SYSTEM, OWN_WRITER_CALLS, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM, ownIssueText, pickedIndex } from "../core/own-writer.js";
+import { OWN_CHECK_SYSTEM, OWN_WRITER_CALLS, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM, ownCheckPrompt, ownIssueText, ownPickPrompt, ownRereadPrompt, pickedIndex } from "../core/own-writer.js";
 import { DIGEST_REVISION } from "../core/prompts.js";
 import { isBetterRepair } from "../core/draft-repair.js";
 import { openDb, schema } from "../infra/db/index.js";
@@ -637,4 +637,13 @@ it("keeps the reason a feature was added apart from the reason the tool was made
   expect(write!.user).toContain("기능을 넣은 까닭도 자료에 없으면 까닭을 쓰지 않고");
   expect(write!.system).toContain("기능 하나를 넣은 까닭을 도구 전체를 만든 까닭으로 바꾸지 않는다");
   expect(rest.at(-1)!.user).toContain("도구 전체를 만든 까닭으로 옮긴 문장");
+});
+
+it("asks every reader of a post whether a problem that is already fixed still sounds open", () => {
+  const post = { body: "처음에는 9시와 9시 1분 알림을 묶지 못했습니다." };
+  expect(ownCheckPrompt("자료", post)).toContain("이미 고친 문제를 말하면서");
+  expect(ownPickPrompt("자료", [post, post])).toContain("이미 고친 문제가 지금도 있는 것처럼 읽히는 글");
+  // 로컬 워커는 따로 대조하는 호출이 없어 다시 읽을 때 함께 본다.
+  expect(ownRereadPrompt("자료", post, [], true)).toContain("이미 고친 문제가 지금도 있는 것처럼 읽히거나");
+  expect(ownRereadPrompt("자료", post)).not.toContain("이미 고친 문제가 지금도 있는 것처럼 읽히거나");
 });
