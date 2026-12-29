@@ -12,6 +12,7 @@ import type { AppContext } from "./context.js";
 import { checkLocalResult } from "./draft-repair.js";
 import { processServerJob } from "./generation-worker.js";
 import { claimJob, completeJob, retryGeneration } from "./jobs.js";
+import { getCandidateDetail } from "./candidates.js";
 import { buildPrompt, queueStep } from "./pipeline.js";
 import { saveDraftEdit } from "./review.js";
 import { updateSettings } from "./settings.js";
@@ -121,7 +122,7 @@ it("rereads the post, fixes the sentence the source check reported, and checks t
   expect(requests()[3]!.user).toContain("자료에는 겹침을 보여 준다고만 있다.");
   expect(drafts()).toHaveLength(1);
   expect(drafts()[0]!.body).toBe(POST);
-  expect(drafts()[0]!.lint).toContainEqual({ rule: OWN_WRITER_RECORD, ok: true });
+  expect(drafts()[0]!.lint).toContainEqual(expect.objectContaining({ rule: OWN_WRITER_RECORD, ok: true }));
   expect(drafts()[0]!.lint.filter((l) => l.rule === "source_gap")).toEqual([]);
 });
 
@@ -139,7 +140,7 @@ it("never exceeds the announced number of calls, and marks a sentence it could n
   expect(saveDraftEdit(ctx, ME, d.id, { body: d.body, markCopied: true, copyIfClean: true }).copyHeld).toBe(true);
   saveDraftEdit(ctx, ME, d.id, { body: d.body.replace("02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다.\n\n", ""), markCopied: false });
   expect(gap()).toBeUndefined();
-  expect(drafts()[0]!.lint).toContainEqual({ rule: OWN_WRITER_RECORD, ok: true });
+  expect(drafts()[0]!.lint).toContainEqual(expect.objectContaining({ rule: OWN_WRITER_RECORD, ok: true }));
 });
 
 it.each([
@@ -208,7 +209,7 @@ it("asks a local Claude Code worker to reread once, within two runs", () => {
   expect(isBetterRepair(first.issues, second.issues, { before: first.comparisonText!, after: second.comparisonText! })).toBe(true);
   expect(completeJob(ctx, ME, id, { claimToken: claimToken!, resultJson: JSON.stringify({ title: "", body: better, unsupported: ["02:58과 03:00에 시작하는 백업 둘을 찾지 못했습니다."] }) }).applied).toBe(true);
   expect(drafts()[0]!.lint).toContainEqual(expect.objectContaining({ rule: "source_gap", ok: false }));
-  expect(drafts()[0]!.lint).toContainEqual({ rule: OWN_WRITER_RECORD, ok: true });
+  expect(drafts()[0]!.lint).toContainEqual(expect.objectContaining({ rule: OWN_WRITER_RECORD, ok: true }));
 });
 
 it("rereads again after a lost worker's job is claimed anew, and marks a local post that came without its own check", () => {
@@ -244,4 +245,60 @@ it("goes back to the shared model's request when the owner disconnected Claude b
   expect(again.meta?.ownWriter).toBeUndefined();
   expect(again.meta?.draftPurpose).toBe("introduction");
   expect(again.system).not.toBe(OWN_WRITER_SYSTEM);
+});
+
+const withEvidence = (extra: Record<string, unknown>) => {
+  const row = ctx.db.select().from(schema.candidates).get()!;
+  ctx.db.update(schema.candidates).set({ evidence: { ...row.evidence as object, ...extra } as never }).run();
+};
+const LIMIT = "The overlap check requires --within.";
+const written = async (extra: Record<string, unknown>, checks = [clean], body = POST) => {
+  withEvidence(extra);
+  answer([post(body)], checks);
+  queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  return drafts()[0]!;
+};
+const review = () => getCandidateDetail(ctx, ME, cid).drafts[0]!;
+
+it("copies a post without a manual confirmation once every condition was read and checked", async () => {
+  const d = await written({ readmeForChecks: `# cronpeek\n\n${LIMIT}` });
+  expect(review().conditionReview).toMatchObject({ required: false, autoChecked: true, sources: [{ kind: "readme" }] });
+  // 글을 고치면 대조한 글이 아니므로 직접 확인한다. 되돌리면 다시 대조한 글이다.
+  expect(saveDraftEdit(ctx, ME, d.id, { body: `${d.body} 더 빠릅니다.`, markCopied: true }).copyHeld).toBe(true);
+  expect(review().conditionReview).toMatchObject({ required: true });
+  expect(saveDraftEdit(ctx, ME, d.id, { body: d.body, markCopied: true, copyIfClean: true })).toMatchObject({ status: "copied" });
+  // 자료가 바뀌어도 다시 묻는다.
+  withEvidence({ readmeForChecks: `# cronpeek\n\n${LIMIT}\n\nLinux only.` });
+  expect(review().conditionReview).toMatchObject({ required: true });
+});
+
+it("lets a pull request condition through only when the check read it", async () => {
+  await written({ mergedPrDetails: [{ number: 7, title: "겹치는 작업 찾기", url: `${LINK}/pull/7`, body: LIMIT }] });
+  expect(review().conditionReview).toMatchObject({ autoChecked: true });
+  expect(review().lint.some((l) => l.rule === "source_conditions_need_review")).toBe(false);
+});
+
+it.each([
+  ["a pull request too long to send", { mergedPrDetails: [{ number: 7, title: "겹치는 작업 찾기", url: `${LINK}/pull/7`, body: `${LIMIT}\n\n${"가".repeat(25_000)}` }] }, [clean]],
+  ["a cut pull request body", { mergedPrDetails: [{ number: 7, title: "겹치는 작업 찾기", url: `${LINK}/pull/7`, body: LIMIT, bodyTruncated: true }] }, [clean]],
+  ["a README condition past the sent part", { readmeForChecks: `# cronpeek\n\n${"가".repeat(9000)}\n\n${LIMIT}` }, [clean]],
+  ["a check that did not finish", { readmeForChecks: LIMIT }, [out({}), out({}), out({}), out({})]],
+])("still asks for a confirmation after %s", async (_name, extra, checks) => {
+  await written(extra, checks);
+  expect(review().conditionReview).toMatchObject({ required: true });
+  expect(review().conditionReview?.autoChecked).toBeUndefined();
+});
+
+it("gives the writer the homepage's conditions and the profile's limits", () => {
+  withEvidence({ homepage: "https://cronpeek.test", homepageSource: { status: "ok", url: "https://cronpeek.test", text: "빠른 도구\n\nTeams only on the paid plan.", collectedAt: 1, truncated: false } });
+  ctx.db.insert(schema.repoProfiles).values({ ownerId: ME, repo: "syn/cronpeek", readmeHash: "h", profile: { what: "", audience: "", why: "", claims: [], stage: "stable", limitations: ["초 단위 crontab은 읽지 못합니다."], naming: "cronpeek", avoid: [] }, model: "m", generatedAt: 1, createdAt: 1, updatedAt: 1 }).run();
+  const { user } = buildPrompt(ctx, ME, "draft", cid, "x", "ko");
+  expect(user).toContain("Teams only on the paid plan.");
+  expect(user).not.toContain("빠른 도구");
+  expect(user).toContain("- 초 단위 crontab은 읽지 못합니다.");
+});
+
+it("does not leave backticks where the channel shows them as typed", async () => {
+  expect((await written({}, [clean], POST.replace("--within", "`--within`"))).body).toBe(POST);
 });

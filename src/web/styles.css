@@ -357,6 +357,7 @@ button.primary:active, .btn.primary:active { transform: translateY(1px); }
 .cand-head { margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--line); position: relative; z-index: 2; }
 .cand-head-row { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
 .cand-head h1 { font-size: 24px; letter-spacing: -0.015em; }
+.angle.is-brief { font-size: 14px; font-weight: 400; color: var(--muted); margin: 4px 0 0; }
 .cand-judge { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 .cand-layout { display: grid; grid-template-columns: minmax(280px, 5fr) minmax(0, 8fr); gap: 28px; align-items: start; }
 .cand-side { position: sticky; top: 16px; display: grid; gap: 14px; max-height: calc(100vh - 32px); overflow: auto; padding-right: 2px; }
@@ -877,7 +878,7 @@ button.chip { min-height: 28px; }
 .landing #why h2 { word-break: keep-all; }
 
 /* Sentence-by-sentence review of collected source material. */
-.draft-evidence-review { border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 10px 12px; margin-bottom: 12px; }
+.draft-evidence-review { border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 10px 12px; margin-top: 16px; }
 .draft-evidence-review > summary { cursor: pointer; font-weight: 500; }
 .evidence-review-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 .evidence-review-grid > div { min-width: 0; }

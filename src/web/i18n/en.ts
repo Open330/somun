@@ -53,6 +53,9 @@ export const en: Record<string, string> = {
   "본문이나 원자료가 바뀌면 다시 확인해야 합니다.": "Review again when the text or source changes.",
   "수정 내용을 먼저 저장한 뒤 원문 조건을 확인하세요.": "Save your edits before confirming source conditions.",
   "원문 조건을 확인했습니다": "I reviewed the source conditions",
+  "Claude가 자료와 대조함": "Checked against sources by Claude",
+  "연결한 Claude가 저장소의 조건을 읽고 문장마다 대조했고, 남은 문제를 찾지 못했습니다. 자동 대조이며 정확성을 보증하지는 않습니다.":
+    "Your connected Claude read the conditions in the sources, checked each sentence, and found nothing left to fix. This is an automatic check, not a guarantee of accuracy.",
   "원문 조건을 확인한 뒤 복사해 주세요.": "Review the source conditions before copying.",
   "저장했습니다. 원문 조건을 확인한 뒤 복사해 주세요.": "Saved. Review the source conditions before copying.",
   "조건 확인을 저장하지 못했습니다.": "Could not save the source-condition confirmation.",

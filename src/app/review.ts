@@ -111,7 +111,7 @@ function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number
   const needsConditionReview = review.required && review.confirmedAt === undefined;
   // A clipboard check runs the same rules without crediting the copy or adding an example.
   const checkCopy = input.markCopied || input.copyIfClean !== undefined;
-  const copyHeld = Boolean(checkCopy && (needsConditionReview || (input.copyIfClean && lint.some((r) => COPY_CONFIRM_RULES.has(r.rule) && !r.ok && (r.rule !== "source_conditions_need_review" || review.confirmedAt === undefined)))));
+  const copyHeld = Boolean(checkCopy && (needsConditionReview || (input.copyIfClean && lint.some((r) => COPY_CONFIRM_RULES.has(r.rule) && !r.ok && (r.rule !== "source_conditions_need_review" || (review.confirmedAt === undefined && !review.autoChecked))))));
   if (copyHeld) input = { ...input, markCopied: false };
   if (changed) {
     ctx.db.insert(schema.draftEdits).values({ ownerId, draftId: id, channel: d.channel, before: d.body, after: input.body, createdAt: now }).run();

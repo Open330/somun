@@ -236,7 +236,9 @@ export default function DraftPanel({
           item.rule === "claims_need_review" ||
           item.rule === "source_gap" ||
           item.rule === "source_unchecked" ||
-          (item.rule === "source_conditions_need_review" && d.conditionReview?.confirmedAt === undefined)) &&
+          (item.rule === "source_conditions_need_review" &&
+            d.conditionReview?.confirmedAt === undefined &&
+            !d.conditionReview?.autoChecked)) &&
         !item.ok,
     );
   const warningText = (item: NonNullable<ReturnType<typeof unsupported>>) =>
@@ -633,38 +635,6 @@ export default function DraftPanel({
         )}
       </div>
 
-      {evidence && (
-        <DraftEvidenceReview
-          title={spec.hasTitle ? (editing ? title : displayed.title) : undefined}
-          body={editing ? body : displayed.body}
-          lang={lang}
-          evidence={evidence}
-          editing={editing}
-          review={displayed.conditionReview}
-          dirty={unsaved}
-          busy={action !== null}
-          held={conditionHold?.id === displayed.id ? conditionHold : null}
-          onConfirm={confirmConditions}
-        />
-      )}
-
-      {checks.length > 0 && (
-        <details className="draft-check">
-          <summary>
-            <span>{t("초안에서 확인할 부분")}</span>
-            <LintBadges lint={displayed.lint} />
-          </summary>
-          <p className="small muted">
-            {t("저장된 초안의 자동 점검 결과입니다. 수정 후 저장하면 다시 점검합니다. 통과해도 사실 확인은 필요합니다.")}
-          </p>
-          <ul className="small">
-            {checks.map((item) => (
-              <li key={item.rule}>{lintDetail(item)}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-
       {isOld && shown && (
         <div className="old-ver small">
           <span>{t("v{version} 이전 판을 보고 있습니다.", { version: shown.version })}</span>
@@ -904,6 +874,24 @@ export default function DraftPanel({
         </div>
       )}
 
+      {/* 완성된 글과 복사가 먼저다. 점검과 원자료 대조는 그 아래에 둔다. */}
+      {checks.length > 0 && (
+        <details className="draft-check" open={unsupported(displayed) ? true : undefined}>
+          <summary>
+            <span>{t("초안에서 확인할 부분")}</span>
+            <LintBadges lint={displayed.lint} />
+          </summary>
+          <p className="small muted">
+            {t("저장된 초안의 자동 점검 결과입니다. 수정 후 저장하면 다시 점검합니다. 통과해도 사실 확인은 필요합니다.")}
+          </p>
+          <ul className="small">
+            {checks.map((item) => (
+              <li key={item.rule}>{lintDetail(item)}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {/* 제목 후보 목록(retitle)은 게시할 글이 아니다. 복사만 한다. */}
       {!editing && postDraft && !postDone && postDraft.purpose !== "retitle" && (
         <div className="step-post">
@@ -1063,6 +1051,21 @@ export default function DraftPanel({
             </button>
           </form>
         </div>
+      )}
+
+      {evidence && (
+        <DraftEvidenceReview
+          title={spec.hasTitle ? (editing ? title : displayed.title) : undefined}
+          body={editing ? body : displayed.body}
+          lang={lang}
+          evidence={evidence}
+          editing={editing}
+          review={displayed.conditionReview}
+          dirty={unsaved}
+          busy={action !== null}
+          held={conditionHold?.id === displayed.id ? conditionHold : null}
+          onConfirm={confirmConditions}
+        />
       )}
     </div>
   );

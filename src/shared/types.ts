@@ -126,7 +126,8 @@ export type LaunchCheck = { homepage?: string; items: CheckItem[]; checkedAt?: n
 export type LintResult = { rule: string; ok: boolean; detail?: string };
 
 export type ConditionConfirmation = { revision: string; reviewedBy: string; reviewedAt: number };
-export type ConditionReviewState = { required: boolean; revision: string; confirmedAt?: number; sources: { kind: "readme" | "homepage" | "release" | "pr" | "profile"; ref: string; url?: string; incomplete?: boolean; excerpts: string[] }[] };
+/** autoChecked: 이용자의 Claude가 조건 원문을 모두 읽고 글과 대조했으며 남은 문제가 없는 글. 직접 확인을 요구하지 않는다. */
+export type ConditionReviewState = { required: boolean; autoChecked?: true; revision: string; confirmedAt?: number; sources: { kind: "readme" | "homepage" | "release" | "pr" | "profile"; ref: string; url?: string; incomplete?: boolean; excerpts: string[] }[] };
 export type Draft = { sourceExcerpt?: SourceExcerptOrigin; conditionReview?: ConditionReviewState; purpose?: DraftPurpose; id: number; candidateId: number; channel: Channel; lang: string; version: number; title?: string; body: string; mediaHint?: string; lint: LintResult[]; status: DraftStatus; model: string; voice?: string; createdAt: number; updatedAt: number };
 
 /** 지침 제안: 수정·버림에서 배운 한 줄 규칙. */

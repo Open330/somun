@@ -1,4 +1,5 @@
 import type { LlmProvider } from "../shared/types.js";
+import { reviewConditionParagraphs } from "./condition-review.js";
 import type { EvidenceLike } from "./prompts.js";
 import { normalizeForMatch } from "./text-match.js";
 
@@ -28,7 +29,7 @@ export const SOURCE_UNCHECKED = "source_unchecked";
 /** 로컬 워커에 다시 읽기를 한 번 시키는 표시. 두 번째 확인에는 붙지 않는다. */
 export const OWN_REREAD = "own_reread";
 
-const MAX_README = 8000, MAX_PRS = 24_000, MAX_NOTES = 6000;
+const MAX_README = 8000, MAX_PRS = 24_000, MAX_NOTES = 6000, MAX_HOMEPAGE = 4000;
 
 const SHAPE: Record<OwnWriterChannel, string> = {
   x: "합니다체. 링크를 빼고 130자 이하, 두 문단. 무엇을 어떻게 해 주는지 목적어를 빠뜨리지 않는다. 자리가 모자라면 버전 번호, 곁가지 변경 순서로 뺀다. 여러 사실을 한 문장에 눌러 담지 말고 하나만 남겨 또렷하게 쓴다. title은 빈 문자열이다.",
@@ -57,6 +58,8 @@ export type OwnWriterInput = {
   examples?: { title?: string; body: string }[];
   /** 프로필의 만든 이유(작성자가 적은 것). */
   why?: string;
+  /** 프로필에 적은 한계. */
+  limits?: string[];
   /** 쓰면 안 되는 말, 공개하지 않은 기능, 작성자가 틀렸다고 표시한 내용. */
   never?: string[];
 };
@@ -66,9 +69,10 @@ const enclosed = (text: string) => `<자료>\n${text.normalize("NFC").replace(/[
 
 const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
 
-function material(e: EvidenceLike, why?: string): string {
+function material(e: EvidenceLike, why?: string, limits: string[] = []): string {
   // 원문을 중간에서 자르면 조건을 잃는다. 자리를 넘는 PR은 제목만 남긴다.
   let left = MAX_PRS;
+  const home = e.homepageSource, onHomepage = home?.status === "ok" && home.url === e.homepage ? reviewConditionParagraphs(home.text ?? "").join("\n\n") : "";
   const prs = (e.mergedPrDetails ?? []).map((pr) => {
     if (!pr.body.trim() || pr.body.length > left) return `### ${pr.title}\n(${pr.body.trim() ? "본문이 길어 싣지 않음" : "본문 없음"})`;
     left -= pr.body.length;
@@ -84,7 +88,8 @@ function material(e: EvidenceLike, why?: string): string {
     !notes.length && e.version ? `## 릴리스 ${e.version}\n(설명 없음)` : "",
     prs.length || titles.length ? `## 병합한 PR\n${[...prs, titles.length ? list(titles) : ""].filter(Boolean).join("\n\n")}` : "",
     e.commitSubjects?.length ? `## 커밋\n${list(e.commitSubjects.slice(0, 40))}` : "",
-    e.limitations?.length ? `## 안 되는 것\n${list(e.limitations)}` : "",
+    [...limits, ...(e.limitations ?? [])].length ? `## 안 되는 것\n${list([...new Set([...limits, ...(e.limitations ?? [])])])}` : "",
+    onHomepage && onHomepage.length <= MAX_HOMEPAGE ? `## 홈페이지에 적힌 조건\n${onHomepage}` : "",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -103,7 +108,7 @@ export function ownWriterPrompt(input: OwnWriterInput): string {
     input.examples?.length ? `## 이 사람이 전에 직접 쓴 글\n${input.examples.map((x) => `- ${[x.title, x.body].filter(Boolean).join(" / ").replace(/\s+/g, " ")}`).join("\n")}\n문장 길이와 끝맺음만 따른다. 내용과 문장은 가져오지 않는다.` : "",
     input.never?.length ? '자료의 "쓰지 않을 것"에 적힌 말과 내용은 쓰지 않는다.' : "",
     notYet.length ? '자료의 "지금 릴리스에서 쓸 수 없는 것"은 되는 것처럼 쓰지 않는다.' : "",
-    `## 저장소 자료\n${enclosed([material(e, input.why), input.never?.length ? `## 쓰지 않을 것\n${list(input.never)}` : "", notYet.length ? `## 지금 릴리스에서 쓸 수 없는 것\n${list(notYet)}` : ""].filter(Boolean).join("\n\n"))}`,
+    `## 저장소 자료\n${enclosed([material(e, input.why, input.limits), input.never?.length ? `## 쓰지 않을 것\n${list(input.never)}` : "", notYet.length ? `## 지금 릴리스에서 쓸 수 없는 것\n${list(notYet)}` : ""].filter(Boolean).join("\n\n"))}`,
   ].filter(Boolean).join("\n\n");
 }
 
@@ -120,7 +125,7 @@ ${shown(post)}
 ## 다시 볼 일
 이 제품을 모르는 개발자가 휴대폰으로 읽는다고 생각하고 소리 내어 읽는다. 빠진 목적어, 갑자기 건너뛰는 곳, 한 번에 안 읽히는 문장, 되풀이, 자료와 다르거나 자료보다 크게 말한 곳을 찾아 그곳만 고친다. 좋은 문장은 그대로 둔다. 근거 없는 말은 빼고 자료에 있는 말로 바꾼다. 길이는 늘리지 않는다.${problems.length ? `\n반드시 고칠 것:\n${list(problems)}` : ""}
 같은 JSON 형식으로 글 전체를 다시 낸다.${selfCheck ? `
-고친 글을 자료와 문장마다 대조한다. 그래도 자료로 뒷받침되지 않거나, "지금 릴리스에서 쓸 수 없는 것"이나 "쓰지 않을 것"에 적힌 내용을 되는 것처럼 말한 문장이 남았으면 unsupported에 글자 그대로 옮긴다. 없으면 빈 배열을 낸다.` : ""}`;
+고친 글을 자료와 문장마다 대조한다. 그래도 자료로 뒷받침되지 않거나, 조건이 빠져 다르게 읽히거나, "지금 릴리스에서 쓸 수 없는 것"이나 "쓰지 않을 것"에 적힌 내용을 되는 것처럼 말한 문장이 남았으면 unsupported에 글자 그대로 옮긴다. 없으면 빈 배열을 낸다.` : ""}`;
 }
 
 /** 로컬 워커의 두 번째 실행이 글과 함께 돌려주는 자체 대조 결과. 호출을 늘리지 않으려고 다시 읽기와 한 번에 받는다. */

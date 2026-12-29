@@ -260,6 +260,36 @@ export default function Candidate() {
     return redraft(redraftable);
   };
 
+  // 초안이 있으면 글과 복사가 먼저 보이게, 점수는 옆의 판단 이유와 함께 둔다.
+  const hasDraft = data.drafts.some((d) => d.status !== "dropped");
+  const judgeDetails = j && (
+    <div className="judge-details" role="group" aria-label={t("평가 기준")}>
+      <div className="cand-judge">
+        <Meter scores={j.scores} />
+        <span className="small muted">
+          {t("합 {total} · {decision} · 기준 초안 {draft} / 보류 {defer}", {
+            total: j.total,
+            decision: decisionLabel(override ?? j.decision),
+            draft: settings?.draftThreshold ?? 6,
+            defer: settings?.deferThreshold ?? 4,
+          })}
+          {j.purpose === "introduction" ? ` · ${t("소개 기준(실행·새로움·청중)")}` : ""}
+          {override ? ` · ${t("수동 {decision}", { decision: decisionLabel(override) })}` : ""}
+        </span>
+      </div>
+      {nothingNew && !preparing && j.purpose !== "introduction" && !data.drafts.length && (
+        <p className="small muted">
+          {allUnverified
+            ? t("점수와 관계없이, 찾은 변경의 수치를 원자료에서 확인하지 못해 초안을 쓰지 않았습니다.")
+            : t("점수와 관계없이, 알릴 만한 변경을 찾지 못해 초안을 쓰지 않았습니다.")}
+        </p>
+      )}
+      {lowScoreDraft && (
+        <p className="small muted">{t("추천 기준보다 점수가 낮은 글감입니다. 초안을 올리기 전에 판단 이유를 확인해 보세요.")}</p>
+      )}
+    </div>
+  );
+
   return (
     <>
       {leaveNotice}
@@ -281,7 +311,6 @@ export default function Candidate() {
               <h1 className="m-0">{c.title}</h1>
               <StageChip stage={stage} />
             </div>
-            {angle && <p className="angle">{angle}</p>}
           </div>
           <div className="toolbar">
             {["dropped", "deferred"].includes(c.status) && (
@@ -380,33 +409,8 @@ export default function Candidate() {
             />
           </div>
         </div>
-        {j && (
-          <div className="judge-details" role="group" aria-label={t("평가 기준")}>
-            <div className="cand-judge">
-              <Meter scores={j.scores} />
-              <span className="small muted">
-                {t("합 {total} · {decision} · 기준 초안 {draft} / 보류 {defer}", {
-                  total: j.total,
-                  decision: decisionLabel(override ?? j.decision),
-                  draft: settings?.draftThreshold ?? 6,
-                  defer: settings?.deferThreshold ?? 4,
-                })}
-                {j.purpose === "introduction" ? ` · ${t("소개 기준(실행·새로움·청중)")}` : ""}
-                {override ? ` · ${t("수동 {decision}", { decision: decisionLabel(override) })}` : ""}
-              </span>
-            </div>
-            {nothingNew && !preparing && j.purpose !== "introduction" && !data.drafts.length && (
-              <p className="small muted">
-                {allUnverified
-                  ? t("점수와 관계없이, 찾은 변경의 수치를 원자료에서 확인하지 못해 초안을 쓰지 않았습니다.")
-                  : t("점수와 관계없이, 알릴 만한 변경을 찾지 못해 초안을 쓰지 않았습니다.")}
-              </p>
-            )}
-            {lowScoreDraft && (
-              <p className="small muted">{t("추천 기준보다 점수가 낮은 글감입니다. 초안을 올리기 전에 판단 이유를 확인해 보세요.")}</p>
-            )}
-          </div>
-        )}
+        {angle && <p className={hasDraft ? "angle is-brief" : "angle"}>{angle}</p>}
+        {!hasDraft && judgeDetails}
       </div>
 
       {settingsError && (
@@ -745,6 +749,7 @@ export default function Candidate() {
           {j && (
             <section className="side-block">
               <h2>{t("판단 이유")}</h2>
+              {hasDraft && judgeDetails}
               {j.purpose === "introduction" && (
                 <p className="small muted">
                   {t(

@@ -1,4 +1,5 @@
 import { digestSourceHash as sourceHash } from "./digest-cache.js";
+import { autoCheckedRevision } from "./condition-review.js";
 import { assertSharedQueueCapacity, hasBackgroundCapacity, SharedQuotaError, usesSharedModel } from "./shared-quota.js";
 import { assertSharedAdmission, checkVisibility, anyRepo, crossRepo, accountBlock, repoOfDraft, repoOfOverride, sharedMeta, SharedModelBlockedError, type CrossRepo } from "./shared-guard.js";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
@@ -321,7 +322,7 @@ export function buildPrompt(ctx: AppContext, ownerId: string, kind: JobKind, can
       ...prompt, ownWriter: true, sourceScope: undefined, system: OWN_WRITER_SYSTEM,
       schema: spec.hasTitle ? DRAFT_SCHEMA : { ...DRAFT_SCHEMA, properties: { title: { type: "string", enum: [""] }, body: { type: "string" } } },
       user: ownWriterPrompt({
-        name: facts.publicName ?? row.repo.split("/").at(-1)!, channel, introduction, why: profile?.why,
+        name: facts.publicName ?? row.repo.split("/").at(-1)!, channel, introduction, why: profile?.why, limits: profile?.limitations,
         evidence: ownWriterEvidence(ctx, ownerId, row),
         link: spec.linkPlacement === "reply" || spec.linkPlacement === "none" || channel === "threads" ? undefined : introductionLink({ homepage: c.evidence.homepage, repoUrl: c.evidence.repoUrl }) || undefined,
         guide: voiceGuideFor(settings.voice, lang, channel),
@@ -576,13 +577,16 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   const title = spec.hasTitle ? submittedTitle(channel, String(r.title ?? "")) || undefined : undefined;
   const excerpt = args.sourceExcerpt ? readSourceExcerptResult(args.result, args.sourceExcerpt, args.schemaJson) : undefined;
   const origin = args.sourceExcerpt?.adapted ? { ...args.sourceExcerpt, sourceBody: excerpt!.sourceBody } : args.sourceExcerpt;
-  const written = excerpt && !origin?.adapted ? excerpt.body : prepareIntroduction(excerpt?.body ?? String(r.body ?? "").trim(), { channel, language: lang, purpose: origin?.adapted ? "introduction" : args.draftPurpose, tone: spec.identity?.tone, editorInstruction: args.editorInstruction, bannedPhrases: settings.bannedPhrases, approved: args.editorInstruction?.trim() ? undefined : args.approvedLine });
+  // X와 Threads는 백틱을 코드로 바꿔 주지 않아 글자 그대로 보인다.
+  const plain = (text: string) => args.ownWriter && !spec.hasTitle ? text.replace(/`([^`\n]+)`/g, "$1") : text;
+  const written = excerpt && !origin?.adapted ? excerpt.body : prepareIntroduction(excerpt?.body ?? plain(String(r.body ?? "").trim()), { channel, language: lang, purpose: origin?.adapted ? "introduction" : args.draftPurpose, tone: spec.identity?.tone, editorInstruction: args.editorInstruction, bannedPhrases: settings.bannedPhrases, approved: args.editorInstruction?.trim() ? undefined : args.approvedLine });
   if (!written) throw new Error("empty draft body");
   const body = withPostLink(ctx, ownerId, c.id, written, args.editorInstruction, excerpt && !origin?.adapted ? undefined : channel); // 원문 그대로 옮긴 발췌는 문단을 바꾸지 않는다.
   const adaptedIssues = origin?.adapted ? adaptedSourceIssues(body, origin.sourceBody) : [];
   const lint = [...lintDraftFor(ctx, ownerId, c.id, channel, title, body, args.draftPurpose, { language: lang, editorInstruction: args.editorInstruction, readmeOnly: args.sourceScope === "readme", approvedLine: args.approvedLine, ownWriter: args.ownWriter }), ...adaptedIssues];
   if (args.story) lint.push(...storyRecord(body, args.story));
-  if (args.ownWriter) lint.push({ rule: OWN_WRITER_RECORD, ok: true }, ...sourceGapLint(storedGaps(args.gaps, { title, body }), { title, body }, settings.ui?.locale));
+  const gapLint = args.ownWriter ? sourceGapLint(storedGaps(args.gaps?.map(plain), { title, body }), { title, body }, settings.ui?.locale) : [];
+  if (args.ownWriter) lint.push({ rule: OWN_WRITER_RECORD, ok: true }, ...gapLint);
   // Known mechanical failures must not create a new version. Human-review
   // warnings about factual scope remain visible and do not veto generation.
   const required = new Set(["length", "has_link", "preferred_link", "introduction_name_missing"]);
@@ -590,6 +594,10 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   if (rejected.length) return { kind: "draft", draftRejected: rejected };
   const version = ctx.db.select().from(schema.drafts).where(and(eq(schema.drafts.candidateId, c.id), eq(schema.drafts.channel, channel), eq(schema.drafts.lang, lang))).all().length + 1;
   const draftId = Number(ctx.db.insert(schema.drafts).values({ ownerId, candidateId: c.id, channel, lang, version, sourceExcerpt: origin ?? null, purpose: args.draftPurpose ?? null, sourceScope: args.sourceScope ?? null, title: title ?? null, body, mediaHint: spec.mediaHint || null, lint, status: "proposed", model: args.model, voice: settings.voice.preset, styleKey: styleKeyOf(settings.voice), createdAt: now, updatedAt: now }).run().lastInsertRowid);
+  if (args.ownWriter && args.promptText && !gapLint.length) {
+    const checked = autoCheckedRevision(ctx, ownerId, ctx.db.select().from(schema.drafts).where(eq(schema.drafts.id, draftId)).get()!, args.promptText);
+    if (checked) ctx.db.update(schema.drafts).set({ lint: lint.map((r) => r.rule === OWN_WRITER_RECORD ? { ...r, args: { checked } } : r) }).where(eq(schema.drafts.id, draftId)).run();
+  }
   ctx.db.update(schema.candidates).set({ status: c.status === "published" || keepDeferred ? c.status : "drafted", updatedAt: now }).where(eq(schema.candidates.id, c.id)).run();
   emit(ctx, ownerId, { resource: "drafts", id: draftId });
   emit(ctx, ownerId, { resource: "candidates", id: c.id });
