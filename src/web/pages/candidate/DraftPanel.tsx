@@ -1,5 +1,5 @@
 import { postLength } from "@core/post-length";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { channelSpec, composeLink, draftChannelSpec, submittedTitle, type Channel, type ChannelSpec, fitsBlogPost } from "@core/channels";
 import { trackLinksWithin } from "@core/links";
@@ -207,11 +207,12 @@ export default function DraftPanel({
     !shownPublication && (editing || shown?.status !== "copied") ? (editing ? latest?.id : shown?.id) : undefined,
   );
   const unsaved = editing && (body !== (latest?.body ?? "") || title !== (latest?.title ?? ""));
+  const remarkTyped = Boolean(latest && remark?.trim());
   // 화면의 이탈 보호가 같은 커밋에서 바뀌게 그리기 전에 알린다.
   useLayoutEffect(() => {
-    onDirty?.(unsaved);
+    onDirty?.(unsaved || remarkTyped);
     return () => onDirty?.(false);
-  }, [unsaved, onDirty]);
+  }, [unsaved, remarkTyped, onDirty]);
 
   useEffect(() => {
     if (editing) return;
@@ -780,7 +781,11 @@ export default function DraftPanel({
                   {t("수정")}
                 </button>
                 {latest.purpose !== "retitle" && (
-                  <button className={remark !== null ? "active" : ""} onClick={() => setRemark((v) => (v === null ? "" : null))}>
+                  <button
+                    className={remark !== null ? "active" : ""}
+                    aria-expanded={remark !== null}
+                    onClick={() => setRemark((v) => (v === null ? "" : null))}
+                  >
                     {t("한마디 보태기")}
                   </button>
                 )}
@@ -810,7 +815,8 @@ export default function DraftPanel({
               className="rewrite"
               onSubmit={(ev) => {
                 ev.preventDefault();
-                if (!remark.trim()) return;
+                // 저장이나 복사가 끝나며 편집을 닫으면 방금 붙인 말이 사라진다.
+                if (!remark.trim() || action !== null) return;
                 beginEdit();
                 setBody(withRemark(latest.body, remark));
                 setRemark(null);
@@ -827,7 +833,7 @@ export default function DraftPanel({
                 <small>{t("적은 그대로 붙입니다. 앞의 글은 바꾸지 않고, 저장하기 전에 바뀐 부분을 보여 줍니다.")}</small>
               </label>
               <div className="toolbar">
-                <button className="primary" disabled={!remark.trim()} type="submit">
+                <button className="primary" disabled={!remark.trim() || action !== null} type="submit">
                   {t("붙여서 보기")}
                 </button>
                 <button className="ghost" type="button" onClick={() => setRemark(null)}>
@@ -1010,8 +1016,7 @@ export default function DraftPanel({
               )}
             </ol>
           </details>
-          <details className="raw post-record" open={copied || undefined}>
-            <summary>{t("이미 게시했나요? 게시글 링크")}</summary>
+          <RecordFold ready={copied}>
             <form
               className="publication-form"
               onSubmit={async (event) => {
@@ -1031,6 +1036,7 @@ export default function DraftPanel({
                   setRecorded({ id: r.id, draftId: postDraft.id, url: postLink(url) ?? "", publishedAt: new Date(publishedAt).getTime() });
                   setShowDraft(false);
                   setUrl("");
+                  setRemark(null);
                   notice(t("발행 기록에 저장했습니다."));
                 } catch (err) {
                   report(`${t("게시 링크를 저장하지 못했습니다.")} ${(err as Error).message}`);
@@ -1090,7 +1096,7 @@ export default function DraftPanel({
                 {action === "publish" ? t("저장 중…") : url.trim() ? t("게시 링크 저장") : t("게시했어요 · 링크는 나중에")}
               </button>
             </form>
-          </details>
+          </RecordFold>
         </div>
       )}
 
@@ -1109,6 +1115,20 @@ export default function DraftPanel({
         />
       )}
     </div>
+  );
+}
+
+/** 게시 기록 칸. 복사하면 저절로 열리고, 저절로 닫히지는 않는다. */
+function RecordFold({ ready, children }: { ready: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(ready);
+  useEffect(() => {
+    if (ready) setOpen(true);
+  }, [ready]);
+  return (
+    <details className="raw post-record" open={open} onToggle={(ev) => setOpen(ev.currentTarget.open)}>
+      <summary>{t("이미 게시했나요? 게시글 링크")}</summary>
+      {children}
+    </details>
   );
 }
 

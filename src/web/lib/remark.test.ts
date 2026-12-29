@@ -14,3 +14,9 @@ it("keeps a trailing link or hashtags last", () => {
   expect(withRemark("https://a.b/c", "한마디.")).toBe("한마디.\n\nhttps://a.b/c");
   expect(withRemark("# 제목\n본문 https://a.b", "한마디.")).toBe("# 제목\n본문 https://a.b 한마디.");
 });
+
+it("does not join a list item or a labelled link", () => {
+  expect(withRemark("기능:\n- a\n- b", "말.")).toBe("기능:\n- a\n- b\n\n말.");
+  expect(withRemark("하나.\n둘.\n[링크](https://a.b)", "말.")).toBe("하나.\n둘. 말.\n\n[링크](https://a.b)");
+  expect(withRemark("하나.\n자세히: https://a.b", "말.")).toBe("하나. 말.\n\n자세히: https://a.b");
+});

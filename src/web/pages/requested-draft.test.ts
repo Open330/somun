@@ -250,4 +250,6 @@ it("folds the sources and verdict once a draft is ready", () => {
   expect(why().open).toBe(true);
   set("/candidates/1", detail([made]));
   expect(why().open).toBe(false);
+  // 낮은 점수 안내는 접힌 칸 밖에 남는다.
+  expect(screen.getByText(/추천 기준보다 점수가 낮은 글감입니다/).closest("details")).toBeNull();
 });

@@ -285,9 +285,6 @@ export default function Candidate() {
             : t("점수와 관계없이, 알릴 만한 변경을 찾지 못해 초안을 쓰지 않았습니다.")}
         </p>
       )}
-      {lowScoreDraft && (
-        <p className="small muted">{t("추천 기준보다 점수가 낮은 글감입니다. 초안을 올리기 전에 판단 이유를 확인해 보세요.")}</p>
-      )}
     </div>
   );
 
@@ -412,6 +409,9 @@ export default function Candidate() {
         </div>
         {angle && <p className={hasDraft ? "angle is-brief" : "angle"}>{angle}</p>}
         {!hasDraft && judgeDetails}
+        {lowScoreDraft && (
+          <p className="small muted">{t("추천 기준보다 점수가 낮은 글감입니다. 초안을 올리기 전에 판단 이유를 확인해 보세요.")}</p>
+        )}
       </div>
 
       {settingsError && (
@@ -587,7 +587,7 @@ export default function Candidate() {
             open={!hasDraft || profileUnsaved || whyOpen}
             onToggle={(ev) => hasDraft && setWhyOpen(ev.currentTarget.open)}
           >
-            <summary>{t("글의 근거와 판단")}</summary>
+            <summary onClick={(ev) => profileUnsaved && ev.preventDefault()}>{t("글의 근거와 판단")}</summary>
             {!isBlog && (
               <details className="context-details">
                 <summary>{t("프로젝트 배경과 문체 참고")}</summary>

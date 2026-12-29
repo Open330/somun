@@ -6,6 +6,8 @@ import type { Draft } from "@shared/types";
 import { loadCatalog, setLocale } from "../../i18n";
 import DraftPanel from "./DraftPanel";
 
+const { post } = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock("../../lib/api", async (original) => ({ ...(await original<object>()), post }));
 vi.mock("../../lib/auth/context", () => ({ useAuth: () => ({ user: null }) }));
 vi.mock("../../lib/useDraftReview", () => ({ useDraftReview: () => async () => undefined }));
 
@@ -24,6 +26,7 @@ const draft = (overrides: Partial<Draft> = {}): Draft => ({
   updatedAt: 1,
   ...overrides,
 });
+const dirty = vi.fn();
 const show = (drafts: Draft[], channel: Draft["channel"] = "x") =>
   render(
     <RouterProvider
@@ -41,6 +44,7 @@ const show = (drafts: Draft[], channel: Draft["channel"] = "x") =>
               busy={false}
               onRedraft={async () => true}
               showToast={() => undefined}
+              onDirty={dirty}
             />
           ),
         },
@@ -161,5 +165,29 @@ it("keeps the link form folded until the post is copied", () => {
   expect(form().open).toBe(false);
   cleanup();
   show([draft({ status: "copied" })]);
+  expect(form().open).toBe(true);
+});
+
+it("guards a typed remark and holds it while a copy is still running", () => {
+  setLocale("ko");
+  post.mockReturnValue(new Promise(() => undefined));
+  show([draft()]);
+  fireEvent.click(screen.getByRole("button", { name: "한마디 보태기" }));
+  const input = screen.getByRole("textbox", { name: /글 끝에 붙일 한마디/ }) as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "내 말." } });
+  expect(dirty).toHaveBeenLastCalledWith(true);
+  fireEvent.click(screen.getByRole("button", { name: "초안 복사" }));
+  expect((screen.getByRole("button", { name: "붙여서 보기" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.submit(input.closest("form")!);
+  expect(input.value).toBe("내 말.");
+  expect(screen.queryByRole("textbox", { name: "초안 본문" })).toBeNull();
+});
+
+it("keeps the link form open when another version is chosen for the link", () => {
+  setLocale("ko");
+  show([draft({ status: "copied" }), draft({ id: 2, version: 2, createdAt: 2, updatedAt: 2 })]);
+  const form = () => screen.getByText("이미 게시했나요? 게시글 링크").closest("details")!;
+  expect(form().open).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: /최신 v2/ }));
   expect(form().open).toBe(true);
 });
