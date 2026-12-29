@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { conditionCandidates, conditionSources, introductionEvidence } from "../core/condition-review.js";
 import { recordedQuotes } from "../core/story.js";
-import { OWN_WRITER_RECORD } from "../core/own-writer.js";
+import { materialCut, OWN_WRITER_RECORD } from "../core/own-writer.js";
 import { normalizeForMatch } from "../core/text-match.js";
 import type { EvidenceLike, ProfileLike } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
@@ -42,7 +42,7 @@ export function currentConditionReview(ctx: AppContext, ownerId: string, draft: 
 export function autoCheckedRevision(ctx: AppContext, ownerId: string, draft: DraftRow, promptText: string): string | undefined {
   const state = currentConditionReview(ctx, ownerId, draft), read = normalizeForMatch(promptText);
   const evidence = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, draft.candidateId), eq(schema.candidates.ownerId, ownerId))).get()?.evidence as Evidence | undefined;
-  if (evidence?.homepageSource?.truncated || evidence?.mergedPrDetails?.some((pr) => pr.bodyTruncated)) return undefined;
+  if (!evidence || materialCut(evidence)) return undefined;
   return state.sources.every((source) => source.excerpts.every((text) => read.includes(normalizeForMatch(text).trim()))) ? state.revision : undefined;
 }
 

@@ -127,7 +127,9 @@ function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number
     emit(ctx, ownerId, { resource: "examples" });
   }
   emit(ctx, ownerId, { resource: "drafts", id });
-  return { ...toDraft(getDraftRow(ctx, ownerId, id)), conditionReview: review, ...(copyHeld ? { copyHeld: true } : {}) };
+  const saved = toDraft(getDraftRow(ctx, ownerId, id));
+  // 글감 화면(getCandidateDetail)과 같게, 대조를 마친 글에는 조건 확인 경고를 붙이지 않는다.
+  return { ...saved, lint: review.autoChecked ? saved.lint.filter((r) => r.rule !== "source_conditions_need_review") : saved.lint, conditionReview: review, ...(copyHeld ? { copyHeld: true } : {}) };
 }
 
 export function dropDraft(ctx: AppContext, ownerId: string, id: number, reason: FeedbackReason, note?: string): void {

@@ -253,7 +253,7 @@ const withEvidence = (extra: Record<string, unknown>) => {
 };
 const LIMIT = "The overlap check requires --within.";
 const written = async (extra: Record<string, unknown>, checks = [clean], body = POST) => {
-  withEvidence(extra);
+  withEvidence({ readmeTruncated: false, ...extra });
   answer([post(body)], checks);
   queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
   await processServerJob(ctx);
@@ -274,15 +274,23 @@ it("copies a post without a manual confirmation once every condition was read an
 });
 
 it("lets a pull request condition through only when the check read it", async () => {
-  await written({ mergedPrDetails: [{ number: 7, title: "겹치는 작업 찾기", url: `${LINK}/pull/7`, body: LIMIT }] });
+  const d = await written({ mergedPrDetails: [{ number: 7, title: "겹치는 작업 찾기", url: `${LINK}/pull/7`, body: `02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다.\n\n${LIMIT}` }] });
   expect(review().conditionReview).toMatchObject({ autoChecked: true });
-  expect(review().lint.some((l) => l.rule === "source_conditions_need_review")).toBe(false);
+  const flagged = (x: { lint: { rule: string }[] }) => x.lint.some((l) => l.rule === "source_conditions_need_review");
+  expect(flagged(review())).toBe(false);
+  // 복사한 뒤의 응답도 같다.
+  const copied = saveDraftEdit(ctx, ME, d.id, { body: d.body, markCopied: true, copyIfClean: true });
+  expect(copied.status).toBe("copied");
+  expect(flagged(copied)).toBe(false);
 });
 
 it.each([
   ["a pull request too long to send", { mergedPrDetails: [{ number: 7, title: "겹치는 작업 찾기", url: `${LINK}/pull/7`, body: `${LIMIT}\n\n${"가".repeat(25_000)}` }] }, [clean]],
   ["a cut pull request body", { mergedPrDetails: [{ number: 7, title: "겹치는 작업 찾기", url: `${LINK}/pull/7`, body: LIMIT, bodyTruncated: true }] }, [clean]],
   ["a README condition past the sent part", { readmeForChecks: `# cronpeek\n\n${"가".repeat(9000)}\n\n${LIMIT}` }, [clean]],
+  ["a README cut while collecting", { readmeForChecks: LIMIT, readmeTruncated: true }, [clean]],
+  ["release notes as long as the limit", { releaseNotes: `${LIMIT}\n\n${"가".repeat(6000)}` }, [clean]],
+  ["earlier release notes as long as the limit", { windowReleaseNotes: [{ tag: "v0.2.0", notes: `${LIMIT}\n\n${"가".repeat(1500)}`.slice(0, 1500), at: 1 }] }, [clean]],
   ["a check that did not finish", { readmeForChecks: LIMIT }, [out({}), out({}), out({}), out({})]],
 ])("still asks for a confirmation after %s", async (_name, extra, checks) => {
   await written(extra, checks);
@@ -301,4 +309,27 @@ it("gives the writer the homepage's conditions and the profile's limits", () => 
 
 it("does not leave backticks where the channel shows them as typed", async () => {
   expect((await written({}, [clean], POST.replace("--within", "`--within`"))).body).toBe(POST);
+});
+
+const local = (runner: string, between: () => void = () => undefined) => {
+  withEvidence({ readmeForChecks: LIMIT, readmeTruncated: false });
+  updateSettings(ctx, ME, { llm: { provider: "local-agent" } });
+  const id = queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false }), claimToken = claimJob(ctx, ME, id, runner).claimToken!;
+  between();
+  expect(completeJob(ctx, ME, id, { claimToken, resultJson: JSON.stringify({ title: "", body: POST, unsupported: [] }) }).applied).toBe(true);
+  return review().conditionReview;
+};
+
+it("counts a local check only when Claude Code ran it on the sources as they are now", () => {
+  expect(local("claude@test")).toMatchObject({ required: false, autoChecked: true });
+});
+
+it.each<[string, string, () => void]>([
+  ["Codex ran it", "codex@test", () => undefined],
+  ["the account moved to Codex", "claude@test", () => updateSettings(ctx, ME, { llm: { provider: "local-agent", agentCli: "codex" } })],
+  ["the README changed meanwhile", "claude@test", () => withEvidence({ readmeForChecks: `${LIMIT}\n\nWindows 지원은 끝났습니다.` })],
+])("asks for a confirmation when %s", (_name, runner, between) => {
+  const state = local(runner, between);
+  expect(state).toMatchObject({ required: true });
+  expect(state?.autoChecked).toBeUndefined();
 });

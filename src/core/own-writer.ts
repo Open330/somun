@@ -29,7 +29,7 @@ export const SOURCE_UNCHECKED = "source_unchecked";
 /** 로컬 워커에 다시 읽기를 한 번 시키는 표시. 두 번째 확인에는 붙지 않는다. */
 export const OWN_REREAD = "own_reread";
 
-const MAX_README = 8000, MAX_PRS = 24_000, MAX_NOTES = 6000, MAX_HOMEPAGE = 4000;
+const MAX_README = 8000, MAX_PRS = 24_000, MAX_NOTES = 6000, MAX_WINDOW_NOTES = 1500, MAX_HOMEPAGE = 4000;
 
 const SHAPE: Record<OwnWriterChannel, string> = {
   x: "합니다체. 링크를 빼고 130자 이하, 두 문단. 무엇을 어떻게 해 주는지 목적어를 빠뜨리지 않는다. 짧은 문장 셋이나 넷으로 끊는다. 자리가 모자라면 버전 번호, 곁가지 변경 순서로 뺀다. 여러 사실을 한 문장에 눌러 담지 말고 하나만 남겨 또렷하게 쓴다. title은 빈 문자열이다.",
@@ -80,7 +80,7 @@ function material(e: EvidenceLike, why?: string, limits: string[] = []): string 
     return `### ${pr.title}\n${pr.body.trim()}${pr.bodyTruncated ? "\n(본문이 잘림)" : ""}`;
   });
   const titles = (e.mergedPrTitles ?? []).filter((title) => !(e.mergedPrDetails ?? []).some((pr) => title.startsWith(pr.title)));
-  const notes = [...(e.releaseNotes?.trim() ? [{ tag: e.version ?? "최신", notes: e.releaseNotes.slice(0, MAX_NOTES) }] : []), ...(e.windowReleaseNotes ?? []).filter((r) => r.tag !== e.version && r.notes.trim()).slice(-5).map((r) => ({ tag: r.tag, notes: r.notes.slice(0, 1500) }))];
+  const notes = [...(e.releaseNotes?.trim() ? [{ tag: e.version ?? "최신", notes: e.releaseNotes.slice(0, MAX_NOTES) }] : []), ...(e.windowReleaseNotes ?? []).filter((r) => r.tag !== e.version && r.notes.trim()).slice(-5).map((r) => ({ tag: r.tag, notes: r.notes.slice(0, MAX_WINDOW_NOTES) }))];
   return [
     e.description ? `설명: ${e.description}` : "",
     why?.trim() ? `## 만든 이유(만든 사람이 적음)\n${why.trim()}` : "",
@@ -112,6 +112,14 @@ export function ownWriterPrompt(input: OwnWriterInput): string {
     `## 저장소 자료\n${enclosed([material(e, input.why, input.limits), input.never?.length ? `## 쓰지 않을 것\n${list(input.never)}` : "", notYet.length ? `## 지금 릴리스에서 쓸 수 없는 것\n${list(notYet)}` : ""].filter(Boolean).join("\n\n"))}`,
   ].filter(Boolean).join("\n\n");
 }
+
+/** 요청문에서 자료 부분만. 저장소 글 속의 구분자는 enclosed가 바꿔 두므로 처음과 끝이 하나씩이다. */
+export const materialOf = (user: string): string | undefined => /<자료>\n([\s\S]*)\n<\/자료>/.exec(user)?.[1];
+
+/** 모으거나 싣는 동안 잘린 자료가 있는가. 있으면 Claude가 조건을 모두 읽었다고 할 수 없다. 릴리스 노트는 잘렸다는 표시가 없어 길이가 상한에 닿으면 잘린 것으로 본다. */
+export const materialCut = (e: EvidenceLike): boolean =>
+  Boolean((e.readmeForChecks || e.readmeExcerpt)?.trim() && e.readmeTruncated !== false) || Boolean(e.homepageSource?.truncated) || (e.mergedPrDetails ?? []).some((pr) => pr.bodyTruncated)
+  || (e.releaseNotes?.length ?? 0) >= MAX_NOTES || (e.windowReleaseNotes ?? []).some((r) => r.notes.length >= MAX_WINDOW_NOTES);
 
 type Post = { title?: string; body: string };
 const shown = (post: Post) => `${post.title ? `제목: ${post.title}\n\n` : ""}${post.body}`;

@@ -19,7 +19,7 @@ import { getSettings, styleKeyOf } from "./settings.js";
 import { getProfile, pendingProfileJob } from "./profiles.js";
 import { alreadyPublished, alreadyTold, recordHighlights } from "./ledger.js";
 import { storyRecord, type Story } from "../core/story.js";
-import { isOwnWriterChannel, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM, ownWriterPrompt, sourceGapLint, storedGaps, usesOwnClaude } from "../core/own-writer.js";
+import { isOwnWriterChannel, materialOf, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM, ownWriterPrompt, sourceGapLint, storedGaps, usesOwnClaude } from "../core/own-writer.js";
 import { introductionLink } from "../core/links.js";
 import { disputedFor, repoDropCount } from "./learning.js";
 import { channelResultsForJudge, hasAnnounced, lastAnnouncedAt } from "./publications.js";
@@ -594,8 +594,12 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   if (rejected.length) return { kind: "draft", draftRejected: rejected };
   const version = ctx.db.select().from(schema.drafts).where(and(eq(schema.drafts.candidateId, c.id), eq(schema.drafts.channel, channel), eq(schema.drafts.lang, lang))).all().length + 1;
   const draftId = Number(ctx.db.insert(schema.drafts).values({ ownerId, candidateId: c.id, channel, lang, version, sourceExcerpt: origin ?? null, purpose: args.draftPurpose ?? null, sourceScope: args.sourceScope ?? null, title: title ?? null, body, mediaHint: spec.mediaHint || null, lint, status: "proposed", model: args.model, voice: settings.voice.preset, styleKey: styleKeyOf(settings.voice), createdAt: now, updatedAt: now }).run().lastInsertRowid);
-  if (args.ownWriter && args.promptText && !gapLint.length) {
-    const checked = autoCheckedRevision(ctx, ownerId, ctx.db.select().from(schema.drafts).where(eq(schema.drafts.id, draftId)).get()!, args.promptText);
+  // 로컬 작업은 Claude Code가 돌린 것만 Claude가 대조한 글이다. 기다리는 사이 자료나 프로필이 바뀌었으면 옛 자료로 대조한 것이다.
+  const byClaude = !args.model.startsWith("local:") || args.model.startsWith("local:claude");
+  if (args.ownWriter && args.promptText && !gapLint.length && byClaude) {
+    const now = buildPrompt(ctx, ownerId, "draft", c.id, channel, lang, { introduction: args.draftPurpose === "introduction" });
+    const same = now.ownWriter && materialOf(now.user) === materialOf(args.promptText);
+    const checked = same && autoCheckedRevision(ctx, ownerId, ctx.db.select().from(schema.drafts).where(eq(schema.drafts.id, draftId)).get()!, args.promptText);
     if (checked) ctx.db.update(schema.drafts).set({ lint: lint.map((r) => r.rule === OWN_WRITER_RECORD ? { ...r, args: { checked } } : r) }).where(eq(schema.drafts.id, draftId)).run();
   }
   ctx.db.update(schema.candidates).set({ status: c.status === "published" || keepDeferred ? c.status : "drafted", updatedAt: now }).where(eq(schema.candidates.id, c.id)).run();
