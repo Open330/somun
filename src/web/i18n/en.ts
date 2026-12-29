@@ -182,11 +182,13 @@ export const en: Record<string, string> = {
   "작성자 역할 확인": "Review author role",
   "주장 확인": "Review claims",
   "근거 확인": "Check the source",
+  "저장소 자료와 대조를 마치지 못했습니다. 복사하기 전에 자료와 맞는지 직접 확인해 주세요.":
+    "The check against the repository sources did not finish. Read the post against the sources before copying it.",
   "저장소 자료에서 확인하지 못한 문장: {sentences}": "Not confirmed in the repository sources: {sentences}",
-  "초안은 연결한 본인 Claude 모델로 씁니다. 한국어 X·Threads·Show GN 글은 쓴 뒤 저장소 자료와 대조해 고치므로 글 하나에 최대 {n}번 호출합니다. 사용량과 요금은 본인 Anthropic 계정에 붙습니다.":
-    "Drafts are written by your own connected Claude model. Korean posts for X, Threads and Show GN are checked against the repository sources and corrected, so one post makes up to {n} calls. Usage and cost go to your own Anthropic account.",
-  "초안은 내 컴퓨터의 Claude Code로 씁니다. 글 하나에 최대 {n}번 실행하고, 사용량은 본인 Claude 계정에 붙습니다.":
-    "Drafts are written by Claude Code on your computer. One post runs it up to {n} times, and usage goes to your own Claude account.",
+  "초안은 연결한 본인 Claude 모델로 씁니다. 한국어 X·Threads·Show GN 글은 쓴 뒤 저장소 자료와 대조해 고치므로 글을 한 번 쓸 때 최대 {n}번 호출합니다. 사용량과 요금은 본인 Anthropic 계정에 붙습니다.":
+    "Drafts are written by your own connected Claude model. Korean posts for X, Threads and Show GN are checked against the repository sources and corrected, so writing a post takes up to {n} calls each time. Usage and cost go to your own Anthropic account.",
+  "초안은 내 컴퓨터의 Claude Code로 씁니다. 글을 한 번 쓸 때 최대 {n}번 실행하고, 사용량은 본인 Claude 계정에 붙습니다.":
+    "Drafts are written by Claude Code on your computer. Writing a post runs it up to {n} times, and usage goes to your own Claude account.",
   "오늘 공유 모델 실행 한도에 도달했습니다. 모델 설정에서 개인 키나 로컬 워커를 쓸 수 있습니다.":
     "Today's shared model limit has been reached. You can use your own key or the local worker in model settings.",
   "발행 직전부터 지금까지 늘어난 스타": "Stars gained since just before the post",

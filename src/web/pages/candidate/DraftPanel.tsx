@@ -235,6 +235,7 @@ export default function DraftPanel({
         (item.rule === "numbers_need_review" ||
           item.rule === "claims_need_review" ||
           item.rule === "source_gap" ||
+          item.rule === "source_unchecked" ||
           (item.rule === "source_conditions_need_review" && d.conditionReview?.confirmedAt === undefined)) &&
         !item.ok,
     );

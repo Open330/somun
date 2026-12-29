@@ -19,6 +19,8 @@ import { ApiError, patch, post, useResource } from "../lib/api";
 import { collectError, collectOutcome, collectStarted, type CollectResponse } from "../lib/collect";
 import { channelCatalog, channelSpec, type Channel } from "@core/channels";
 import { GenerationStatus } from "../components/GenerationStatus";
+import { usesOwnClaude } from "@core/own-writer";
+import { OwnModelNotice } from "../components/OwnModelNotice";
 import { sharedBlockReason, SharedModelNotice } from "../components/SharedModelNotice";
 import { Onboarding } from "../components/Onboarding";
 import { blogHost, sourceLabel } from "@shared/blog";
@@ -446,6 +448,9 @@ export default function Inbox() {
       )}
       <GenerationStatus onChange={reload} candidateTitles={Object.fromEntries((rows ?? []).map((c) => [c.id, c.title]))} compact />
       <SharedModelNotice block={blocked} />
+      {settings && usesOwnClaude(settings.llm) && (
+        <OwnModelNotice provider={settings.llm.provider === "anthropic" ? "anthropic" : "local-agent"} />
+      )}
       {firstPreparation && settings && (
         <div className="card mb-14">
           <label className="field">

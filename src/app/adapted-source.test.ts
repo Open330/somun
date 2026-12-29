@@ -35,7 +35,7 @@ function row(id: number) { return ctx.db.select().from(schema.llmJobs).where(eq(
 function check(id: number, claimToken: string, result: unknown) { return checkLocalResult(ctx, "me", id, { claimToken, resultJson: JSON.stringify(result) }); }
 beforeEach(() => {
   ctx = { db: openDb(":memory:"), env: {}, bus: new EventEmitter(), log: pino({ level: "silent" }), usage: { record: vi.fn() } as unknown as AppContext["usage"] };
-  updateSettings(ctx, "me", { voice: { preset: "plain", guide: "", useExamples: false }, llm: { provider: "local-agent" } });
+  updateSettings(ctx, "me", { voice: { preset: "plain", guide: "", useExamples: false }, llm: { provider: "local-agent", agentCli: "codex" } });
   cid = Number(ctx.db.insert(schema.candidates).values({ ownerId: "me", repo: "me/Cedar", title: "Cedar", type: "new-repo", key: "adapted-source", evidence: { repo: "me/Cedar", repoUrl: "https://github.com/me/Cedar", homepage: url, readmeForChecks: sources.join("\n\n"), readmeTruncated: false }, status: "judged", createdAt: 1, updatedAt: 1 }).run().lastInsertRowid);
 });
 afterEach(() => { ctx.db.$client.close(); vi.useRealTimers(); vi.resetAllMocks(); });

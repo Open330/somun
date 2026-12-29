@@ -7,7 +7,7 @@ import { INTRODUCTION_CRITIC_SCHEMA, INTRODUCTION_CRITIC_SYSTEM, INTRODUCTION_ED
 import { draftPurposeOf, koreanRegister } from "../core/prompts.js";
 import { voiceGuideFor } from "../core/voice.js";
 import { introFactsEligible, introFactsHint, introStory, retellMaterial, storyEligible } from "./intro-pipeline.js";
-import { OWN_CHECK_SCHEMA, OWN_CHECK_SYSTEM, OWN_WRITER_CALLS, ownCheckPrompt, ownProblems, ownRereadPrompt, usesOwnClaude } from "../core/own-writer.js";
+import { confirmedGaps, OWN_CHECK_SCHEMA, OWN_CHECK_SYSTEM, OWN_WRITER_CALLS, ownCheckPrompt, ownProblems, ownRereadPrompt, usesOwnClaude } from "../core/own-writer.js";
 import { STORY_KINDS, storyBlock } from "../core/story.js";
 import { assembleRetell, isRetellChannel, RETELL_CHECK_SCHEMA, RETELL_CHECK_SYSTEM, RETELL_SYSTEM, retellCheckPrompt, retellLang, retellProblems, retellPrompt, retellSchema, retellStory, type RetellInput } from "../core/retell.js";
 import { channelSpec, type Channel } from "../core/channels.js";
@@ -168,28 +168,29 @@ export const OWN_WRITER_TIMEOUT_MS = 110_000;
 /**
  * 본인 Claude로 쓴 글을 처음 보는 사람으로 다시 읽고, 자료와 대조해 걸린 문장만 고친다(core/own-writer).
  * 첫 글까지 합쳐 OWN_WRITER_CALLS.server번을 넘지 않는다. 고친 글이 형식 위반을 늘리면 버린다.
- * 마지막 대조에서 남은 문장은 gaps로 돌려준다.
+ * 마지막 대조에서 남은 문장은 gaps로 돌려준다. 지금 글을 대조하지 못했으면 undefined다.
  */
-async function polishOwnDraft(ctx: AppContext, ownerId: string, job: Job, first: LlmResult, run: Run): Promise<{ res: LlmResult; gaps: string[] }> {
+async function polishOwnDraft(ctx: AppContext, ownerId: string, job: Job, first: LlmResult, run: Run): Promise<{ res: LlmResult; gaps: string[] | undefined }> {
   const settings = getSettings(ctx, ownerId);
   const read = (json: unknown) => readJobDraft(job, json, settings.customChannels, settings.bannedPhrases);
-  let current = first, issues = draftIssues(ctx, ownerId, job, first.json), gaps: string[] = [], left = OWN_WRITER_CALLS.server - 1;
+  let current = first, issues = draftIssues(ctx, ownerId, job, first.json), gaps: string[] | undefined, left = OWN_WRITER_CALLS.server - 1;
   if (!issues) return { res: first, gaps };
-  const ask: Run = (...args) => { left--; return run(...args); };
+  // 쓰는 사이 버리거나 보관한 글감에는 이용자의 사용량을 더 쓰지 않는다.
+  const ask: Run = (...args) => { if (!worthRepairing(ctx, ownerId, job.candidateId)) return Promise.reject(new Error("candidate closed")); left--; return run(...args); };
   const rewrite = async (problems: string[]) => {
     const next = await ask(ownRereadPrompt(job.user, read(current.json), problems), job.schemaJson), after = draftIssues(ctx, ownerId, job, next.json);
     // 다시 쓴 글이 비었거나 형식 위반이 늘었으면 앞의 글을 둔다.
     if (!after || after.length > issues!.length) return false;
-    current = next; issues = after; gaps = [];
+    current = next; issues = after; gaps = undefined;
     return true;
   };
   try {
     await rewrite(issues.map(issueText));
     while (left > 0) {
       const found = ownProblems((await ask(ownCheckPrompt(job.user, read(current.json)), JSON.stringify(OWN_CHECK_SCHEMA), OWN_CHECK_SYSTEM)).json, read(current.json));
-      gaps = found?.map((p) => p.sentence) ?? [];
+      gaps = confirmedGaps(found);
       const problems = [...(found ?? []).map((p) => `“${p.sentence}”: ${p.why}`), ...issues.map(issueText)];
-      ctx.log.info({ jobId: job.id, found: found?.length, issues: issues.map((l) => l.rule), left }, "own model draft check");
+      ctx.log.info({ jobId: job.id, found: found?.length, issues: issues.map((l) => l.rule), left, checked: Boolean(gaps) }, "own model draft check");
       // 고친 글은 반드시 다시 대조한다. 대조할 호출이 남지 않으면 고치지 않고 남은 문장을 알린다.
       if (!problems.length || left < 2 || !await rewrite(problems)) break;
     }

@@ -3,7 +3,7 @@ import type { SourceExcerptOrigin } from "../shared/types.js";
 import { and, eq } from "drizzle-orm";
 import { channelSpec, draftChannelSpec, lengthInstruction, submittedTitle, type Channel, type CustomChannel } from "../core/channels.js";
 import { requestsQuestion, type LintResult } from "../core/lint.js";
-import { OWN_REREAD, ownRereadPrompt } from "../core/own-writer.js";
+import { OWN_REREAD, ownRereadPrompt, ownRereadSchema } from "../core/own-writer.js";
 import { missingStory, STORY_MISSING, type Story } from "../core/story.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { approvedPrefixEnd } from "../core/text-match.js";
@@ -24,7 +24,7 @@ import { lintDraftFor, withPostLink } from "./pipeline.js";
 /** 모델이 다시 쓰면 고칠 수 있는 린트. 사람이 판단할 일(사실 확인 등)이 아니라 형식·표현·근거 위반이다. */
 export const REPAIRABLE = new Set(["introduction_name_missing", "approved_oneliner_changed", "introduction_repeated_sentence", "introduction_habit_question", "register_mismatch", "no_body_link", "question_specificity", "endorsement_need_review", "sentence_count", "length", "title_length", "outline_structure", "sections", "open_question", "avoid_terms", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_transliterated_names", "mixed_korean_terms", "mixed_language", "wrong_language", "banned_phrases", "paragraphs", "has_link", "preferred_link", "post_link", "no_exclamation", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "author_role_need_review", "no_invented_limit", "repo_name", "no_vote_request", "title_format", "foreign_script"]);
 
-type DraftJob = { ownWriter?: { reread?: true }; story?: Story; id: number; candidateId: number; channel?: Channel | null; lang?: string; editorInstruction?: string; /** 요청이 그대로 쓰라고 한 승인 문장(job meta). */ approvedLine?: string; user: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string };
+type DraftJob = { ownWriter?: { reread?: string }; story?: Story; id: number; candidateId: number; channel?: Channel | null; lang?: string; editorInstruction?: string; /** 요청이 그대로 쓰라고 한 승인 문장(job meta). */ approvedLine?: string; user: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string };
 
 export function readDraft(channel: Channel, json: unknown, customChannels: CustomChannel[] = []): { title?: string; body: string } {
   const r = (json ?? {}) as { title?: unknown; body?: unknown };
@@ -228,10 +228,11 @@ function checkLocalResultInTransaction(ctx: AppContext, ownerId: string, id: num
   const settings = getSettings(ctx, ownerId);
   const comparisonText = JSON.stringify(readJobDraft(job, json, settings.customChannels, settings.bannedPhrases));
   // 본인 Claude로 쓰는 글은 형식 위반이 없어도 처음 한 번은 다시 읽고 자료와 맞춰 보게 한다(호출 상한 OWN_WRITER_CALLS.local).
-  if (job.ownWriter && !job.ownWriter.reread) {
-    ctx.db.update(schema.llmJobs).set({ claimedAt: now, meta: { ...j.meta, ownWriter: { reread: true } } }).where(eq(schema.llmJobs.id, j.id)).run();
+  // 표시는 이번 클레임에만 유효하다. 끊긴 작업을 다시 받아 새로 쓴 글도 다시 읽는다.
+  if (job.ownWriter && job.ownWriter.reread !== input.claimToken) {
+    ctx.db.update(schema.llmJobs).set({ claimedAt: now, meta: { ...j.meta, ownWriter: { reread: input.claimToken } } }).where(eq(schema.llmJobs.id, j.id)).run();
     const post = readJobDraft(job, json, settings.customChannels, settings.bannedPhrases);
-    return { issues: [...issues.map(({ rule, detail }) => ({ rule, detail })), { rule: OWN_REREAD }], repairUser: ownRereadPrompt(j.user, post, issues.map(issueText)), comparisonText };
+    return { issues: [...issues.map(({ rule, detail }) => ({ rule, detail })), { rule: OWN_REREAD }], repairUser: ownRereadPrompt(j.user, post, issues.map(issueText), true), repairSchemaJson: ownRereadSchema(j.schemaJson), comparisonText };
   }
   if (!issues.length) return { issues: [], comparisonText };
   ctx.db.update(schema.llmJobs).set({ claimedAt: now }).where(eq(schema.llmJobs.id, j.id)).run();

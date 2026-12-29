@@ -175,6 +175,13 @@ export function storyEvidence(ctx: AppContext, ownerId: string, row: { id: numbe
   return { ...ev, mergedPrDetails: ev.mergedPrDetails?.filter((pr) => !unreleased.has(pr.title) && !unreleased.has(`${pr.title} (#${pr.number})`)) };
 }
 
+/** 본인 Claude로 쓰는 글의 자료. 릴리스하지 않은 PR은 제목과 스쿼시 커밋으로도 남지 않게 한다. "쓸 수 없는 것"에만 적힌다. */
+function ownWriterEvidence(ctx: AppContext, ownerId: string, row: { id: number; title: string; repo: string; evidence: unknown }): Evidence & { unreleasedPrTitles?: string[] } {
+  const ev = storyEvidence(ctx, ownerId, row), unreleasedPrTitles = windowFacts(ctx, ownerId, row.id, row, Infinity).unreleasedPrTitles;
+  const plain = (title: string) => title.replace(/\s*\(#\d+\)\s*$/, "").trim(), hidden = new Set(unreleasedPrTitles?.map(plain)), shipped = (title: string) => !hidden.has(plain(title));
+  return { ...ev, unreleasedPrTitles, mergedPrTitles: ev.mergedPrTitles?.filter(shipped), commitSubjects: ev.commitSubjects?.filter(shipped) };
+}
+
 /**
  * 저장소의 대표 릴리스 시각(글감과 상관없이). 가장 늦게 나온 것이 아니라 제목과 같은 규칙(core/releases)으로 고른다:
  * 옛 줄기의 늦은 백포트(v7.3.5)가 기준이 되면 main의 PR이 모두 출시된 것으로 보인다.
@@ -298,13 +305,13 @@ export function buildPrompt(ctx: AppContext, ownerId: string, kind: JobKind, can
   if (readmeOnlyIntroduction(introduction ? "introduction" : "update", channel, opts.instruction, c.evidence)) prompt.sourceScope = "readme";
   // 본인 Claude를 연결한 계정의 한국어 글은 저장소에 적힌 까닭에서 쓴다(core/own-writer). 편집 지시나 승인 문장이 있으면 그 요청이 글을 정하므로 전과 같다.
   if (usesOwnClaude(settings.llm) && isOwnWriterChannel(channel) && lang === "ko" && blogHost(row.repo) === undefined && !opts.instruction?.trim() && !prompt.approvedLine) {
-    const evidence = storyEvidence(ctx, ownerId, row), facts = draftLintFacts(c, profile, introduction ? "introduction" : "update"), spec = channelSpec(channel, settings.customChannels);
+    const facts = draftLintFacts(c, profile, introduction ? "introduction" : "update"), spec = channelSpec(channel, settings.customChannels);
     return {
       ...prompt, ownWriter: true, sourceScope: undefined, system: OWN_WRITER_SYSTEM,
       schema: spec.hasTitle ? DRAFT_SCHEMA : { ...DRAFT_SCHEMA, properties: { title: { type: "string", enum: [""] }, body: { type: "string" } } },
       user: ownWriterPrompt({
         name: facts.publicName ?? row.repo.split("/").at(-1)!, channel, introduction, why: profile?.why,
-        evidence: { ...evidence, unreleasedPrTitles: windowFacts(ctx, ownerId, candidateId, row, Infinity).unreleasedPrTitles },
+        evidence: ownWriterEvidence(ctx, ownerId, row),
         link: spec.linkPlacement === "reply" || spec.linkPlacement === "none" || channel === "threads" ? undefined : introductionLink({ homepage: c.evidence.homepage, repoUrl: c.evidence.repoUrl }) || undefined,
         guide: voiceGuideFor(settings.voice, lang, channel),
         examples: settings.voice.useExamples ? examplesFor(ctx, ownerId, channel, lang, 4, cross) : [],
@@ -564,7 +571,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   const adaptedIssues = origin?.adapted ? adaptedSourceIssues(body, origin.sourceBody) : [];
   const lint = [...lintDraftFor(ctx, ownerId, c.id, channel, title, body, args.draftPurpose, { language: lang, editorInstruction: args.editorInstruction, readmeOnly: args.sourceScope === "readme", approvedLine: args.approvedLine, ownWriter: args.ownWriter }), ...adaptedIssues];
   if (args.story) lint.push(...storyRecord(body, args.story));
-  if (args.ownWriter) lint.push({ rule: OWN_WRITER_RECORD, ok: true }, ...sourceGapLint(args.gaps ?? [], { title, body }, settings.ui?.locale));
+  if (args.ownWriter) lint.push({ rule: OWN_WRITER_RECORD, ok: true }, ...sourceGapLint(args.gaps, { title, body }, settings.ui?.locale));
   // Known mechanical failures must not create a new version. Human-review
   // warnings about factual scope remain visible and do not veto generation.
   const required = new Set(["length", "has_link", "preferred_link", "introduction_name_missing"]);
