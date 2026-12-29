@@ -7,7 +7,7 @@ import { INTRODUCTION_CRITIC_SCHEMA, INTRODUCTION_CRITIC_SYSTEM, INTRODUCTION_ED
 import { draftPurposeOf, koreanRegister } from "../core/prompts.js";
 import { voiceGuideFor } from "../core/voice.js";
 import { introFactsEligible, introFactsHint, introStory, retellMaterial, storyEligible } from "./intro-pipeline.js";
-import { confirmedGaps, OWN_CHECK_SCHEMA, OWN_CHECK_SYSTEM, OWN_WRITER_CALLS, ownCheckPrompt, ownProblems, ownRereadPrompt, usesOwnClaude } from "../core/own-writer.js";
+import { confirmedGaps, OWN_CHECK_SCHEMA, OWN_CHECK_SYSTEM, OWN_CHECK_TOKENS, OWN_WRITER_CALLS, ownCheckPrompt, ownProblems, ownRereadPrompt, usesOwnClaude } from "../core/own-writer.js";
 import { STORY_KINDS, storyBlock } from "../core/story.js";
 import { assembleRetell, isRetellChannel, RETELL_CHECK_SCHEMA, RETELL_CHECK_SYSTEM, RETELL_SYSTEM, retellCheckPrompt, retellLang, retellProblems, retellPrompt, retellSchema, retellStory, type RetellInput } from "../core/retell.js";
 import { channelSpec, type Channel } from "../core/channels.js";
@@ -269,7 +269,7 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
     try {
       // 확인 없이 들어온 작업(기준이 생기기 전, 본인 키로 넣은 뒤 공유 모델로 바꾼 것)은 다른 저장소의 내용이 섞였는지 알 수 없다.
       if (!job.shared && usesSharedModel(ctx, ownerId, config)) throw recheckNeeded(ctx, ownerId);
-      const call = (user: string, schemaJson = job.schemaJson, system = job.system, cfg = config, stop = signal) => callModel(ctx, ownerId, cfg, { system, user, schema: JSON.parse(schemaJson), schemaName: job.kind === "judge" ? "judgment" : job.kind === "lesson" ? "edit_lesson" : job.kind }, modelKind, { repos, admitted, background: Boolean(job.background), signal: stop });
+      const call = (user: string, schemaJson = job.schemaJson, system = job.system, cfg = config, stop = signal) => callModel(ctx, ownerId, cfg, { system, user, schema: JSON.parse(schemaJson), schemaName: job.kind === "judge" ? "judgment" : job.kind === "lesson" ? "edit_lesson" : job.kind, ...(system === OWN_CHECK_SYSTEM ? { maxTokens: OWN_CHECK_TOKENS } : {}) }, modelKind, { repos, admitted, background: Boolean(job.background), signal: stop });
       // 본 호출은 끝나는 즉시 기록한다. 뒤의 보정·반영이 실패해도 이미 쓴 호출이 오류로 잘못 남지 않게.
       // 모델 호출 수를 작업마다 센다(첫 소개 호출 예산 확인용). 보정·재시도까지 포함한다.
       let calls = 0;

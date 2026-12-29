@@ -179,6 +179,7 @@ export default function DraftPanel({
   const shownPublication = shown ? records.find((p) => p.draftId === shown.id) : undefined;
   const [showDraft, setShowDraft] = useState(false);
   const [remark, setRemark] = useState<string | null>(null);
+  const remarkInput = useRef<HTMLInputElement>(null);
   const [dropOpen, setDropOpen] = useState(false);
   const [dropReason, setDropReason] = useState<(typeof REASONS)[number][0]>("voice");
   const [rewriteOpen, setRewriteOpen] = useState(false);
@@ -826,6 +827,7 @@ export default function DraftPanel({
               <label className="field">
                 <span>{t("글 끝에 붙일 한마디")}</span>
                 <input
+                  ref={remarkInput}
                   value={remark}
                   autoFocus
                   placeholder={t("예: 저도 매주 손으로 옮겨 적고 있었습니다.")}
@@ -940,7 +942,15 @@ export default function DraftPanel({
       {!editing && (
         <DraftNotes
           draft={displayed}
-          onAdd={isOld || postDone ? undefined : (change) => setRemark((v) => [v?.trim(), change].filter(Boolean).join(" "))}
+          pending={remark ?? ""}
+          onAdd={
+            isOld || postDone
+              ? undefined
+              : (change) => {
+                  setRemark((v) => [v?.trim(), change].filter(Boolean).join(" "));
+                  remarkInput.current?.focus();
+                }
+          }
         />
       )}
 
@@ -956,6 +966,11 @@ export default function DraftPanel({
             )}
           </div>
           <p className="small muted post-caption">{t("채널에 직접 게시한 뒤 링크를 저장하세요.")}</p>
+          {channel === "show_hn" && (
+            <p className="small">
+              {t("Hacker News는 AI가 쓰거나 다듬은 글을 받지 않습니다. 이 초안은 사실을 확인하는 데만 쓰고, 글은 직접 써 주세요.")}
+            </p>
+          )}
           {spec.linkPlacement === "reply" && (homepage || sourceLink) && (
             <div className="row wrap gap-8 small">
               <span>{t("첫 답글 링크")}</span>

@@ -129,7 +129,8 @@ export type LintResult = { rule: string; ok: boolean; detail?: string };
 /** 본인 Claude가 글을 대조하며 남긴 것(초안 점검 기록 own_writer의 args.notes). 구절은 자료에 글자 그대로 있는 것만 남긴다. */
 export type DraftNotes = {
   sources: { sentence: string; quote: string; place: "release" | "pr" | "commit" | "readme" | "why" | "limits" | "homepage" | "description" }[];
-  changes: { change: string; used: boolean; why?: string }[];
+  /** sentence: 넣은 변경을 말한 글의 문장. 고치면서 지웠는지 이것으로 안다. */
+  changes: { change: string; used: boolean; sentence?: string; why?: string }[];
 };
 
 export type ConditionConfirmation = { revision: string; reviewedBy: string; reviewedAt: number };

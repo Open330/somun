@@ -224,3 +224,29 @@ it("lists the changes left out, adds one through the remark form, and folds the 
   show([draft()]);
   expect(screen.queryByText("문장마다 나온 곳")).toBeNull();
 });
+
+it("lists a used change as left out once its sentence is deleted, and adds a change only once without backticks", () => {
+  setLocale("ko");
+  const notes = {
+    sources: [],
+    changes: [
+      { change: "`load`: 지난주 식단을 불러옵니다", used: true, sentence: "지난주 식단을 불러옵니다.", why: "까닭이 적혀 있습니다." },
+      { change: "같은 재료를 합칩니다", used: true, sentence: "같은 재료를 합칩니다.", why: "두 번째입니다." },
+    ],
+  };
+  const lint = [{ rule: "own_writer", ok: true, args: { notes } }] as unknown as Draft["lint"];
+  show([draft({ body: "같은 재료를 합칩니다.", lint })]);
+  expect(screen.getAllByText("뺌")).toHaveLength(1);
+  expect(screen.queryByText("까닭이 적혀 있습니다.")).toBeNull();
+  expect(screen.getByText("두 번째입니다.")).toBeTruthy();
+  const add = screen.getByRole("button", { name: "글 끝에 넣기: load: 지난주 식단을 불러옵니다" }) as HTMLButtonElement;
+  fireEvent.click(add);
+  expect((screen.getByRole("textbox", { name: /글 끝에 붙일 한마디/ }) as HTMLInputElement).value).toBe("load: 지난주 식단을 불러옵니다.");
+  expect(add.disabled).toBe(true);
+});
+
+it("says that Hacker News does not take generated text", () => {
+  setLocale("ko");
+  show([draft({ channel: "show_hn", lang: "en", title: "Show HN: mealbox – shopping lists" })], "show_hn");
+  expect(screen.getByText(/Hacker News는 AI가 쓰거나 다듬은 글을 받지 않습니다/)).toBeTruthy();
+});

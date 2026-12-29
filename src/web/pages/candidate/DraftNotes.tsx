@@ -4,6 +4,9 @@ import { t } from "../../i18n";
 
 const flat = (text: string) => normalizeForMatch(text.replace(/`/g, "")).trim();
 
+/** X와 Threads는 백틱을 글자 그대로 보여 준다. */
+const plain = (text: string) => text.replace(/`([^`\n]+)`/g, "$1");
+
 const placeName = (place: Notes["sources"][number]["place"]) =>
   ({
     release: t("릴리스 노트"),
@@ -20,13 +23,24 @@ const notesOf = (draft: Draft): Notes | undefined =>
   (draft.lint.find((l) => l.rule === "own_writer") as { args?: { notes?: Notes } } | undefined)?.args?.notes;
 
 /** 이번 변경 가운데 글에 넣은 것과 뺀 것, 문장마다 나온 곳. 본인 Claude로 쓴 글에만 있다. */
-export default function DraftNotes({ draft, onAdd }: { draft: Draft; onAdd?: (change: string) => void }) {
+export default function DraftNotes({ draft, pending = "", onAdd }: { draft: Draft; pending?: string; onAdd?: (change: string) => void }) {
   const notes = notesOf(draft);
   if (!notes) return null;
   const body = flat(`${draft.title ?? ""}\n${draft.body}`);
-  // 고친 뒤 없어진 문장의 출처는 보이지 않고, 직접 붙인 변경은 넣은 것으로 본다.
+  // 고친 뒤 없어진 문장의 출처는 보이지 않는다. 넣은 변경은 그 문장을 지웠으면 뺀 것으로, 직접 붙인 변경은 넣은 것으로 본다.
   const sources = notes.sources.filter((s) => body.includes(flat(s.sentence)));
-  const changes = notes.changes.map((c) => ({ ...c, added: !c.used && body.includes(flat(c.change)) }));
+  const typed = flat(pending);
+  const changes = notes.changes.map((c) => {
+    const change = plain(c.change);
+    const kept = c.used && (!c.sentence || body.includes(flat(c.sentence)));
+    return {
+      change,
+      why: c.why,
+      asWritten: c.used ? kept : !body.includes(flat(change)),
+      used: kept || body.includes(flat(change)),
+      waiting: typed.includes(flat(change)),
+    };
+  });
   if (!sources.length && !changes.length) return null;
   return (
     <section className="draft-notes" aria-label={t("글의 근거")}>
@@ -36,18 +50,19 @@ export default function DraftNotes({ draft, onAdd }: { draft: Draft; onAdd?: (ch
           <ul>
             {changes.map((c) => (
               <li key={c.change}>
-                <b className={c.used || c.added ? "in" : "out"}>{c.used || c.added ? t("넣음") : t("뺌")}</b>
+                <b className={c.used ? "in" : "out"}>{c.used ? t("넣음") : t("뺌")}</b>
                 <div>
                   <span>{c.change}</span>
-                  {c.why && !c.added && <small>{c.why}</small>}
+                  {c.why && c.asWritten && <small>{c.why}</small>}
                 </div>
-                {!c.used && !c.added && onAdd && (
+                {!c.used && onAdd && (
                   <button
                     className="ghost sm"
+                    disabled={c.waiting}
                     onClick={() => onAdd(/[.!?。]$/.test(c.change) ? c.change : `${c.change}.`)}
                     aria-label={`${t("글 끝에 넣기")}: ${c.change}`}
                   >
-                    {t("글 끝에 넣기")}
+                    {c.waiting ? t("한마디 칸에 넣음") : t("글 끝에 넣기")}
                   </button>
                 )}
               </li>

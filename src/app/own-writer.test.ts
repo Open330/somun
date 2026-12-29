@@ -378,6 +378,36 @@ it("does not list a change the owner asked to keep out or one that is not releas
   expect((d.lint.find((l) => l.rule === OWN_WRITER_RECORD) as { args?: { notes?: { changes: unknown[] } } }).args?.notes?.changes).toEqual([{ change: "겹침 찾기", used: true }]);
 });
 
+const notesFrom = async (extra: Parameters<typeof written>[0], answer: object) => ((await written(extra, [out({ problems: [], sources: [], changes: [], ...answer })])).lint.find((l) => l.rule === OWN_WRITER_RECORD) as { args?: { notes?: { sources: unknown[]; changes: unknown[] } } }).args?.notes;
+
+it("hides a change that contains a forbidden word shorter than the change", async () => {
+  const notes = await notesFrom({ releaseNotes: "- 겹침 찾기\n- 비밀 기능 추가", experimental: ["비밀 기능"] }, { changes: [{ change: "겹침 찾기", used: false, sentence: "", why: "" }, { change: "비밀 기능 추가", used: false, sentence: "", why: "" }] });
+  expect(notes?.changes).toEqual([{ change: "겹침 찾기", used: false }]);
+});
+
+it("does not take README text for a release note because of its heading", async () => {
+  const changes = [{ change: "태그를 붙이고 올립니다", used: false, sentence: "", why: "" }, { change: "겹침 찾기", used: false, sentence: "", why: "" }];
+  const notes = await notesFrom({ releaseNotes: "- 겹침 찾기", readmeForChecks: `# cronpeek\n\n## 릴리스 절차\n태그를 붙이고 올립니다\n\n${"## 커밋".normalize("NFD")}\n태그를 붙이고 올립니다` }, { changes });
+  expect(notes?.changes).toEqual([{ change: "겹침 찾기", used: false }]);
+});
+
+it("gives no source to an empty sentence or to one the check doubted", async () => {
+  const quote = "02:58과 03:00에 시작하는 백업 둘을 놓쳐서", said = "02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다.";
+  expect(await notesFrom({}, { sources: [{ sentence: "``", quote }, { sentence: "\u200b", quote }] })).toBeUndefined();
+  updateSettings(ctx, ME, { llm: { provider: "local-agent" } });
+  const id = queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false }), claimToken = claimJob(ctx, ME, id, "claude@test").claimToken!;
+  completeJob(ctx, ME, id, { claimToken, resultJson: JSON.stringify({ title: "", body: POST, unsupported: [said], sources: [{ sentence: said, quote }], changes: [] }) });
+  const d = drafts().at(-1)!;
+  expect(d.lint.some((l) => l.rule === "source_gap")).toBe(true);
+  expect((d.lint.find((l) => l.rule === OWN_WRITER_RECORD) as { args?: unknown }).args).toBeUndefined();
+});
+
+it("leaves room for the longer check answer", async () => {
+  await written({}, [clean]);
+  expect(requests().filter((r) => r.system === OWN_CHECK_SYSTEM).every((r) => r.maxTokens === 8000)).toBe(true);
+  expect(requests()[0]!.maxTokens).toBeUndefined();
+});
+
 it("keeps the notes of a local worker's own check", () => {
   updateSettings(ctx, ME, { llm: { provider: "local-agent" } });
   const id = queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false }), claimToken = claimJob(ctx, ME, id, "claude@test").claimToken!;
