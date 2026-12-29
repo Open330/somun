@@ -130,10 +130,15 @@ const canonical = (value: string) => value.replace(/^v/, "");
  * 단위가 붙은 수치(2s)는 같은 단위로만 맞는다(2ms와 다르다). 단위 없이 쓴 수치는 원자료의 같은 수에 단위가 붙어 있어도 맞는 것으로 본다.
  */
 export function unsupportedNumbers(text: string, source: string): string[] {
-  const tokens = numberTokens(prose(source)).map(canonical);
+  const tokens = [...numberTokens(prose(source)).map(canonical), ...optionTimes(source)];
   const supported = new Set([...tokens, ...tokens.map(withoutUnit)]);
   return numberTokens(prose(text)).filter((value) => !supported.has(canonical(value)));
 }
+
+/** 명령 옵션의 시간 값(--within 10m, --timeout=30s)은 "10분"의 근거다. 10m은 크기로도 쓰므로 크기를 정하는 옵션은 뺀다. */
+const optionTimes = (source: string) =>
+  [...source.normalize("NFC").matchAll(/(?<![\w-])--([a-z][\w-]*)[ =]["']?(\d+)(ms|s|m|h)(?![\w.])/gi)]
+    .filter(([, name]) => !/mem|size|heap|disk|storage|cache|buffer|limit|bytes|rate|swap/i.test(name!)).map(([, , value, unit]) => `${Number(value)}${unit!.toLowerCase() === "m" ? "min" : unit!.toLowerCase()}`);
 
 const withoutUnit = (token: string) => token.replace(/(?<=\d)(?:ms|s|min|h|kb|mb|gb|tb)$/, "");
 

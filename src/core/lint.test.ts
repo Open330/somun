@@ -639,3 +639,11 @@ it("reads a Korean unit whatever particle or ending follows it", () => {
   // 단위로 시작하는 다른 낱말은 단위가 아니다.
   expect(numberTokens("3 분기 실적, 5 분야, 2 초기 설정")).toEqual(["3", "5", "2"]);
 });
+
+it("takes a time given to a command option as the source of the same time in words", () => {
+  const source = "```\ncronpeek overlap /etc/crontab --within 10m --timeout=30s\n```\ndocker run --memory 512m app";
+  expect(unsupportedNumbers("10분 안에 시작하면 겹친다고 보고, 30초까지 기다립니다.", source)).toEqual([]);
+  expect(unsupportedNumbers("Finds jobs that start within 10 minutes.", source)).toEqual([]);
+  expect(unsupportedNumbers("20분 안에 시작하면 겹친다고 봅니다.", source)).toEqual(["20min"]);
+  expect(unsupportedNumbers("512분 걸립니다.", source)).toEqual(["512min"]);
+});
