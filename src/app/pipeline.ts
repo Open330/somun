@@ -154,7 +154,14 @@ function recentFeedback(ctx: AppContext, ownerId: string, limit: number, cross: 
  * 초안이 창의 모든 변경을 최신 태그 하나에 몰아 "v0.8.56 adds …"라고 쓰지 않게 사실로 넘긴다.
  */
 export function windowFacts(ctx: AppContext, ownerId: string, candidateId: number, row: { title: string; repo: string } = getCandidateRow(ctx, ownerId, candidateId), max = 15): { windowReleases?: string[]; unreleasedPrTitles?: string[] } {
-  const { title, repo } = row;
+  const { releases, unreleased } = windowSignals(ctx, ownerId, candidateId, row);
+  return {
+    ...(releases.length > 1 ? { windowReleases: releases.map((s) => String((s.payload as { tag?: string }).tag ?? s.title)) } : {}),
+    ...(unreleased.length ? { unreleasedPrTitles: unreleased.slice(0, max).map((pr) => pr.title) } : {}),
+  };
+}
+
+function windowSignals(ctx: AppContext, ownerId: string, candidateId: number, { title, repo }: { title: string; repo: string }) {
   const signals = ctx.db.select().from(schema.signals).where(and(eq(schema.signals.ownerId, ownerId), eq(schema.signals.candidateId, candidateId))).all();
   const releases = signals.filter((s) => s.kind === "release").sort((a, b) => a.occurredAt - b.occurredAt);
   // 기준은 글감 제목의 릴리스(같은 줄기의 최신판). 옛 줄기의 백포트가 늦게 나왔다고 그 사이 main의 PR을 출시된 것으로 보지 않는다.
@@ -162,28 +169,28 @@ export function windowFacts(ctx: AppContext, ownerId: string, candidateId: numbe
   const latestAt = (releases.find((s) => s.title === title) ?? releases.at(-1))?.occurredAt ?? repoLatestReleaseAt(ctx, ownerId, repo);
   // 릴리스 직후의 정리 PR(chore(release): 0.6.0, changelog, version bump)은 그 릴리스의 일부다.
   const housekeeping = /^(?:chore|build|ci)\(release\)|^(?:chore|build|ci)(?:\([^)]*\))?!?:\s*(?:release|prepare release|bump version|version bump|update changelog)\b|^(?:release|prepare release|bump version|version bump)\b|^v?\d+\.\d+(?:\.\d+)?$|\bupdate changelog\b/i;
-  const unreleased = latestAt === undefined ? [] : signals.filter((s) => s.kind === "pr_merged" && s.occurredAt > latestAt && !housekeeping.test(s.title)).map((s) => s.title);
-  return {
-    ...(releases.length > 1 ? { windowReleases: releases.map((s) => String((s.payload as { tag?: string }).tag ?? s.title)) } : {}),
-    ...(unreleased.length ? { unreleasedPrTitles: unreleased.slice(0, max) } : {}),
-  };
+  const unreleased = latestAt === undefined ? [] : signals.filter((s) => s.kind === "pr_merged" && s.occurredAt > latestAt && !housekeeping.test(s.title)).map((s) => ({ title: s.title, number: (s.payload as { number?: number } | null)?.number }));
+  return { releases, unreleased };
+}
+
+/** 릴리스하지 않은 PR을 가려내는 기준. 번호를 알면 번호로 본다: 제목이 같은 출시된 PR은 남기고, 제목을 고쳐 스쿼시한 커밋은 뺀다. 한쪽이라도 번호가 없으면 제목으로 본다. */
+function unreleasedFilter(prs: { title: string; number?: number }[]): (item: { title: string; number?: number }) => boolean {
+  const plain = (title: string) => title.replace(/\s*\(#\d+\)\s*$/, "").trim(), numberOf = (title: string) => Number(/\(#(\d+)\)\s*$/.exec(title)?.[1]) || undefined;
+  const hidden = prs.map((pr) => ({ title: plain(pr.title), number: pr.number ?? numberOf(pr.title) }));
+  return (item) => { const title = plain(item.title), number = item.number ?? numberOf(item.title); return hidden.some((pr) => pr.number && number ? pr.number === number : pr.title === title); };
 }
 
 /** 이야기를 찾을 근거. 아직 릴리스하지 않은 PR은 이미 쓸 수 있는 기능처럼 소개되지 않게 뺀다. */
 export function storyEvidence(ctx: AppContext, ownerId: string, row: { id: number; title: string; repo: string; evidence: unknown }): Evidence {
-  const ev = row.evidence as Evidence, unreleased = new Set(windowFacts(ctx, ownerId, row.id, row, Infinity).unreleasedPrTitles);
-  return { ...ev, mergedPrDetails: ev.mergedPrDetails?.filter((pr) => !unreleased.has(pr.title) && !unreleased.has(`${pr.title} (#${pr.number})`)) };
+  const ev = row.evidence as Evidence, unreleased = unreleasedFilter(windowSignals(ctx, ownerId, row.id, row).unreleased);
+  return { ...ev, mergedPrDetails: ev.mergedPrDetails?.filter((pr) => !unreleased(pr)) };
 }
 
-/** 본인 Claude로 쓰는 글의 자료. 릴리스하지 않은 PR은 제목과 스쿼시 커밋으로도 남지 않게 한다. "쓸 수 없는 것"에만 적힌다. */
+/** 본인 Claude로 쓰는 글의 자료. 릴리스하지 않은 PR은 제목과 스쿼시 커밋으로도 남지 않게 한다. "쓸 수 없는 것"에만 적힌다. 일반 병합 안의 커밋은 시각을 저장하지 않아 가릴 수 없다. */
 function ownWriterEvidence(ctx: AppContext, ownerId: string, row: { id: number; title: string; repo: string; evidence: unknown }): Evidence & { unreleasedPrTitles?: string[] } {
-  const ev = storyEvidence(ctx, ownerId, row), unreleasedPrTitles = windowFacts(ctx, ownerId, row.id, row, Infinity).unreleasedPrTitles;
-  // 번호를 아는 PR은 번호로 가린다. 제목이 같은 출시된 PR은 남기고, 제목을 고쳐 스쿼시한 커밋은 뺀다. 일반 병합 안의 커밋은 시각을 저장하지 않아 가릴 수 없다.
-  const plain = (title: string) => title.replace(/\s*\(#\d+\)\s*$/, "").trim(), numberOf = (title: string) => Number(/\(#(\d+)\)\s*$/.exec(title)?.[1]) || undefined;
-  const details = (row.evidence as Evidence).mergedPrDetails ?? [];
-  const hidden = (unreleasedPrTitles ?? []).map((title) => { const same = details.filter((pr) => pr.title === title); return { title: plain(title), number: numberOf(title) ?? (same.length === 1 ? same[0]!.number : undefined) }; });
-  const shipped = (title: string) => !hidden.some((pr) => pr.number && numberOf(title) ? pr.number === numberOf(title) : pr.title === plain(title));
-  return { ...ev, unreleasedPrTitles, mergedPrTitles: ev.mergedPrTitles?.filter(shipped), commitSubjects: ev.commitSubjects?.filter(shipped) };
+  const ev = storyEvidence(ctx, ownerId, row), { unreleased } = windowSignals(ctx, ownerId, row.id, row), hidden = unreleasedFilter(unreleased);
+  const shipped = (title: string) => !hidden({ title });
+  return { ...ev, ...(unreleased.length ? { unreleasedPrTitles: unreleased.map((pr) => pr.title) } : {}), mergedPrTitles: ev.mergedPrTitles?.filter(shipped), commitSubjects: ev.commitSubjects?.filter(shipped) };
 }
 
 /**
