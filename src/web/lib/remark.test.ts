@@ -20,3 +20,10 @@ it("does not join a list item or a labelled link", () => {
   expect(withRemark("하나.\n둘.\n[링크](https://a.b)", "말.")).toBe("하나.\n둘. 말.\n\n[링크](https://a.b)");
   expect(withRemark("하나.\n자세히: https://a.b", "말.")).toBe("하나. 말.\n\n자세히: https://a.b");
 });
+
+it("puts the remark after a one-line post or a list that ends with a link", () => {
+  expect(withRemark("새 버전을 냈습니다: https://a.b", "말.")).toBe("새 버전을 냈습니다: https://a.b 말.");
+  expect(withRemark("새 버전을 냈습니다: https://a.b\n\n#cli", "말.")).toBe("새 버전을 냈습니다: https://a.b 말.\n\n#cli");
+  expect(withRemark("기능:\n- 빠름\n- 문서: https://a.b", "말.")).toBe("기능:\n- 빠름\n- 문서: https://a.b\n\n말.");
+  expect(withRemark("하나.\n자세히\uFF1A https://a.b", "말.")).toBe("하나. 말.\n\n자세히\uFF1A https://a.b");
+});

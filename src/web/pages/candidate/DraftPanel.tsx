@@ -1036,7 +1036,7 @@ export default function DraftPanel({
                   setRecorded({ id: r.id, draftId: postDraft.id, url: postLink(url) ?? "", publishedAt: new Date(publishedAt).getTime() });
                   setShowDraft(false);
                   setUrl("");
-                  setRemark(null);
+                  if (postDraft.id === latest.id) setRemark(null);
                   notice(t("발행 기록에 저장했습니다."));
                 } catch (err) {
                   report(`${t("게시 링크를 저장하지 못했습니다.")} ${(err as Error).message}`);
