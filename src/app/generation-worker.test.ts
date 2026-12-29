@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import { eq } from "drizzle-orm";
 import pino from "pino";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, schema } from "../infra/db/index.js";
 import { LlmError, runLlm, type LlmResult } from "../infra/llm/providers.js";
 import { createApp } from "../server/app.js";
@@ -975,4 +975,32 @@ it("does not look for a story in changes merged after the latest release", async
   const asked = vi.mocked(runLlm).mock.calls.find(([, prompt]) => "origin" in (prompt.schema as { properties: object }).properties)![1].user;
   expect(asked).toContain("Old body text");
   expect(asked).not.toContain("New body text");
+});
+
+describe("retelling an introduction that has a story", () => {
+  const SCENE = "새벽 3시에 백업 작업 두 개가 함께 돌아 디스크가 꽉 찼습니다.", RETOLD = `${SCENE} 그래서 겹치는 작업을 보여 주는 b를 만들었습니다.\n\nhttps://github.com/a/b`;
+  const retell = (parts: unknown, checks: unknown[]) => {
+    storyModel({ story: { origin: STORY_ORIGIN, lesson: "", measured: "" }, draft: STORY_TOLD, edited: STORY_TOLD });
+    const model = vi.mocked(runLlm).getMockImplementation()!;
+    vi.mocked(runLlm).mockImplementation(async (...args) => {
+      if ("scene" in (args[1].schema as { properties: object }).properties) return output(parts);
+      if (args[1].system.startsWith("You compare a post")) return output(checks.shift());
+      return model(...args);
+    });
+  };
+  const ok = { scene: SCENE, product: "그래서 겹치는 작업을 보여 주는 b를 만들었습니다." };
+  it("uses the retold post when it passes the format and source checks", async () => {
+    retell(ok, [{ problems: [] }]);
+    expect(await storyDraft()).toEqual([RETOLD]);
+  });
+  it("tries again with the reported sentence, then keeps the original draft", async () => {
+    const bad = { problems: [{ quote: SCENE, why: "원문과 다름" }] };
+    retell(ok, [bad, bad]);
+    expect(await storyDraft()).toEqual([STORY_TOLD]);
+    expect(vi.mocked(runLlm).mock.calls.some(([, prompt]) => prompt.user.includes("Your last version failed") && prompt.user.includes("원문과 다름"))).toBe(true);
+  });
+  it.each([["an empty part", { scene: SCENE, product: "" }, []], ["a number the sources do not have", { ...ok, product: "그래서 b를 만들었고 시간이 87% 줄었습니다." }, []], ["an unreadable check", ok, [{}, {}]]])("keeps the original draft after %s", async (_name, parts, checks) => {
+    retell(parts, checks);
+    expect(await storyDraft()).toEqual([STORY_TOLD]);
+  });
 });

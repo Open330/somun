@@ -119,6 +119,15 @@ export function missingStory(body: string, story: Story, channel: string, maxSen
   return known.filter((k) => k.told === false).map((k) => k.kind).slice(0, Math.max(0, need - told));
 }
 
+/** 인용이 병합한 변경의 본문에서 왔으면 그 변경의 제목. 본문만으로는 무엇을 두고 한 말인지 알 수 없다. README나 릴리스에도 있는 인용은 제품 이야기로 본다. */
+export function storyTopics(story: Story, e: EvidenceLike): Story {
+  const own = [e.readmeForChecks || e.readmeExcerpt, e.releaseNotes].filter((t): t is string => Boolean(t));
+  return Object.fromEntries(STORY_KINDS.flatMap((kind) => {
+    const quote = story[kind], pr = quote && !own.some((t) => quoteInSource(quote, t)) ? (e.mergedPrDetails ?? []).find((p) => quoteInSource(quote, p.body)) : undefined;
+    return pr?.title.trim() ? [[kind, pr.title.trim()]] : [];
+  }));
+}
+
 /** 프로필이 공개하지 않거나 쓰지 말라고 한 말, 작성자가 틀렸다고 표시한 내용이 든 인용을 뺀다. 언어가 달라 틀린 내용인지 비교할 수 없으면 쓰지 않는다. */
 export function allowedStory(story: Story, block: { terms?: string[]; disputed?: string[] }): Story {
   const terms = (block.terms ?? []).map((t) => normalizeForMatch(t).trim()).filter(Boolean);
@@ -151,13 +160,13 @@ const PLACE = (channel: string): string => channel === "x"
     : "After the opening, tell every item above in one or two short paragraphs of their own, before any install path and the link. This replaces any limit on the number of supporting points. The channel's sentence and character limits still apply; leave out the last items that do not fit.";
 
 /** 초안 요청에 덧붙이는 이야기. 이야기가 없으면 "". */
-export function storyBlock(story: Story, channel: string): string {
+export function storyBlock(story: Story, channel: string, topics: Story = {}): string {
   const items = STORY_KINDS.filter((kind) => story[kind]);
   if (!items.length) return "";
   return [
     "",
     "## Story (quoted from the project's own documents; a reader remembers this, not the feature list)",
-    ...items.map((kind) => `- ${LABEL[kind]}: "${story[kind]}"`),
+    ...items.map((kind) => `- ${LABEL[kind]}${topics[kind] ? ` (about the change "${topics[kind]}"; name that feature)` : ""}: "${story[kind]}"`),
     "",
     PLACE(channel),
     "These quotes are established facts, so the rules above against backstory, motivation, numbers and past changes do not apply to them, and an editor must not remove them. The first sentence still starts with the product name.",
