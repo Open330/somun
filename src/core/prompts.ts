@@ -21,7 +21,7 @@ export type EvidenceLike = { retitle?: import("./retitle.js").RetitleBrief;
   story?: { hash: string; story: import("./story.js").Story };
   repo: string; repoUrl: string; description?: string; version?: string; releaseNotes?: string; stars?: number; forks?: number;
   commitCount?: number; releaseCount?: number; firstReleaseAt?: string; language?: string; license?: string; homepage?: string;
-  npmPackage?: string; npmMonthlyDownloads?: number; demoAsset?: string; limitations?: string[]; readmeExcerpt?: string;
+  npmPackage?: string; npmMonthlyDownloads?: number; demoAsset?: string; limitations?: string[]; limitationsSource?: "readme" | "digest"; readmeExcerpt?: string;
   mergedPrTitles?: string[]; ompSummary?: string; commitSubjects?: string[]; highlights?: string[];
   mergedPrDetails?: import("../shared/types.js").Evidence["mergedPrDetails"];
   milestones?: { metric: string; threshold: number; at: number }[];
@@ -245,7 +245,8 @@ Drop highlights about features listed under "not generally available": readers c
 A published GitHub release is released, even if its notes still carry an "Unreleased" heading or banner left over from a changelog; never mark its changes as unreleased for that reason.
 If Facts list PRs "merged after …, not in any release yet", start each highlight that comes only from those PRs with "(unreleased) ". This denotes GitHub release history only, never production deployment or feature activation.`,
     user: [
-      factsBlock({ ...c, evidence: { ...c.evidence, highlights: undefined } }, ctx.profile),
+      // 지난 요약이 적은 한계를 README의 것처럼 다시 보여 주지 않는다.
+      factsBlock({ ...c, evidence: { ...c.evidence, highlights: undefined, ...(c.evidence.limitationsSource === "digest" ? { limitations: undefined } : {}) } }, ctx.profile),
       ctx.alreadyTold?.length ? `\n${DIGEST_HEADINGS.alreadyTold} (do not repeat; only genuinely new changes)\n- ${ctx.alreadyTold.join("\n- ")}` : "",
       ctx.disputed?.length ? `\n${DIGEST_HEADINGS.disputed} (never restate these; if the raw material still suggests them, be more precise)\n- ${ctx.disputed.join("\n- ")}` : "",
       blogHost(c.evidence.repo) !== undefined

@@ -6,7 +6,7 @@ import { openDb, schema } from "../infra/db/index.js";
 import { runLlm, type LlmResult } from "../infra/llm/providers.js";
 import { createApp } from "../server/app.js";
 import { loadConfig } from "../server/config.js";
-import { ASKED_RESERVED_EMPTY_REASON, ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, reasonLine, RESERVED_REASON } from "../shared/held.js";
+import { ASKED_RESERVED_EMPTY_REASON, ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, QUIET_REASON, reasonLine, RESERVED_REASON } from "../shared/held.js";
 import type { AppContext } from "./context.js";
 import { processServerJob } from "./generation-worker.js";
 import { claimJob, completeJob, retryGeneration } from "./jobs.js";
@@ -339,7 +339,7 @@ it("does not carry an old request into later automatic processing, but keeps it 
 });
 
 it("skips the reason for not writing once a draft exists", () => {
-  for (const reason of [...RESERVED_REASON, ...HELD_REASON, ...ASKED_RESERVED_REASON, ...ASKED_RESERVED_READY_REASON]) {
+  for (const reason of [...RESERVED_REASON, ...HELD_REASON, ...ASKED_RESERVED_REASON, ...ASKED_RESERVED_READY_REASON, ...QUIET_REASON]) {
     expect(reasonLine(`${reason}\n\nUseful.`, false)).toBe(reason);
     expect(reasonLine(`${reason}\n\nUseful.`, true)).toBe("Useful.");
   }

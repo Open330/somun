@@ -11,7 +11,7 @@ export const ASKED_RESERVED_EMPTY_REASON = ["같은 저장소의 다른 글감�
 export const QUIET_REASON = ["이번 변경은 의존성이나 문서 정리처럼 이용자에게 달라지는 것이 없어 초안을 쓰지 않았습니다. 제품을 처음 소개하는 글을 쓰려면 글감 화면에서 ‘서비스 처음 소개하기’를 눌러 주세요.", "Nothing in this update changes what users see, such as dependency or documentation upkeep, so no draft was written. To introduce the product, choose “Introduce the service” on the story page."] as const;
 /** 2026-12-28 전에 저장한 판단에 남아 있는 옛 문구("글감을 열어 …")를 지금 문구로 바꾼다. */
 const current = (line: string) => line.replace("글감을 열어 ‘", "글감 화면에서 ‘").replace(/open it and choose (“[^”]+”)\.$/, "choose $1 on the story page.");
-const HELD = new Set<string>([...RESERVED_REASON, ...HELD_REASON, ...ASKED_RESERVED_REASON, ...ASKED_RESERVED_READY_REASON, ...ASKED_RESERVED_EMPTY_REASON]);
+const HELD = new Set<string>([...RESERVED_REASON, ...HELD_REASON, ...ASKED_RESERVED_REASON, ...ASKED_RESERVED_READY_REASON, ...ASKED_RESERVED_EMPTY_REASON, ...QUIET_REASON]);
 
 /** 목록에 보일 판단 이유 한 줄. 초안이 이미 있으면 "초안을 쓰지 않은 이유"는 건너뛴다. */
 export function reasonLine(reasoning: string | undefined, hasDraft: boolean): string {

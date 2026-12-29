@@ -456,19 +456,42 @@ describe("never-announced projects are judged as introductions", () => {
     expect(ctx.db.select().from(schema.llmJobs).all().find((j) => j.kind === "draft")?.meta?.draftPurpose).toBe("introduction");
   });
 
+  it.each([
+    ["a new repository", "new-repo", "Initial commit", "Initial commit"],
+    ["a star milestone", "milestone", "- Bump dev dependencies", "chore: tidy"],
+    ["a release whose changes were already in the profile", "release", "- Add a cost preview\n- Bump dev dependencies", "Add a cost preview (#3)"],
+    ["a first release", "release", "Initial release", "chore: tidy"],
+  ])("still introduces %s when the digest comes back empty", (_name, type, releaseNotes, title) => {
+    ctx.db.update(schema.candidates).set({ type: type as "release", evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", releaseNotes, mergedPrTitles: [title], highlights: [], highlightsAt: 1 } }).run();
+    expect(judge(modest).decision).toBe("draft");
+    expect(ctx.db.select().from(schema.judgments).get()!.purpose).toBe("introduction");
+  });
+
+  it("does not offer a first introduction for a quiet release of an announced repo", () => {
+    announced();
+    ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", releaseNotes: "## What's Changed\n* chore(deps): bump vite from 5.0.0 to 5.0.1 by @bot in #3\n\n**Full Changelog**: https://github.com/vitejs/vite/compare/a...b", highlights: [], highlightsAt: 1 } }).run();
+    expect(judge(modest).decision).toBe("ask");
+    expect(ctx.db.select().from(schema.judgments).get()!.reasoning).not.toContain("처음 소개");
+  });
+
   it("does not call a release quiet when its findings only failed the number check", () => {
     ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", releaseNotes: "- Faster start", highlights: [], unverifiedHighlights: [{ text: "3x faster", numbers: ["3x"] }], highlightsAt: 1 } }).run();
     expect(judge(modest).decision).toBe("draft");
   });
 
   it("drops a stage the sources never state from the digest limitations", () => {
-    const digest = (readme: string) => {
-      ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", readmeForChecks: readme } }).run();
+    const digest = (readme: string, extra: object = {}) => {
+      ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", readmeForChecks: readme, ...extra } }).run();
       applyResult(ctx, "test", { kind: "digest", digestRevision: DIGEST_REVISION, candidateId: id, model: "t", result: { highlights: ["Adds a flag."], limitations: ["beta 단계입니다.", "systemd timer는 읽지 못합니다."] } });
       return (ctx.db.select().from(schema.candidates).get()!.evidence as { limitations?: string[] }).limitations;
     };
     expect(digest("systemd timer는 아직 읽지 못합니다.")).toEqual(["systemd timer는 읽지 못합니다."]);
+    expect(digest("Reads the alpha channel. An experimental flag exists.")).toEqual(["systemd timer는 읽지 못합니다."]);
     expect(digest("This is a beta. systemd timer는 아직 읽지 못합니다.")).toEqual(["beta 단계입니다.", "systemd timer는 읽지 못합니다."]);
+    expect(digest("Plain.", { version: "v1.0.0-beta.2" })).toEqual(["beta 단계입니다.", "systemd timer는 읽지 못합니다."]);
+    // 필터가 생기기 전에 저장된 요약의 한계는 다시 분석하면 바뀐다. README의 한계는 그대로 둔다.
+    expect(digest("Plain.", { limitations: ["beta 단계입니다."], limitationsSource: "digest" })).toEqual(["systemd timer는 읽지 못합니다."]);
+    expect(digest("Plain.", { limitations: ["No Windows."], limitationsSource: "readme" })).toEqual(["No Windows."]);
   });
 
   it("leaves the introduction to an existing live introduction draft on another candidate", () => {
