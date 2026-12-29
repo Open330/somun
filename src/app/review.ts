@@ -111,7 +111,7 @@ function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number
   const needsConditionReview = review.required && review.confirmedAt === undefined;
   // A clipboard check runs the same rules without crediting the copy or adding an example.
   const checkCopy = input.markCopied || input.copyIfClean !== undefined;
-  const copyHeld = Boolean(checkCopy && (needsConditionReview || (input.copyIfClean && lint.some((r) => COPY_CONFIRM_RULES.has(r.rule) && !r.ok && (r.rule !== "source_conditions_need_review" || review.confirmedAt === undefined)))));
+  const copyHeld = Boolean(checkCopy && (needsConditionReview || (input.copyIfClean && lint.some((r) => COPY_CONFIRM_RULES.has(r.rule) && !r.ok && (r.rule !== "source_conditions_need_review" || (review.confirmedAt === undefined && !review.autoChecked))))));
   if (copyHeld) input = { ...input, markCopied: false };
   if (changed) {
     ctx.db.insert(schema.draftEdits).values({ ownerId, draftId: id, channel: d.channel, before: d.body, after: input.body, createdAt: now }).run();
@@ -127,7 +127,9 @@ function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number
     emit(ctx, ownerId, { resource: "examples" });
   }
   emit(ctx, ownerId, { resource: "drafts", id });
-  return { ...toDraft(getDraftRow(ctx, ownerId, id)), conditionReview: review, ...(copyHeld ? { copyHeld: true } : {}) };
+  const saved = toDraft(getDraftRow(ctx, ownerId, id));
+  // 글감 화면(getCandidateDetail)과 같게, 대조를 마친 글에는 조건 확인 경고를 붙이지 않는다.
+  return { ...saved, lint: review.autoChecked ? saved.lint.filter((r) => r.rule !== "source_conditions_need_review") : saved.lint, conditionReview: review, ...(copyHeld ? { copyHeld: true } : {}) };
 }
 
 export function dropDraft(ctx: AppContext, ownerId: string, id: number, reason: FeedbackReason, note?: string): void {

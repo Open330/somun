@@ -108,7 +108,8 @@ export function getCandidateDetail(ctx: AppContext, ownerId: string, id: number)
   const drafts = draftRows.map((r) => {
     const d = toDraft(r);
     // README·홈페이지만으로 쓴 소개는 PR 원문을 쓰지 않았으므로 PR 조건 확인 경고를 붙이지 않는다.
-    return { ...d, conditionReview: conditionReviewState(r, c.evidence as Evidence, profile?.profile), lint: [...d.lint.filter((l) => l.rule !== "source_conditions_need_review"), ...(conditionReview && r.sourceScope !== "readme" ? [conditionReview] : [])] };
+    const review = conditionReviewState(r, c.evidence as Evidence, profile?.profile);
+    return { ...d, conditionReview: review, lint: [...d.lint.filter((l) => l.rule !== "source_conditions_need_review"), ...(conditionReview && r.sourceScope !== "readme" && !review.autoChecked ? [conditionReview] : [])] };
   });
   const draftById = new Map(draftRows.map((d) => [d.id, d]));
   const publications = ctx.db.select().from(schema.publications).where(eq(schema.publications.candidateId, id)).all().map((r) => {

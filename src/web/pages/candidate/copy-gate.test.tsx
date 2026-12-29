@@ -106,3 +106,20 @@ it("shows a failure that appears above the button", async () => {
   // 알림이 그려진 뒤의 effect가 화면을 옮긴다. 느린 기기에서는 알림을 찾은 때보다 늦다.
   await waitFor(() => expect(seen).toHaveBeenLastCalledWith(alert));
 });
+
+it("shows the finished post and copy first, and copies a checked post in one press", async () => {
+  const writeText = vi.fn(async () => undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const checked = { ...draft, conditionReview: { required: false, autoChecked: true, revision: "r1", sources: [source] } } as Draft;
+  post.mockImplementation(async (_url, input: { markCopied: boolean }) => ({
+    ...checked,
+    status: input.markCopied ? "copied" : "proposed",
+  }));
+  show([checked]);
+  const panel = screen.getByText("Claude가 자료와 대조함").closest("details")!;
+  expect(panel.open).toBe(false);
+  expect(copy().compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(copy());
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(draft.body));
+  expect(seen).not.toHaveBeenCalled();
+});

@@ -127,6 +127,7 @@ export default function DraftEvidenceReview({
   const parts = [...(title?.trim() ? [title.trim()] : []), ...sentences(body, lang)];
   // A changed sentence must not keep the selection from the previous wording.
   const active = selected && parts.includes(selected) ? selected : null;
+  const panel = useRef<HTMLDetailsElement>(null);
   const conditions = useRef<HTMLElement>(null);
   const shownHold = useRef<typeof held>(null);
   // 복사 버튼은 이 칸보다 한참 아래에 있다. 휴대폰에서는 멈춘 이유가 화면 밖이라 버튼이 고장 난 것처럼 보였다.
@@ -150,6 +151,10 @@ export default function DraftEvidenceReview({
   const incomplete = sources.filter((source) => source.truncated || !source.text.trim());
   const sourceUrl = safeSourceUrl(evidence.repoUrl);
   const confirmed = review?.confirmedAt !== undefined && !dirty;
+  // 확인을 마치면 접어 글과 복사 버튼으로 돌아간다.
+  useEffect(() => {
+    if (confirmed) panel.current?.removeAttribute("open");
+  }, [confirmed]);
   const labels = {
     homepage: t("공식 홈페이지"),
     readme: isBlog ? t("블로그 글") : t("수집된 README 발췌"),
@@ -158,13 +163,21 @@ export default function DraftEvidenceReview({
     profile: t("프로필 제한사항"),
   };
   return (
-    <details className="draft-evidence-review" open={review?.required && !confirmed ? true : undefined}>
+    <details className="draft-evidence-review" ref={panel}>
       <summary>
         {t("문장과 원자료 대조")}
         {review?.required && (
           <span className={`badge ${confirmed ? "outline" : "warn"}`}>{confirmed ? t("사용자 확인 완료") : t("원문 조건 확인 필요")}</span>
         )}
+        {review?.autoChecked && !dirty && <span className="badge outline">{t("Claude가 자료와 대조함")}</span>}
       </summary>
+      {review?.autoChecked && !dirty && (
+        <p className="small">
+          {t(
+            "연결한 Claude가 저장소의 조건을 읽고 문장마다 대조했고, 남은 문제를 찾지 못했습니다. 자동 대조이며 정확성을 보증하지는 않습니다.",
+          )}
+        </p>
+      )}
       <p className="small muted">{t("문장을 고르고 원문 표현으로 자료를 검색하세요. 검색 결과는 사실 확인 완료를 뜻하지 않습니다.")}</p>
       {editing && <p className="small">{t("수정 중인 문장을 보여줍니다. 자동 점검 결과는 저장 후 갱신됩니다.")}</p>}
       <div className="evidence-review-grid">
