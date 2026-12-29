@@ -3,7 +3,7 @@ import type { SourceExcerptOrigin } from "../shared/types.js";
 import { and, eq } from "drizzle-orm";
 import { channelSpec, draftChannelSpec, lengthInstruction, submittedTitle, type Channel, type CustomChannel } from "../core/channels.js";
 import { requestsQuestion, type LintResult } from "../core/lint.js";
-import { OWN_REREAD, ownRereadPrompt, ownRereadSchema } from "../core/own-writer.js";
+import { OWN_REREAD, ownIssueText, ownRereadPrompt, ownRereadSchema } from "../core/own-writer.js";
 import { missingStory, STORY_MISSING, type Story } from "../core/story.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { approvedPrefixEnd } from "../core/text-match.js";
@@ -41,7 +41,6 @@ export function readJobDraft(job: DraftJob, json: unknown, customChannels: Custo
 }
 
 /** 모델에 알려 줄 위반 한 줄. */
-export const issueText = (issue: { rule: string; detail?: string }): string => `${issue.rule}${issue.detail ? `: ${issue.detail}` : ""}`;
 
 /** 고칠 수 있는 린트 위반. 본문이 비었으면 null(비교할 수 없는 결과). */
 export function draftIssues(ctx: AppContext, ownerId: string, job: DraftJob, json: unknown, introductionEdit = false): LintResult[] | null {
@@ -232,7 +231,7 @@ function checkLocalResultInTransaction(ctx: AppContext, ownerId: string, id: num
   if (job.ownWriter && job.ownWriter.reread !== input.claimToken) {
     ctx.db.update(schema.llmJobs).set({ claimedAt: now, meta: { ...j.meta, ownWriter: { reread: input.claimToken } } }).where(eq(schema.llmJobs.id, j.id)).run();
     const post = readJobDraft(job, json, settings.customChannels, settings.bannedPhrases);
-    return { issues: [...issues.map(({ rule, detail }) => ({ rule, detail })), { rule: OWN_REREAD }], repairUser: ownRereadPrompt(j.user, post, issues.map(issueText), true), repairSchemaJson: ownRereadSchema(j.schemaJson), comparisonText };
+    return { issues: [...issues.map(({ rule, detail }) => ({ rule, detail })), { rule: OWN_REREAD }], repairUser: ownRereadPrompt(j.user, post, issues.map((issue) => ownIssueText(issue, job.channel)), true), repairSchemaJson: ownRereadSchema(j.schemaJson), comparisonText };
   }
   if (!issues.length) return { issues: [], comparisonText };
   ctx.db.update(schema.llmJobs).set({ claimedAt: now }).where(eq(schema.llmJobs.id, j.id)).run();

@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { eq } from "drizzle-orm";
 import pino from "pino";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { OWN_CHECK_SYSTEM, OWN_WRITER_CALLS, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM } from "../core/own-writer.js";
+import { OWN_CHECK_SYSTEM, OWN_WRITER_CALLS, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM, ownIssueText } from "../core/own-writer.js";
 import { DIGEST_REVISION } from "../core/prompts.js";
 import { isBetterRepair } from "../core/draft-repair.js";
 import { openDb, schema } from "../infra/db/index.js";
@@ -126,6 +126,20 @@ it("rereads the post, fixes the sentence the source check reported, and checks t
   expect(drafts()[0]!.body).toBe(POST);
   expect(drafts()[0]!.lint).toContainEqual(expect.objectContaining({ rule: OWN_WRITER_RECORD, ok: true }));
   expect(drafts()[0]!.lint.filter((l) => l.rule === "source_gap")).toEqual([]);
+});
+
+it("shortens an over-long X post twice before the source check, naming how much to cut instead of the limit", async () => {
+  const long = (n: number) => `cronpeek은 ${"가".repeat(n)}를 찾습니다.\n\n${LINK}`;
+  answer([post(long(150)), post(long(130)), post(POST)], [clean]);
+  queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(requests().map((r) => r.system === OWN_CHECK_SYSTEM)).toEqual([false, false, false, true]);
+  expect(requests()[1]!.user).toMatch(/한글로 \d+자쯤 덜어 낸다/);
+  expect(requests()[1]!.user).not.toContain("/280");
+  expect(drafts()[0]!.body).toBe(POST);
+  expect(ownIssueText({ rule: "length", detail: "330/280" }, "x")).toContain("한글로 60자쯤");
+  expect(ownIssueText({ rule: "length", detail: "530/500" }, "threads")).toContain("한글로 70자쯤");
+  expect(ownIssueText({ rule: "length", detail: "너무 짧음" }, "x")).toBe("length: 너무 짧음");
 });
 
 it("never exceeds the announced number of calls, and marks a sentence it could not support", async () => {
