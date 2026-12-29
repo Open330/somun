@@ -1,3 +1,4 @@
+import { selfCheckedGaps } from "../core/own-writer.js";
 import type { Story } from "../core/story.js";
 import { readSourceExcerptResult } from "./source-excerpt.js";
 import { assertSharedAdmission, knownVisibility } from "./shared-guard.js";
@@ -25,7 +26,7 @@ export const JOB_LEASE_MS = 10 * 60_000;
 export const MAX_JOB_ATTEMPTS = 3;
 /** 실패 이유로 저장하는 코드. 읽을 때 문장이 된다(job-errors.ts). */
 const why = (code: JobFailure): string => code;
-const toJob = (r: typeof schema.llmJobs.$inferSelect): Job => ({ ...(r.meta?.sourceExcerpt ? { sourceExcerpt: r.meta.sourceExcerpt } : {}), ...(r.meta?.editorInstruction !== undefined ? { editorInstruction: r.meta.editorInstruction } : {}), ...(r.meta?.approvedLine !== undefined ? { approvedLine: r.meta.approvedLine } : {}), continuation: r.continuation ?? undefined, ...(r.meta?.background ? { background: true } : {}), ...(r.meta?.shared ? { shared: r.meta.shared } : {}), ...(r.meta?.repo ? { repo: r.meta.repo } : {}), id: r.id, kind: r.kind as JobKind, candidateId: r.candidateId, channel: (r.channel as Channel | null) ?? undefined, lang: r.lang ?? undefined, system: r.system, user: r.user, schemaJson: r.schemaJson, status: r.status as Job["status"], runner: r.runner ?? undefined, error: r.error ?? undefined, createdAt: r.createdAt });
+const toJob = (r: typeof schema.llmJobs.$inferSelect): Job => ({ ...(r.meta?.ownWriter ? { ownWriter: r.meta.ownWriter } : {}), ...(r.meta?.sourceExcerpt ? { sourceExcerpt: r.meta.sourceExcerpt } : {}), ...(r.meta?.editorInstruction !== undefined ? { editorInstruction: r.meta.editorInstruction } : {}), ...(r.meta?.approvedLine !== undefined ? { approvedLine: r.meta.approvedLine } : {}), continuation: r.continuation ?? undefined, ...(r.meta?.background ? { background: true } : {}), ...(r.meta?.shared ? { shared: r.meta.shared } : {}), ...(r.meta?.repo ? { repo: r.meta.repo } : {}), id: r.id, kind: r.kind as JobKind, candidateId: r.candidateId, channel: (r.channel as Channel | null) ?? undefined, lang: r.lang ?? undefined, system: r.system, user: r.user, schemaJson: r.schemaJson, status: r.status as Job["status"], runner: r.runner ?? undefined, error: r.error ?? undefined, createdAt: r.createdAt });
 
 const score = z.number().int().min(0).max(2);
 const results = {
@@ -72,7 +73,7 @@ export function holdsClaim(ctx: AppContext, ownerId: string, id: number, claimTo
   return Boolean(j && j.executor === executor && j.claimToken === claimToken && j.status === "claimed" && j.claimedAt !== null && j.claimedAt > Date.now() - JOB_LEASE_MS);
 }
 
-export function completeJob(ctx: AppContext, ownerId: string, id: number, input: { claimToken: string; /** 서버 작업자가 이 초안 요청에 실제로 붙인 이야기. */ story?: Story; resultJson?: string; error?: string; errorCode?: string | null; model?: string }, executor: "local" | "server" = "local"): { applied: boolean } {
+export function completeJob(ctx: AppContext, ownerId: string, id: number, input: { claimToken: string; /** 본인 Claude로 쓴 글에서 고친 뒤에도 자료에서 확인하지 못한 문장. */ gaps?: string[]; /** 서버 작업자가 이 초안 요청에 실제로 붙인 이야기. */ story?: Story; resultJson?: string; error?: string; errorCode?: string | null; model?: string }, executor: "local" | "server" = "local"): { applied: boolean } {
   // 로컬 워커는 이유를 코드로 보낸다. 코드만 왔거나 코드가 비어 있어도 실패를 놓치지 않게 하나로 합친다.
   if (executor === "local") input = { ...input, error: input.errorCode || input.error || (input.errorCode === "" ? "agent_failed" : undefined) };
   // Publish only committed changes. The next pipeline jobs are persisted in the same transaction.
@@ -117,7 +118,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
       if (j.kind === "profile") profileApplied = true;
       else if (j.kind === "lesson") { if (j.draftId) applyLesson({ ...ctx, bus }, ownerId, j.draftId, j.lessonKind === "drop" ? "drop" : "edit", parsed as { rule?: string; category?: string }); }
       else if (j.kind === "judge" && (j.meta?.digestRevision !== DIGEST_REVISION || !digestCurrent(judgedCandidate!) || j.meta?.digestSourceHash !== judgedCandidate!.evidence.digestSourceHash)) applied = { kind: "judge", staleDigest: true };
-      else applied = applyResult({ ...ctx, bus }, ownerId, { kind: j.kind as GenerationKind, candidateId: j.candidateId, channel: (j.channel as Channel | null) ?? undefined, lang: j.lang ?? undefined, result: parsed, draftPurpose: j.kind === "draft" ? draftPurposeOf(j.meta, j.user) : j.kind === "judge" ? j.meta?.draftPurpose : undefined, editorInstruction: instructionOf(j.user, j.meta), approvedLine: j.meta?.approvedLine, promptText: j.user, sourceExcerpt: j.meta?.sourceExcerpt, sourceScope: j.kind === "draft" ? j.meta?.sourceScope : undefined, story: executor === "server" ? input.story : undefined, schemaJson: j.schemaJson, digestRevision: j.meta?.digestRevision, digestSourceHash: j.meta?.digestSourceHash, requested: j.meta?.requested, deferred: j.meta?.deferred, model }, j.continuation ?? undefined);
+      else applied = applyResult({ ...ctx, bus }, ownerId, { kind: j.kind as GenerationKind, candidateId: j.candidateId, channel: (j.channel as Channel | null) ?? undefined, lang: j.lang ?? undefined, result: parsed, draftPurpose: j.kind === "draft" ? draftPurposeOf(j.meta, j.user) : j.kind === "judge" ? j.meta?.draftPurpose : undefined, editorInstruction: instructionOf(j.user, j.meta), approvedLine: j.meta?.approvedLine, promptText: j.user, ownWriter: Boolean(j.meta?.ownWriter), gaps: executor === "local" && j.meta?.ownWriter ? selfCheckedGaps(JSON.parse(input.resultJson), parsed as { title?: string; body: string }) : input.gaps, sourceExcerpt: j.meta?.sourceExcerpt, sourceScope: j.kind === "draft" ? j.meta?.sourceScope : undefined, story: executor === "server" ? input.story : undefined, schemaJson: j.schemaJson, digestRevision: j.meta?.digestRevision, digestSourceHash: j.meta?.digestSourceHash, requested: j.meta?.requested, deferred: j.meta?.deferred, model }, j.continuation ?? undefined);
       if (applied?.draftRejected?.length) {
         const error = say(localeOf(ctx, ownerId), `초안의 필수 검사(${applied.draftRejected.join(", ")})를 통과하지 못해 새 버전을 저장하지 않았습니다. 기존 초안은 유지됩니다.`, `The draft failed required checks (${applied.draftRejected.join(", ")}). No new version was saved; the existing draft is unchanged.`);
         ctx.db.update(schema.llmJobs).set({ status: "failed", resultJson: input.resultJson, error, finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
@@ -208,6 +209,10 @@ export function retryGeneration(ctx: AppContext, ownerId: string, id: number): n
     // 저장된 초안 프롬프트에 다른 저장소의 예시 글이 있다. 공유 모델로 보내도 된다고 확인하지 못했으면 지금 기준으로 다시 만든다.
     if (job.kind === "draft" && job.channel && job.lang && usesSharedModel(ctx, ownerId) && !job.meta?.shared?.repos.every((repo) => knownVisibility(ctx, ownerId, repo) === "public")) {
       return enqueueJob(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, buildPrompt(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, { introduction: storedPurpose === "introduction", instruction: instructionOf(job.user, job.meta) }), job.continuation ?? undefined);
+    }
+    // 본인 Claude로 쓰던 글은 지금 연결한 모델에 맞춰 요청을 다시 만든다(연결을 끊었으면 공유 모델의 요청으로 돌아간다).
+    if (job.kind === "draft" && job.channel && job.lang && job.meta?.ownWriter) {
+      return enqueueJob(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, buildPrompt(ctx, ownerId, "draft", job.candidateId, job.channel as Channel, job.lang, { introduction: storedPurpose === "introduction" }), job.continuation ?? undefined);
     }
     const prompt = job.kind === "draft" ? { otherRepos: job.meta?.shared?.repos, editorInstruction: instructionOf(job.user, job.meta) ?? "", approvedLine: job.meta?.approvedLine, draftPurpose: storedPurpose, sourceExcerpt: job.meta?.sourceExcerpt, sourceScope: job.meta?.sourceScope, system: job.system, user: job.user, schema: JSON.parse(job.schemaJson), schemaName: job.kind } : { ...buildPrompt(ctx, ownerId, job.kind as JobKind, job.candidateId), ...requested };
     return enqueueJob(ctx, ownerId, job.kind as JobKind, job.candidateId, (job.channel ?? undefined) as Channel | undefined, job.lang ?? undefined, prompt, job.continuation ?? undefined);

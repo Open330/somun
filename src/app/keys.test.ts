@@ -74,6 +74,15 @@ it("uses the current account's provider and never claims to know personal key or
   updateSettings(ctx, "me", { llm: { provider: "anthropic" } });
   expect(modelAvailability(ctx, "me", now).mode).toBe("missing");
 });
+it("says whose Claude writes only when the account connected its own", () => {
+  expect(modelAvailability(ctx, "me", now).ownClaude).toBeUndefined();
+  updateSettings(ctx, "me", { llm: { provider: "local-agent", agentCli: "codex" } });
+  expect(modelAvailability(ctx, "me", now).ownClaude).toBeUndefined();
+  updateSettings(ctx, "me", { llm: { provider: "local-agent", agentCli: "claude" } });
+  expect(modelAvailability(ctx, "me", now).ownClaude).toBe("local-agent");
+  updateSettings(ctx, "me", { llm: { provider: "anthropic", apiKey: "dummy-user-key" } });
+  expect(modelAvailability(ctx, "me", now).ownClaude).toBe("anthropic");
+});
 it("exposes safe aggregate availability to a non-admin without shared key identities or secrets", async () => {
   const app = createApp(ctx, loadConfig({ SOMUN_TOKEN: "me-token", SOMUN_TOKEN_OWNER_ID: "me" }));
   const res = await app.request("/api/model-availability", { headers: { Authorization: "Bearer me-token" } });

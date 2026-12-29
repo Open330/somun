@@ -3,6 +3,7 @@ import type { SourceExcerptOrigin } from "../shared/types.js";
 import { and, eq } from "drizzle-orm";
 import { channelSpec, draftChannelSpec, lengthInstruction, submittedTitle, type Channel, type CustomChannel } from "../core/channels.js";
 import { requestsQuestion, type LintResult } from "../core/lint.js";
+import { OWN_REREAD, ownRereadPrompt, ownRereadSchema } from "../core/own-writer.js";
 import { missingStory, STORY_MISSING, type Story } from "../core/story.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { approvedPrefixEnd } from "../core/text-match.js";
@@ -23,7 +24,7 @@ import { lintDraftFor, withPostLink } from "./pipeline.js";
 /** 모델이 다시 쓰면 고칠 수 있는 린트. 사람이 판단할 일(사실 확인 등)이 아니라 형식·표현·근거 위반이다. */
 export const REPAIRABLE = new Set(["introduction_name_missing", "approved_oneliner_changed", "introduction_repeated_sentence", "introduction_habit_question", "register_mismatch", "no_body_link", "question_specificity", "endorsement_need_review", "sentence_count", "length", "title_length", "outline_structure", "sections", "open_question", "avoid_terms", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_transliterated_names", "mixed_korean_terms", "mixed_language", "wrong_language", "banned_phrases", "paragraphs", "has_link", "preferred_link", "post_link", "no_exclamation", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "author_role_need_review", "no_invented_limit", "repo_name", "no_vote_request", "title_format", "foreign_script"]);
 
-type DraftJob = { story?: Story; id: number; candidateId: number; channel?: Channel | null; lang?: string; editorInstruction?: string; /** 요청이 그대로 쓰라고 한 승인 문장(job meta). */ approvedLine?: string; user: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string };
+type DraftJob = { ownWriter?: { reread?: string }; story?: Story; id: number; candidateId: number; channel?: Channel | null; lang?: string; editorInstruction?: string; /** 요청이 그대로 쓰라고 한 승인 문장(job meta). */ approvedLine?: string; user: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string };
 
 export function readDraft(channel: Channel, json: unknown, customChannels: CustomChannel[] = []): { title?: string; body: string } {
   const r = (json ?? {}) as { title?: unknown; body?: unknown };
@@ -39,6 +40,9 @@ export function readJobDraft(job: DraftJob, json: unknown, customChannels: Custo
   return { ...draft, body: prepareIntroduction(draft.body, { channel: job.channel ?? "", language: job.lang, purpose: draftPurposeOf(null, job.user), tone: channelSpec(job.channel as Channel, customChannels).identity?.tone, editorInstruction: instructionOf(job.user, job), bannedPhrases, approved: instructionOf(job.user, job)?.trim() ? undefined : job.approvedLine }) };
 }
 
+/** 모델에 알려 줄 위반 한 줄. */
+export const issueText = (issue: { rule: string; detail?: string }): string => `${issue.rule}${issue.detail ? `: ${issue.detail}` : ""}`;
+
 /** 고칠 수 있는 린트 위반. 본문이 비었으면 null(비교할 수 없는 결과). */
 export function draftIssues(ctx: AppContext, ownerId: string, job: DraftJob, json: unknown, introductionEdit = false): LintResult[] | null {
   const channel = job.channel as Channel;
@@ -50,7 +54,7 @@ export function draftIssues(ctx: AppContext, ownerId: string, job: DraftJob, jso
   const verbatim = Boolean(job.sourceExcerpt && !job.sourceExcerpt.adapted);
   d.body = withPostLink(ctx, ownerId, job.candidateId, d.body, instructionOf(job.user, job), verbatim ? undefined : channel);
   // 원문을 그대로 옮기는 발췌(adapted가 아님)는 문장을 바꿀 수 없으므로 말투 규칙을 보정 대상으로 삼지 않는다. 경고는 초안 린트에 남는다.
-  const issues = lintDraftFor(ctx, ownerId, job.candidateId, channel, d.title, d.body, purpose, { language: job.lang, editorInstruction: instructionOf(job.user, job), approvedLine: job.approvedLine }).filter((l) => !l.ok && REPAIRABLE.has(l.rule) && !(verbatim && HUMAN_VOICE_RULES.has(l.rule)));
+  const issues = lintDraftFor(ctx, ownerId, job.candidateId, channel, d.title, d.body, purpose, { language: job.lang, editorInstruction: instructionOf(job.user, job), approvedLine: job.approvedLine, ownWriter: Boolean(job.ownWriter) }).filter((l) => !l.ok && REPAIRABLE.has(l.rule) && !(verbatim && HUMAN_VOICE_RULES.has(l.rule)));
   if (job.sourceExcerpt?.adapted) issues.push(...adaptedSourceIssues(d.body, (json as { sourceBody: string }).sourceBody));
   // 인용한 이야기가 본문에서 빠지면 다시 쓰게 하고, 뒤의 편집이 지우면 그 편집을 버린다. 화면에 보이는 경고는 아니다.
   if (job.story) issues.push(...missingStory(d.body, job.story, channel, draftChannelSpec(channelSpec(channel, settings.customChannels), purpose, job.lang).maxSentences).map((kind) => ({ rule: `${STORY_MISSING}${kind}`, ok: false, detail: `The Story section's quote is not told in the body. Add it in the draft's language: "${job.story![kind]}"` })));
@@ -211,7 +215,7 @@ function checkLocalResultInTransaction(ctx: AppContext, ownerId: string, id: num
   if (j.kind !== "draft" || !j.channel || !worthRepairing(ctx, ownerId, j.candidateId)) return { issues: [] };
   let json: unknown;
   try { json = JSON.parse(input.resultJson); } catch { return { issues: [] }; }
-  const job = { id: j.id, candidateId: j.candidateId, channel: j.channel as Channel, lang: j.lang ?? undefined, editorInstruction: j.meta?.editorInstruction, approvedLine: j.meta?.approvedLine, sourceExcerpt: j.meta?.sourceExcerpt, schemaJson: j.schemaJson, user: j.user };
+  const job = { id: j.id, candidateId: j.candidateId, channel: j.channel as Channel, lang: j.lang ?? undefined, editorInstruction: j.meta?.editorInstruction, approvedLine: j.meta?.approvedLine, sourceExcerpt: j.meta?.sourceExcerpt, schemaJson: j.schemaJson, user: j.user, ownWriter: j.meta?.ownWriter };
   const introductionEdit = Boolean(job.sourceExcerpt?.adapted && job.sourceExcerpt.sourceBody === undefined);
   if (job.sourceExcerpt?.adapted && job.sourceExcerpt.sourceBody === undefined) {
     const selected = readSourceExcerptResult(json, job.sourceExcerpt, job.schemaJson);
@@ -223,6 +227,13 @@ function checkLocalResultInTransaction(ctx: AppContext, ownerId: string, id: num
   if (issues === null) return { issues: [{ rule: "empty_body" }] };
   const settings = getSettings(ctx, ownerId);
   const comparisonText = JSON.stringify(readJobDraft(job, json, settings.customChannels, settings.bannedPhrases));
+  // 본인 Claude로 쓰는 글은 형식 위반이 없어도 처음 한 번은 다시 읽고 자료와 맞춰 보게 한다(호출 상한 OWN_WRITER_CALLS.local).
+  // 표시는 이번 클레임에만 유효하다. 끊긴 작업을 다시 받아 새로 쓴 글도 다시 읽는다.
+  if (job.ownWriter && job.ownWriter.reread !== input.claimToken) {
+    ctx.db.update(schema.llmJobs).set({ claimedAt: now, meta: { ...j.meta, ownWriter: { reread: input.claimToken } } }).where(eq(schema.llmJobs.id, j.id)).run();
+    const post = readJobDraft(job, json, settings.customChannels, settings.bannedPhrases);
+    return { issues: [...issues.map(({ rule, detail }) => ({ rule, detail })), { rule: OWN_REREAD }], repairUser: ownRereadPrompt(j.user, post, issues.map(issueText), true), repairSchemaJson: ownRereadSchema(j.schemaJson), comparisonText };
+  }
   if (!issues.length) return { issues: [], comparisonText };
   ctx.db.update(schema.llmJobs).set({ claimedAt: now }).where(eq(schema.llmJobs.id, j.id)).run();
   return { issues: issues.map(({ rule, detail }) => ({ rule, detail })), repairUser: repairPrompt(job, json, issues, settings.customChannels, settings.bannedPhrases), repairSystem: job.sourceExcerpt?.adapted ? SOURCE_EDIT_SYSTEM : undefined, repairSchemaJson: repairSchemaJson(job, json), comparisonText };

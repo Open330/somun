@@ -17,6 +17,7 @@ import {
   startingLangs,
   useFailure,
 } from "../components/ui";
+import { OwnModelNotice } from "../components/OwnModelNotice";
 import { SharedModelNotice } from "../components/SharedModelNotice";
 import { api, patch, post, useResource } from "../lib/api";
 import { dateLocale, getLocale, t } from "../i18n";
@@ -591,6 +592,9 @@ export default function Settings() {
                     </label>
                   )}
                 </div>
+              )}
+              {(llm.provider === "anthropic" || (llm.provider === "local-agent" && llm.agentCli === "claude")) && (
+                <OwnModelNotice provider={llm.provider} />
               )}
               {settings.llm.apiKeySet && !keySaved && (
                 <p className="small">

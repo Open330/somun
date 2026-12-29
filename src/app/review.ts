@@ -1,4 +1,5 @@
 import { STORY_RECORD } from "../core/story.js";
+import { OWN_WRITER_RECORD, recordedGaps, sourceGapLint } from "../core/own-writer.js";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { editRatio } from "../core/metrics.js";
 import { channelSpec, type Channel, submittedTitle } from "../core/channels.js";
@@ -37,7 +38,7 @@ export function recordDraftReview(ctx: AppContext, ownerId: string, draftId: num
 /** 채널·언어별로 프롬프트 후보가 되는 내 예시 수. 오래된 것부터 물러난다. */
 export const OWN_EXAMPLE_CAP = 8;
 /** 경고된 근거·표현 오류가 문체 예시로 굳지 않게 한다. 복사 사실과 수정량은 별도로 기록한다. */
-const EXAMPLE_GATE = new Set(["banned_phrases", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "source_conditions_need_review", "author_role_need_review", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_invented_limit", "repo_name", "mixed_korean_terms", "wrong_language", "register_mismatch", "foreign_script"]);
+const EXAMPLE_GATE = new Set(["source_gap", "source_unchecked", "banned_phrases", "no_emoji_bullets", "no_placeholder", "numbers_need_review", "claims_need_review", "source_conditions_need_review", "author_role_need_review", "unreleased_feature", "introduction_requirements", "introduction_invitation", "name_predicate", "command_list", "dangling_opener", "sentence_fragment", "prerequisite_missing", "unsupported_quantity", "ko_translationese", "ko_subject_mismatch", "colon_opening", "feature_list", "self_promotion", "register_mixed", "first_person_need_review", "no_invented_limit", "repo_name", "mixed_korean_terms", "wrong_language", "register_mismatch", "foreign_script"]);
 
 /** 사용자 예시가 채널당 5개 쌓이면 시드는 비활성화. 내 예시는 최근 OWN_EXAMPLE_CAP개만 활성. */
 function retireSeeds(ctx: AppContext, ownerId: string, channel: string, lang: string) {
@@ -64,7 +65,7 @@ function upsertOwnExample(ctx: AppContext, ownerId: string, d: { id: number; cha
  * base는 편집을 시작할 때 본 본문이다. 그사이 다른 탭에서 본문이 바뀌었으면 덮어쓰지 않고 충돌로 돌려준다.
  */
 /** 복사 전에 사람이 확인해야 하는 경고: 원자료에서 찾지 못한 수치·주장. */
-export const COPY_CONFIRM_RULES = new Set(["numbers_need_review", "claims_need_review", "source_conditions_need_review"]);
+export const COPY_CONFIRM_RULES = new Set(["source_gap", "source_unchecked", "numbers_need_review", "claims_need_review", "source_conditions_need_review"]);
 
 /**
  * 초안 수정 저장. markCopied는 복사로 기록한다.
@@ -103,8 +104,8 @@ function saveDraftEditInTransaction(ctx: AppContext, ownerId: string, id: number
   const cand = ctx.db.select().from(schema.candidates).where(and(eq(schema.candidates.id, d.candidateId), eq(schema.candidates.ownerId, ownerId))).get();
   // 복사·제출하는 제목은 게시판 접두어를 뗀 것이다(submittedTitle). 예전 "Show GN: …" 제목도 같은 기준으로 본다.
   const base = cand ? draftLintFacts({ title: cand.title, type: cand.type, evidence: cand.evidence as Evidence }, getProfile(ctx, ownerId, cand.repo)?.profile, d.purpose as "introduction" | "update" | "retitle" | null) : {};
-  const lint = lintDraft(d.channel as Channel, input.title === undefined ? undefined : submittedTitle(d.channel as Channel, input.title), input.body, settings.bannedPhrases, { ...base, language: d.lang, readmeOnly: d.sourceScope === "readme", editorOverride: d.lint.some((r) => r.rule === "editor_instruction"), ...approvedSnapshot(d.lint, d.lang, base.sourceText) }, settings.ui?.locale, channelSpec(d.channel as Channel, settings.customChannels));
-  lint.push(...d.lint.filter((r) => r.rule === STORY_RECORD));
+  const lint = lintDraft(d.channel as Channel, input.title === undefined ? undefined : submittedTitle(d.channel as Channel, input.title), input.body, settings.bannedPhrases, { ...base, language: d.lang, readmeOnly: d.sourceScope === "readme", editorOverride: d.lint.some((r) => r.rule === "editor_instruction"), ...approvedSnapshot(d.lint, d.lang, base.sourceText), ownWriter: d.lint.some((r) => r.rule === OWN_WRITER_RECORD) }, settings.ui?.locale, channelSpec(d.channel as Channel, settings.customChannels));
+  lint.push(...d.lint.filter((r) => r.rule === STORY_RECORD || r.rule === OWN_WRITER_RECORD), ...sourceGapLint(recordedGaps(d.lint), { title: input.title, body: input.body }, settings.ui?.locale));
   if (d.sourceExcerpt?.adapted) lint.push(...adaptedSourceIssues(input.body, d.sourceExcerpt.sourceBody));
   const review = currentConditionReview(ctx, ownerId, { ...d, title: input.title ?? null, body: input.body, conditionReview: changed ? null : d.conditionReview });
   const needsConditionReview = review.required && review.confirmedAt === undefined;

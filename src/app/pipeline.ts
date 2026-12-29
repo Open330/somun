@@ -9,7 +9,7 @@ import { prepareIntroduction } from "../core/introduction-edit.js";
 import { channelSpec, knownChannel, enabledTargets, submittedTitle, type Channel } from "../core/channels.js";
 import { draftLintFacts, lintDraft, unsupportedNumbers } from "../core/lint.js";
 import { retitlePrompt } from "../core/retitle.js";
-import { DIGEST_REVISION, digestGroundingFromPrompt, digestPrompt, draftPrompt, groundingText, judgePrompt, withoutFalseFirstClaims, withoutUnseenComparisons, type PromptSpec } from "../core/prompts.js";
+import { DIGEST_REVISION, DRAFT_SCHEMA, digestGroundingFromPrompt, digestPrompt, draftPrompt, groundingText, judgePrompt, withoutFalseFirstClaims, withoutUnseenComparisons, type PromptSpec } from "../core/prompts.js";
 import { schema } from "../infra/db/index.js";
 import type { Decision, DraftPurpose, Evidence, GenerationKind, GenerationPlan, JobKind, SourceExcerptOrigin } from "../shared/types.js";
 import { getCandidateRow, recentOverrides, recentPublishedTitles } from "./candidates.js";
@@ -18,6 +18,8 @@ import { getSettings, styleKeyOf } from "./settings.js";
 import { getProfile, pendingProfileJob } from "./profiles.js";
 import { alreadyPublished, alreadyTold, recordHighlights } from "./ledger.js";
 import { storyRecord, type Story } from "../core/story.js";
+import { isOwnWriterChannel, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM, ownWriterPrompt, sourceGapLint, storedGaps, usesOwnClaude } from "../core/own-writer.js";
+import { introductionLink } from "../core/links.js";
 import { disputedFor, repoDropCount } from "./learning.js";
 import { channelResultsForJudge, hasAnnounced, lastAnnouncedAt } from "./publications.js";
 import { localeOf, say } from "./i18n.js";
@@ -152,7 +154,14 @@ function recentFeedback(ctx: AppContext, ownerId: string, limit: number, cross: 
  * 초안이 창의 모든 변경을 최신 태그 하나에 몰아 "v0.8.56 adds …"라고 쓰지 않게 사실로 넘긴다.
  */
 export function windowFacts(ctx: AppContext, ownerId: string, candidateId: number, row: { title: string; repo: string } = getCandidateRow(ctx, ownerId, candidateId), max = 15): { windowReleases?: string[]; unreleasedPrTitles?: string[] } {
-  const { title, repo } = row;
+  const { releases, unreleased } = windowSignals(ctx, ownerId, candidateId, row);
+  return {
+    ...(releases.length > 1 ? { windowReleases: releases.map((s) => String((s.payload as { tag?: string }).tag ?? s.title)) } : {}),
+    ...(unreleased.length ? { unreleasedPrTitles: unreleased.slice(0, max).map((pr) => pr.title) } : {}),
+  };
+}
+
+function windowSignals(ctx: AppContext, ownerId: string, candidateId: number, { title, repo }: { title: string; repo: string }) {
   const signals = ctx.db.select().from(schema.signals).where(and(eq(schema.signals.ownerId, ownerId), eq(schema.signals.candidateId, candidateId))).all();
   const releases = signals.filter((s) => s.kind === "release").sort((a, b) => a.occurredAt - b.occurredAt);
   // 기준은 글감 제목의 릴리스(같은 줄기의 최신판). 옛 줄기의 백포트가 늦게 나왔다고 그 사이 main의 PR을 출시된 것으로 보지 않는다.
@@ -160,17 +169,28 @@ export function windowFacts(ctx: AppContext, ownerId: string, candidateId: numbe
   const latestAt = (releases.find((s) => s.title === title) ?? releases.at(-1))?.occurredAt ?? repoLatestReleaseAt(ctx, ownerId, repo);
   // 릴리스 직후의 정리 PR(chore(release): 0.6.0, changelog, version bump)은 그 릴리스의 일부다.
   const housekeeping = /^(?:chore|build|ci)\(release\)|^(?:chore|build|ci)(?:\([^)]*\))?!?:\s*(?:release|prepare release|bump version|version bump|update changelog)\b|^(?:release|prepare release|bump version|version bump)\b|^v?\d+\.\d+(?:\.\d+)?$|\bupdate changelog\b/i;
-  const unreleased = latestAt === undefined ? [] : signals.filter((s) => s.kind === "pr_merged" && s.occurredAt > latestAt && !housekeeping.test(s.title)).map((s) => s.title);
-  return {
-    ...(releases.length > 1 ? { windowReleases: releases.map((s) => String((s.payload as { tag?: string }).tag ?? s.title)) } : {}),
-    ...(unreleased.length ? { unreleasedPrTitles: unreleased.slice(0, max) } : {}),
-  };
+  const unreleased = latestAt === undefined ? [] : signals.filter((s) => s.kind === "pr_merged" && s.occurredAt > latestAt && !housekeeping.test(s.title)).map((s) => ({ title: s.title, number: (s.payload as { number?: number } | null)?.number }));
+  return { releases, unreleased };
+}
+
+/** 릴리스하지 않은 PR을 가려내는 기준. 번호를 알면 번호로 본다: 제목이 같은 출시된 PR은 남기고, 제목을 고쳐 스쿼시한 커밋은 뺀다. 한쪽이라도 번호가 없으면 제목으로 본다. */
+function unreleasedFilter(prs: { title: string; number?: number }[]): (item: { title: string; number?: number }) => boolean {
+  const plain = (title: string) => title.replace(/\s*\(#\d+\)\s*$/, "").trim(), numberOf = (title: string) => Number(/\(#(\d+)\)\s*$/.exec(title)?.[1]) || undefined;
+  const hidden = prs.map((pr) => ({ title: plain(pr.title), number: pr.number ?? numberOf(pr.title) }));
+  return (item) => { const title = plain(item.title), number = item.number ?? numberOf(item.title); return hidden.some((pr) => pr.number && number ? pr.number === number : pr.title === title); };
 }
 
 /** 이야기를 찾을 근거. 아직 릴리스하지 않은 PR은 이미 쓸 수 있는 기능처럼 소개되지 않게 뺀다. */
 export function storyEvidence(ctx: AppContext, ownerId: string, row: { id: number; title: string; repo: string; evidence: unknown }): Evidence {
-  const ev = row.evidence as Evidence, unreleased = new Set(windowFacts(ctx, ownerId, row.id, row, Infinity).unreleasedPrTitles);
-  return { ...ev, mergedPrDetails: ev.mergedPrDetails?.filter((pr) => !unreleased.has(pr.title) && !unreleased.has(`${pr.title} (#${pr.number})`)) };
+  const ev = row.evidence as Evidence, unreleased = unreleasedFilter(windowSignals(ctx, ownerId, row.id, row).unreleased);
+  return { ...ev, mergedPrDetails: ev.mergedPrDetails?.filter((pr) => !unreleased(pr)) };
+}
+
+/** 본인 Claude로 쓰는 글의 자료. 릴리스하지 않은 PR은 제목과 스쿼시 커밋으로도 남지 않게 한다. "쓸 수 없는 것"에만 적힌다. 일반 병합 안의 커밋은 시각을 저장하지 않아 가릴 수 없다. */
+function ownWriterEvidence(ctx: AppContext, ownerId: string, row: { id: number; title: string; repo: string; evidence: unknown }): Evidence & { unreleasedPrTitles?: string[] } {
+  const ev = storyEvidence(ctx, ownerId, row), { unreleased } = windowSignals(ctx, ownerId, row.id, row), hidden = unreleasedFilter(unreleased);
+  const shipped = (title: string) => !hidden({ title });
+  return { ...ev, ...(unreleased.length ? { unreleasedPrTitles: unreleased.map((pr) => pr.title) } : {}), mergedPrTitles: ev.mergedPrTitles?.filter(shipped), commitSubjects: ev.commitSubjects?.filter(shipped) };
 }
 
 /**
@@ -294,6 +314,22 @@ export function buildPrompt(ctx: AppContext, ownerId: string, kind: JobKind, can
   prompt.otherRepos = [...cross.used];
   // 원문 범위는 프롬프트를 만드는 지금 정한다. 작업이 기다리는 사이 README가 생겨도 모델이 본 범위(PR 포함)를 그대로 남긴다.
   if (readmeOnlyIntroduction(introduction ? "introduction" : "update", channel, opts.instruction, c.evidence)) prompt.sourceScope = "readme";
+  // 본인 Claude를 연결한 계정의 한국어 글은 저장소에 적힌 까닭에서 쓴다(core/own-writer). 편집 지시나 승인 문장이 있으면 그 요청이 글을 정하므로 전과 같다.
+  if (usesOwnClaude(settings.llm) && isOwnWriterChannel(channel) && lang === "ko" && blogHost(row.repo) === undefined && !opts.instruction?.trim() && !prompt.approvedLine) {
+    const facts = draftLintFacts(c, profile, introduction ? "introduction" : "update"), spec = channelSpec(channel, settings.customChannels);
+    return {
+      ...prompt, ownWriter: true, sourceScope: undefined, system: OWN_WRITER_SYSTEM,
+      schema: spec.hasTitle ? DRAFT_SCHEMA : { ...DRAFT_SCHEMA, properties: { title: { type: "string", enum: [""] }, body: { type: "string" } } },
+      user: ownWriterPrompt({
+        name: facts.publicName ?? row.repo.split("/").at(-1)!, channel, introduction, why: profile?.why,
+        evidence: ownWriterEvidence(ctx, ownerId, row),
+        link: spec.linkPlacement === "reply" || spec.linkPlacement === "none" || channel === "threads" ? undefined : introductionLink({ homepage: c.evidence.homepage, repoUrl: c.evidence.repoUrl }) || undefined,
+        guide: voiceGuideFor(settings.voice, lang, channel),
+        examples: settings.voice.useExamples ? examplesFor(ctx, ownerId, channel, lang, 4, cross) : [],
+        never: [...(profile?.unreleased ?? []), ...(profile?.avoid ?? []), ...disputed, ...settings.bannedPhrases],
+      }),
+    };
+  }
   const source = c.evidence.homepageSource;
   // 서버 경로의 첫 소개는 사실 추출 → 조립 파이프라인이 맡는다(app/intro-pipeline). 홈페이지 문구 각색 경로는 로컬 워커에만 남긴다.
   if (introduction && channel === "x" && lang === "ko" && (settings.llm.provider === "local-agent" || ctx.env.introPipeline === false) && !opts.instruction?.trim() && !disputed.length && !settings.voice.useExamples && !settings.voice.guide.trim() && ["plain", "announce"].includes(settings.voice.preset) && source) {
@@ -428,7 +464,7 @@ export function enqueueJob(ctx: AppContext, ownerId: string, kind: JobKind, cand
       refused = err.message;
     }
     const shared = usesSharedModel(ctx, ownerId) ? sharedMeta(prompt.otherRepos ?? []) : undefined;
-    const id = Number(ctx.db.insert(schema.llmJobs).values({ ownerId, kind, candidateId, channel: channel ?? null, lang: lang ?? null, system: prompt.system, user: prompt.user, schemaJson: JSON.stringify(prompt.schema), meta: shared || prompt.editorInstruction !== undefined || prompt.approvedLine !== undefined || prompt.digestSourceHash || prompt.digestRevision || prompt.draftPurpose || prompt.sourceExcerpt || prompt.sourceScope || prompt.requested || prompt.deferred || background ? { ...(shared ? { shared } : {}), ...(prompt.requested ? { requested: true } : {}), ...(prompt.deferred ? { deferred: true } : {}), ...(prompt.sourceScope ? { sourceScope: prompt.sourceScope } : {}), ...(prompt.editorInstruction !== undefined ? { editorInstruction: prompt.editorInstruction } : {}), ...(prompt.approvedLine !== undefined ? { approvedLine: prompt.approvedLine } : {}), ...(prompt.digestSourceHash ? { digestSourceHash: prompt.digestSourceHash } : {}), ...(prompt.digestRevision ? { digestRevision: prompt.digestRevision } : {}), ...(prompt.draftPurpose ? { draftPurpose: prompt.draftPurpose } : {}), ...(prompt.sourceExcerpt ? { sourceExcerpt: prompt.sourceExcerpt } : {}), ...(background ? { background: true } : {}) } : null, executor: getSettings(ctx, ownerId).llm.provider === "local-agent" ? "local" : "server", continuation: continuation ?? null, status: refused ? "failed" : "pending", error: refused, finishedAt: refused ? Date.now() : null, createdAt: Date.now() }).run().lastInsertRowid);
+    const id = Number(ctx.db.insert(schema.llmJobs).values({ ownerId, kind, candidateId, channel: channel ?? null, lang: lang ?? null, system: prompt.system, user: prompt.user, schemaJson: JSON.stringify(prompt.schema), meta: shared || prompt.editorInstruction !== undefined || prompt.approvedLine !== undefined || prompt.digestSourceHash || prompt.digestRevision || prompt.draftPurpose || prompt.sourceExcerpt || prompt.sourceScope || prompt.ownWriter || prompt.requested || prompt.deferred || background ? { ...(shared ? { shared } : {}), ...(prompt.requested ? { requested: true } : {}), ...(prompt.deferred ? { deferred: true } : {}), ...(prompt.sourceScope ? { sourceScope: prompt.sourceScope } : {}), ...(prompt.ownWriter ? { ownWriter: {} } : {}), ...(prompt.editorInstruction !== undefined ? { editorInstruction: prompt.editorInstruction } : {}), ...(prompt.approvedLine !== undefined ? { approvedLine: prompt.approvedLine } : {}), ...(prompt.digestSourceHash ? { digestSourceHash: prompt.digestSourceHash } : {}), ...(prompt.digestRevision ? { digestRevision: prompt.digestRevision } : {}), ...(prompt.draftPurpose ? { draftPurpose: prompt.draftPurpose } : {}), ...(prompt.sourceExcerpt ? { sourceExcerpt: prompt.sourceExcerpt } : {}), ...(background ? { background: true } : {}) } : null, executor: getSettings(ctx, ownerId).llm.provider === "local-agent" ? "local" : "server", continuation: continuation ?? null, status: refused ? "failed" : "pending", error: refused, finishedAt: refused ? Date.now() : null, createdAt: Date.now() }).run().lastInsertRowid);
     emit(ctx, ownerId, { resource: "jobs", id });
     return id;
   }).immediate();
@@ -443,7 +479,7 @@ export function withPostLink(ctx: AppContext, ownerId: string, candidateId: numb
   return !post ? apart : fixPostLink(apart, (c.evidence as Evidence).repoUrl ?? "");
 }
 
-export function lintDraftFor(ctx: AppContext, ownerId: string, candidateId: number, channel: Channel, title: string | undefined, body: string, purpose?: DraftPurpose | null, writing: { language?: string; editorInstruction?: string; readmeOnly?: boolean; /** 작업을 만들 때 요구한 승인 문장. 그 사이 프로필이 바뀌어도 모델에게 요구한 문장으로 검사한다. */ approvedLine?: string } = {}) {
+export function lintDraftFor(ctx: AppContext, ownerId: string, candidateId: number, channel: Channel, title: string | undefined, body: string, purpose?: DraftPurpose | null, writing: { language?: string; editorInstruction?: string; readmeOnly?: boolean; ownWriter?: boolean; /** 작업을 만들 때 요구한 승인 문장. 그 사이 프로필이 바뀌어도 모델에게 요구한 문장으로 검사한다. */ approvedLine?: string } = {}) {
   const c = getCandidateRow(ctx, ownerId, candidateId);
   const settings = getSettings(ctx, ownerId);
   const readmeOnly = writing.readmeOnly ?? readmeOnlyIntroduction(purpose, channel, writing.editorInstruction, c.evidence as Evidence);
@@ -456,7 +492,7 @@ export function lintDraftFor(ctx: AppContext, ownerId: string, candidateId: numb
 }
 
 /** 결과 반영. 다음 단계(판단 → 채널별 초안)는 같은 트랜잭션에서 큐에 넣는다. */
-export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScope?: "readme"; story?: Story; kind: GenerationKind; candidateId: number; channel?: Channel; lang?: string; result: unknown; model: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; editorInstruction?: string; approvedLine?: string; promptText?: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string; requested?: boolean; deferred?: boolean }, continuation?: GenerationPlan): Applied {
+export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScope?: "readme"; ownWriter?: boolean; /** 고친 뒤에도 자료에서 확인하지 못한 문장(core/own-writer). */ gaps?: string[]; story?: Story; kind: GenerationKind; candidateId: number; channel?: Channel; lang?: string; result: unknown; model: string; digestSourceHash?: string; digestRevision?: string; draftPurpose?: DraftPurpose; editorInstruction?: string; approvedLine?: string; promptText?: string; sourceExcerpt?: SourceExcerptOrigin; schemaJson?: string; requested?: boolean; deferred?: boolean }, continuation?: GenerationPlan): Applied {
   const c = getCandidateRow(ctx, ownerId, args.candidateId);
   const settings = getSettings(ctx, ownerId);
   const now = Date.now();
@@ -544,8 +580,9 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   if (!written) throw new Error("empty draft body");
   const body = withPostLink(ctx, ownerId, c.id, written, args.editorInstruction, excerpt && !origin?.adapted ? undefined : channel); // 원문 그대로 옮긴 발췌는 문단을 바꾸지 않는다.
   const adaptedIssues = origin?.adapted ? adaptedSourceIssues(body, origin.sourceBody) : [];
-  const lint = [...lintDraftFor(ctx, ownerId, c.id, channel, title, body, args.draftPurpose, { language: lang, editorInstruction: args.editorInstruction, readmeOnly: args.sourceScope === "readme", approvedLine: args.approvedLine }), ...adaptedIssues];
+  const lint = [...lintDraftFor(ctx, ownerId, c.id, channel, title, body, args.draftPurpose, { language: lang, editorInstruction: args.editorInstruction, readmeOnly: args.sourceScope === "readme", approvedLine: args.approvedLine, ownWriter: args.ownWriter }), ...adaptedIssues];
   if (args.story) lint.push(...storyRecord(body, args.story));
+  if (args.ownWriter) lint.push({ rule: OWN_WRITER_RECORD, ok: true }, ...sourceGapLint(storedGaps(args.gaps, { title, body }), { title, body }, settings.ui?.locale));
   // Known mechanical failures must not create a new version. Human-review
   // warnings about factual scope remain visible and do not veto generation.
   const required = new Set(["length", "has_link", "preferred_link", "introduction_name_missing"]);

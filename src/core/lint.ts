@@ -80,7 +80,7 @@ function unsupportedEndorsements(text: string, source: string): string[] {
 /** 근거 없이 덧붙이기 쉬운 한계 표현. 원자료에 같은 말이 있으면 근거가 있는 것이다. */
 const INVENTED_LIMITS = /API가 바뀔|API may (?:still )?change|아직 (?:0\.x|베타|실험)|still (?:0\.x|beta|experimental)|not yet tested|(?:is|are) (?:still )?experimental|in (?:early )?beta|may break|(?:API|it) is unstable|실험 단계/gi;
 
-export type LintFacts = { /** 블로그 제목 다시 짓기 요청(purpose "retitle"). */ retitle?: RetitleBrief; purpose?: "introduction" | "update" | "retitle" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; /** 작업·초안 기록이 이 승인 문장을 요구했다. 글자 수 판단을 다시 하지 않는다(그 사이 홈페이지가 바뀌어도). */ approvedRequired?: boolean; /** 편집 지시로 생성한 초안(lint의 editor_instruction 표시). 초안에는 지시 문장이 저장되지 않아, 지시가 있었는지만 보는 검사에 쓴다. */ editorOverride?: boolean; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** 사용자가 직접 만든 제품이라고 표시했다(프로필). 고정된 승인 문장(approvedRequired)이 없을 때만 Show GN 첫 문단에 반영한다. */ authored?: boolean; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
+export type LintFacts = { /** 본인 Claude로 쓴 글(core/own-writer). 이야기로 쓰므로 업데이트 글의 문장 수·절 제목 규칙 대신 소개 글의 구성을 따른다. */ ownWriter?: boolean; /** 블로그 제목 다시 짓기 요청(purpose "retitle"). */ retitle?: RetitleBrief; purpose?: "introduction" | "update" | "retitle" | null; language?: string; editorInstruction?: string; repo?: string; /** 수집한 원래 주소(저장소, RSS 글). 홈페이지가 없을 때의 링크. */ repoUrl?: string; /** 작업·초안 기록이 이 승인 문장을 요구했다. 글자 수 판단을 다시 하지 않는다(그 사이 홈페이지가 바뀌어도). */ approvedRequired?: boolean; /** 편집 지시로 생성한 초안(lint의 editor_instruction 표시). 초안에는 지시 문장이 저장되지 않아, 지시가 있었는지만 보는 검사에 쓴다. */ editorOverride?: boolean; publicName?: string; limitations?: string[]; sourceText?: string; avoid?: string[]; unreleased?: string[]; /** 첫 소개 필수 전제어(evidence.introFacts). */ prerequisites?: string[]; /** 사용자가 승인한 첫 소개 한 줄(프로필). */ oneLiners?: { ko?: string; en?: string }; /** 사용자가 직접 만든 제품이라고 표시했다(프로필). 고정된 승인 문장(approvedRequired)이 없을 때만 Show GN 첫 문단에 반영한다. */ authored?: boolean; /** README·홈페이지만으로 쓴 소개(core/condition-review readmeOnlyIntroduction). */ readmeOnly?: boolean; preferLink?: string; why?: string; sourceConditionPrs?: number[] };
 
 /** 원문의 조건 유무만 알린다. 문안이 조건을 보존했는지 자동 인증하지 않는다. */
 export function sourceConditionReview(prNumbers: number[], locale: Locale = "ko"): LintResult | undefined {
@@ -207,7 +207,8 @@ export function preferredLinkCheck(body: string, preferLink: string, locale: Loc
 
 export function lintDraft(channel: Channel, title: string | undefined, body: string, banned: string[] = DEFAULT_BANNED_PHRASES, facts: LintFacts = {}, locale: Locale = "ko", channelPreset?: ChannelSpec): LintResult[] {
   const say = (ko: string, en: string) => sayIn(locale, ko, en);
-  const spec = draftChannelSpec(channelPreset ?? channelSpec(channel), facts.purpose);
+  const preset = draftChannelSpec(channelPreset ?? channelSpec(channel), facts.purpose);
+  const spec = facts.ownWriter && channel === "threads" && preset.maxSentences !== undefined ? { ...preset, maxSentences: Math.max(preset.maxSentences, 6) } : preset;
   const text = `${title ?? ""}\n${body}`;
   const normalized = normalizeForMatch(text);
   const results: LintResult[] = [];
@@ -422,7 +423,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
   }
 
   // 첫 소개는 변경 내용 절이 아니라 소개 문단으로 쓴다(showGnIntroduction). 절 요구는 업데이트 글에만 두고, 소개 글에서는 Markdown 절 제목을 잡는다.
-  if (channel === "show_gn" && facts.purpose === "introduction") {
+  if (channel === "show_gn" && (facts.purpose === "introduction" || facts.ownWriter)) {
     // Markdown 제목과, 업데이트 글의 절 이름만 따로 쓴 줄(굵게·콜론 포함)을 잡는다.
     const label = /^[\t ]*(?:\*\*)?(?:무엇이 달라졌나|무엇인가|무엇|변경 내용|왜 만들었나|왜|한계|기존 도구와 다른 점|기술 결정|what|why|limitations?)(?:\*\*)?[\t ]*[:：]?[\t ]*(?:\*\*)?[\t ]*$/i;
     // 편집 지시가 절 구성을 고를 수 있다(생성 프롬프트도 지시를 우선한다).
@@ -438,7 +439,7 @@ export function lintDraft(channel: Channel, title: string | undefined, body: str
     const ok = prose.length > 0 && (instructed || (separated && blocks <= 4));
     results.push({ rule: "paragraphs", ok, detail: ok ? undefined : say(`제품이 하는 일을 설명하는 문단(최대 4개)을 쓰고, 빈 줄 다음 마지막 줄에 링크를 두세요. 지금 문단 ${blocks}개.`, `Write up to four paragraphs about the product, then a blank line and the link on the last line. Now ${blocks} paragraph(s).`) });
   }
-  if (channel === "show_gn" && facts.purpose !== "introduction") {
+  if (channel === "show_gn" && facts.purpose !== "introduction" && !facts.ownWriter) {
     const need: [string, RegExp][] = [...SHOW_GN_SECTIONS, ...(facts.why ? [["왜", /^[\t ]*(?:#{1,6}[\t ]+)?(?:\*\*)?(왜|why)/im] as [string, RegExp]] : []), ...(facts.limitations?.length ? [["한계", /^[\t ]*(?:#{1,6}[\t ]+)?(?:\*\*)?(한계|limitations?)/im] as [string, RegExp]] : [])];
     const missing = need.filter(([, re]) => !re.test(body)).map(([name]) => name);
     results.push({ rule: "sections", ok: missing.length === 0, detail: missing.length ? say(`빠진 절: ${missing.join(", ")}`, `Missing sections: ${missing.join(", ")}`) : undefined });

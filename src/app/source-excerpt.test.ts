@@ -31,7 +31,7 @@ function allowed() { return (prompt().schema.properties as { body: { enum: strin
 function enqueue() { return enqueueJob(ctx, "me", "draft", cid, "x", "ko", prompt()); }
 beforeEach(() => {
   ctx = { db: openDb(":memory:"), env: {}, bus: new EventEmitter(), log: pino({ level: "silent" }), usage: { record: vi.fn() } as unknown as AppContext["usage"] };
-  updateSettings(ctx, "me", { voice: { preset: "plain", guide: "", useExamples: false }, llm: { provider: "local-agent" } });
+  updateSettings(ctx, "me", { voice: { preset: "plain", guide: "", useExamples: false }, llm: { provider: "local-agent", agentCli: "codex" } });
   cid = Number(ctx.db.insert(schema.candidates).values({ ownerId: "me", repo: "me/Cedar", title: "Cedar", type: "new-repo", key: "source-copy", evidence: { repo: "me/Cedar", repoUrl: "https://github.com/me/Cedar", homepage: url, homepageSource: { url, status: "ok", collectedAt: 1, ...source }, highlights: ["프로젝트 기록을 작업으로 옮깁니다."], highlightsAt: 1, digestRevision: DIGEST_REVISION }, status: "judged", createdAt: 1, updatedAt: 1 }).run().lastInsertRowid);
 });
 afterEach(() => { ctx.db.$client.close(); vi.useRealTimers(); vi.resetAllMocks(); });

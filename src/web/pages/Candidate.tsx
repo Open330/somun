@@ -24,6 +24,8 @@ import {
   useShowNotice,
 } from "../components/ui";
 import { GenerationStatus } from "../components/GenerationStatus";
+import { usesOwnClaude } from "@core/own-writer";
+import { OwnModelNotice } from "../components/OwnModelNotice";
 import { sharedBlockReason, SharedModelNotice } from "../components/SharedModelNotice";
 import { useUnsavedGuard } from "../components/UnsavedGuard";
 import { post, useResource } from "../lib/api";
@@ -420,6 +422,9 @@ export default function Candidate() {
         </div>
       )}
       <SharedModelNotice block={block} />
+      {settings && usesOwnClaude(settings.llm) && c.status !== "dropped" && (
+        <OwnModelNotice provider={settings.llm.provider === "anthropic" ? "anthropic" : "local-agent"} />
+      )}
       {generationNotice && (
         <div
           className={`inline-notice ${generationNotice.error ? "is-error" : ""}`}
