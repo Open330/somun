@@ -346,3 +346,41 @@ it.each<[string, string, () => void]>([
   expect(state).toMatchObject({ required: true });
   expect(state?.autoChecked).toBeUndefined();
 });
+
+it("keeps only quotes and changes that stand word for word in the repository material", async () => {
+  const d = await written({ releaseNotes: "- `overlap`: 겹쳐 도는 작업을 찾아 줍니다\n- 서머타임으로 건너뛴 작업을 표시합니다" }, [out({
+    problems: [],
+    sources: [
+      { sentence: "02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다.", quote: "02:58과 03:00에 시작하는 백업 둘을 놓쳐서" },
+      { sentence: "02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다.", quote: "지어낸 근거" },
+      { sentence: "글에 없는 문장입니다.", quote: "겹쳐 도는 작업을 찾아 줍니다" },
+    ],
+    changes: [
+      { change: "overlap: 겹쳐 도는 작업을 찾아 줍니다", used: true, why: "글의 중심입니다." },
+      { change: "서머타임으로 건너뛴 작업을 표시합니다", used: false, why: "글 하나에 하나만 씁니다." },
+      { change: "서머타임으로 건너뛴 작업을 표시합니다", used: true, why: "두 번 적힘" },
+      { change: "디스크가 꽉 찬 뒤에", used: false, why: "README는 변경이 아니다." },
+      { change: "지어낸 변경", used: false, why: "" },
+    ],
+  })]);
+  const record = d.lint.find((l) => l.rule === OWN_WRITER_RECORD) as { args?: { notes?: unknown } };
+  expect(record.args?.notes).toEqual({
+    sources: [{ sentence: "02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다.", quote: "02:58과 03:00에 시작하는 백업 둘을 놓쳐서", place: "pr" }],
+    changes: [{ change: "overlap: 겹쳐 도는 작업을 찾아 줍니다", used: true, why: "글의 중심입니다." }, { change: "서머타임으로 건너뛴 작업을 표시합니다", used: false, why: "글 하나에 하나만 씁니다." }],
+  });
+  // 글을 고쳐도 기록은 남고, 화면에 그대로 간다.
+  saveDraftEdit(ctx, ME, d.id, { body: `${d.body} 더.`, markCopied: false });
+  expect(review().lint).toContainEqual(expect.objectContaining({ rule: OWN_WRITER_RECORD, args: expect.objectContaining({ notes: expect.anything() }) }));
+});
+
+it("does not list a change the owner asked to keep out or one that is not released", async () => {
+  const d = await written({ releaseNotes: "- 겹침 찾기\n- 비밀 기능 추가", experimental: ["비밀 기능 추가"] }, [out({ problems: [], sources: [], changes: [{ change: "겹침 찾기", used: true, why: "" }, { change: "비밀 기능 추가", used: false, why: "" }] })]);
+  expect((d.lint.find((l) => l.rule === OWN_WRITER_RECORD) as { args?: { notes?: { changes: unknown[] } } }).args?.notes?.changes).toEqual([{ change: "겹침 찾기", used: true }]);
+});
+
+it("keeps the notes of a local worker's own check", () => {
+  updateSettings(ctx, ME, { llm: { provider: "local-agent" } });
+  const id = queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false }), claimToken = claimJob(ctx, ME, id, "claude@test").claimToken!;
+  completeJob(ctx, ME, id, { claimToken, resultJson: JSON.stringify({ title: "", body: POST, unsupported: [], sources: [], changes: [{ change: "overlap: 겹쳐 도는 작업을 찾아 줍니다", used: false, why: "" }] }) });
+  expect((drafts()[0]!.lint.find((l) => l.rule === OWN_WRITER_RECORD) as { args?: unknown }).args).toMatchObject({ notes: { changes: [{ used: false }] } });
+});

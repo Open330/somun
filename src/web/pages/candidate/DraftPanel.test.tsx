@@ -191,3 +191,36 @@ it("keeps the link form open when another version is chosen for the link", () =>
   fireEvent.click(screen.getByRole("button", { name: /최신 v2/ }));
   expect(form().open).toBe(true);
 });
+
+it("lists the changes left out, adds one through the remark form, and folds the sources", () => {
+  setLocale("ko");
+  const notes = {
+    sources: [
+      { sentence: "지난주 식단을 불러옵니다.", quote: "지난주 식단을 불러와 고쳐 쓸 수 있습니다", place: "release" },
+      { sentence: "고치면서 지운 문장입니다.", quote: "양파", place: "pr" },
+    ],
+    changes: [
+      { change: "지난주 식단을 불러와 고쳐 쓸 수 있습니다", used: true, why: "까닭이 적혀 있습니다." },
+      { change: "같은 재료를 하나로 합칩니다", used: false, why: "글 하나에 하나만 씁니다." },
+    ],
+  };
+  const lint = [{ rule: "own_writer", ok: true, args: { notes } }] as unknown as Draft["lint"];
+  show([draft({ body: "지난주 식단을 불러옵니다.", lint })]);
+  expect(screen.getByText("이번 변경 2개")).toBeTruthy();
+  expect(screen.getAllByText("뺌")).toHaveLength(1);
+  const sources = screen.getByText("문장마다 나온 곳").closest("details")!;
+  expect(sources.open).toBe(false);
+  expect(sources.textContent).toContain("릴리스 노트: “지난주 식단을 불러와 고쳐 쓸 수 있습니다”");
+  expect(sources.textContent).not.toContain("고치면서 지운 문장");
+  fireEvent.click(screen.getByRole("button", { name: "글 끝에 넣기: 같은 재료를 하나로 합칩니다" }));
+  fireEvent.click(screen.getByRole("button", { name: "붙여서 보기" }));
+  expect((screen.getByRole("textbox", { name: "초안 본문" }) as HTMLTextAreaElement).value).toBe(
+    "지난주 식단을 불러옵니다. 같은 재료를 하나로 합칩니다.",
+  );
+  cleanup();
+  show([draft({ body: "지난주 식단을 불러옵니다. 같은 재료를 하나로 합칩니다.", lint })]);
+  expect(screen.queryByText("뺌")).toBeNull();
+  cleanup();
+  show([draft()]);
+  expect(screen.queryByText("문장마다 나온 곳")).toBeNull();
+});

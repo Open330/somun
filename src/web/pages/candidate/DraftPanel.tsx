@@ -17,6 +17,7 @@ import { dateLocale, t } from "../../i18n";
 import { localDateTime } from "../../lib/publication-time";
 import { useDraftReview } from "../../lib/useDraftReview";
 import DraftEvidenceReview from "./DraftEvidenceReview";
+import DraftNotes from "./DraftNotes";
 
 /**
  * 채널·언어 하나의 초안: 검토, 수정, 복사, 다시 쓰기, 버리기, 게시 링크 기록.
@@ -934,6 +935,13 @@ export default function DraftPanel({
             ))}
           </ul>
         </details>
+      )}
+
+      {!editing && (
+        <DraftNotes
+          draft={displayed}
+          onAdd={isOld || postDone ? undefined : (change) => setRemark((v) => [v?.trim(), change].filter(Boolean).join(" "))}
+        />
       )}
 
       {/* 제목 후보 목록(retitle)은 게시할 글이 아니다. 복사만 한다. */}
