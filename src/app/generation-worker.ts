@@ -202,8 +202,8 @@ async function polishOwnDraft(ctx: AppContext, ownerId: string, job: Job, first:
     while (left > 0) {
       const options: Written[] = [{ res: current, issues: issues! }, ...rivals];
       rivals = [];
-      const answer = (await ask(options.length > 1 ? ownPickPrompt(job.user, options.map((o) => read(o.res.json))) : ownCheckPrompt(job.user, read(current.json)), JSON.stringify(options.length > 1 ? OWN_PICK_SCHEMA : OWN_CHECK_SCHEMA), OWN_CHECK_SYSTEM)).json;
-      const picked = options.length > 1 ? pickedIndex(answer, options.length) : 0;
+      const posts = options.map((o) => read(o.res.json)), answer = (await ask(options.length > 1 ? ownPickPrompt(job.user, posts) : ownCheckPrompt(job.user, read(current.json)), JSON.stringify(options.length > 1 ? OWN_PICK_SCHEMA : OWN_CHECK_SCHEMA), OWN_CHECK_SYSTEM)).json;
+      const picked = options.length > 1 ? pickedIndex(answer, posts) : 0;
       // 고른 번호가 틀렸으면 앞의 글만 다시 대조한다.
       if (picked === undefined && left > 0) continue;
       if (picked !== undefined) { current = options[picked]!.res; issues = options[picked]!.issues; }
@@ -289,7 +289,7 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
     try {
       // 확인 없이 들어온 작업(기준이 생기기 전, 본인 키로 넣은 뒤 공유 모델로 바꾼 것)은 다른 저장소의 내용이 섞였는지 알 수 없다.
       if (!job.shared && usesSharedModel(ctx, ownerId, config)) throw recheckNeeded(ctx, ownerId);
-      const call = (user: string, schemaJson = job.schemaJson, system = job.system, cfg = config, stop = signal) => callModel(ctx, ownerId, cfg, { system, user, schema: JSON.parse(schemaJson), schemaName: job.kind === "judge" ? "judgment" : job.kind === "lesson" ? "edit_lesson" : job.kind, ...(system === OWN_CHECK_SYSTEM ? { maxTokens: OWN_CHECK_TOKENS } : {}) }, modelKind, { repos, admitted, background: Boolean(job.background), signal: stop });
+      const call = (user: string, schemaJson = job.schemaJson, system = job.system, cfg = config, stop = signal) => callModel(ctx, ownerId, cfg, { system, user, schema: JSON.parse(schemaJson), schemaName: job.kind === "judge" ? "judgment" : job.kind === "lesson" ? "edit_lesson" : job.kind, ...(system === OWN_CHECK_SYSTEM || (job.ownWriter && usesOwnClaude(config) && offersVersions(job.channel)) ? { maxTokens: OWN_CHECK_TOKENS } : {}) }, modelKind, { repos, admitted, background: Boolean(job.background), signal: stop });
       // 본 호출은 끝나는 즉시 기록한다. 뒤의 보정·반영이 실패해도 이미 쓴 호출이 오류로 잘못 남지 않게.
       // 모델 호출 수를 작업마다 센다(첫 소개 호출 예산 확인용). 보정·재시도까지 포함한다.
       let calls = 0;

@@ -220,10 +220,12 @@ export const ownPickPrompt = (user: string, posts: Post[]): string => `${ownChec
 - 고르지 않을 글: 한 번에 안 읽히는 문장이 있는 글, 옵션 이름이나 명령을 문장의 말처럼 끼워 넣은 글, 앞뒤 문장이 끊기는 글, 무엇을 하는 도구인지 알 수 없는 글, 자료와 다른 글.
 - 남은 글 가운데서는 실제로 있었던 장면이 눈에 그려지고 끝까지 자연스럽게 이어지는 글을 고른다. 짧다는 것만으로 고르지 않는다.`;
 
-/** 고른 글의 자리. 번호가 없거나 틀리면 undefined이고, 그 답의 대조 결과도 쓰지 않는다. */
-export function pickedIndex(raw: unknown, count: number): number | undefined {
-  const pick = (raw as { pick?: unknown } | null)?.pick;
-  return typeof pick === "number" && Number.isInteger(pick) && pick >= 1 && pick <= count ? pick - 1 : undefined;
+/** 고른 글의 자리. 번호가 없거나 틀리면 undefined이고, 그 답의 대조 결과도 쓰지 않는다. 근거를 단 문장이 고른 글에 하나도 없으면 다른 글을 대조한 답이다. */
+export function pickedIndex(raw: unknown, posts: Post[]): number | undefined {
+  const { pick, sources } = (raw ?? {}) as { pick?: unknown; sources?: unknown }, post = typeof pick === "number" ? posts[pick - 1] : undefined;
+  if (!post) return undefined;
+  const text = flat(shown(post)), said = (Array.isArray(sources) ? sources : []).map((s) => (s as { sentence?: unknown } | null)?.sentence).filter((s): s is string => typeof s === "string" && Boolean(s.trim()));
+  return !said.length || said.some((s) => text.includes(flat(s).trim())) ? posts.indexOf(post) : undefined;
 }
 
 /** 문장마다 근거까지 적는 답은 길다. 중간에 잘리면 대조 자체를 잃는다. */

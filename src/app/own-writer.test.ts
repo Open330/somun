@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { eq } from "drizzle-orm";
 import pino from "pino";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { OWN_CHECK_SYSTEM, OWN_WRITER_CALLS, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM, ownIssueText } from "../core/own-writer.js";
+import { OWN_CHECK_SYSTEM, OWN_WRITER_CALLS, OWN_WRITER_RECORD, OWN_WRITER_SYSTEM, ownIssueText, pickedIndex } from "../core/own-writer.js";
 import { DIGEST_REVISION } from "../core/prompts.js";
 import { isBetterRepair } from "../core/draft-repair.js";
 import { openDb, schema } from "../infra/db/index.js";
@@ -190,6 +190,42 @@ it("checks the first version alone when the chosen number does not exist", async
   expect(checks()[1]!.user).not.toContain("### 글 2");
   expect(drafts()[0]!.body).toBe(POST);
   expect(drafts()[0]!.lint.some((l) => l.rule === "source_unchecked")).toBe(false);
+});
+
+const source = (sentence: string) => ({ sentence, quote: "겹쳐 도는 작업을 찾아 줍니다" });
+
+it("does not take the check of another version for the chosen one", async () => {
+  const other = POST.replace("놓쳤습니다", "처음에는 못 찾았습니다").replace("그래서 crontab을", "crontab을"), about = (sentence: string) => out({ pick: 2, problems: [], sources: [source(sentence)], changes: [] });
+  answer([post(POST), out({ title: "", body: POST, ...versions, other })], [about("02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다."), clean]);
+  queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(checks()).toHaveLength(2);
+  expect(drafts()[0]!.body).toBe(POST);
+  expect(pickedIndex({ pick: 2, sources: [source("02:58과 03:00에 시작하는 백업 둘을 처음에는 못 찾았습니다.")] }, [{ body: POST }, { body: other }])).toBe(1);
+  expect(pickedIndex({ pick: 2, sources: [] }, [{ body: POST }, { body: other }])).toBe(1);
+  for (const pick of [0, 3, 1.5, "1", undefined]) expect(pickedIndex({ pick, sources: [] }, [{ body: POST }, { body: other }])).toBeUndefined();
+});
+
+it("leaves the post unchecked when the last call names no version", async () => {
+  // 고칠 문장이 끝까지 남아 다시 쓰고 고르기를 되풀이한다. 마지막 호출의 번호가 틀리면 그 답을 쓰지 않는다.
+  const problem = (sentence: string) => out({ pick: 1, problems: [{ sentence, why: "누가 놓쳤는지 없다." }], sources: [], changes: [] }), bad = out({ pick: 9, problems: [], sources: [], changes: [] });
+  answer([post(POST), out({ title: "", body: POST, ...versions })], [problem("02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다."), problem("02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다."), bad]);
+  queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(requests()).toHaveLength(OWN_WRITER_CALLS.server);
+  expect(drafts()[0]!.lint).toContainEqual(expect.objectContaining({ rule: "source_unchecked", ok: false }));
+});
+
+it("does not offer a version that still breaks a format rule, and stores only the post", async () => {
+  const long = `cronpeek은 ${"가".repeat(150)}를 찾습니다.\n\n${LINK}`;
+  answer([post(long), out({ title: "", body: long, ...versions })], [out({ pick: 1, problems: [], sources: [], changes: [] })]);
+  const id = queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(checks()[0]!.user).toContain("확인할 글이 2편이다");
+  expect(checks()[0]!.user).not.toContain("가가가");
+  expect(drafts()[0]!.body).toBe(versions.other);
+  const stored = ctx.db.select().from(schema.llmJobs).all().find((job) => job.id === id)!;
+  expect(JSON.stringify(stored)).not.toContain('shorter');
 });
 
 it("keeps the shorter post when a second cut comes back longer", async () => {
@@ -501,10 +537,13 @@ it("gives no source to an empty sentence or to one the check doubted", async () 
   expect((d.lint.find((l) => l.rule === OWN_WRITER_RECORD) as { args?: unknown }).args).toBeUndefined();
 });
 
-it("leaves room for the longer check answer", async () => {
+it("leaves room for the longer check answer, and for three versions in one answer", async () => {
   await written({}, [clean]);
-  expect(requests().filter((r) => r.system === OWN_CHECK_SYSTEM).every((r) => r.maxTokens === 8000)).toBe(true);
+  expect(requests().every((r) => r.maxTokens === 8000)).toBe(true);
+  vi.mocked(runLlm).mockClear();
+  await writeOne("show_gn", [post(`겹치는 작업을 찾는 cronpeek입니다.\n\n${LINK}`, "cronpeek - 겹치는 작업 찾기")], [clean]);
   expect(requests()[0]!.maxTokens).toBeUndefined();
+  expect(checks().every((r) => r.maxTokens === 8000)).toBe(true);
 });
 
 it("keeps the notes of a local worker's own check", () => {
