@@ -113,6 +113,9 @@ describe("first introduction", () => {
   it("asks the judge about the project, not the size of the window", () => {
     expect(judgePrompt(candidate, { recentPublished: [], enabledChannels: ["x"], feedback: [], introduction: true }).user).toContain("has not confirmed a publication for this repository");
     expect(judgePrompt(candidate, { recentPublished: [], enabledChannels: ["x"], feedback: [] }).user).not.toContain("Introducing the project");
+    // README에 적힌 설치 방법을 없다고 하지 않게, 소개할 만한지는 README를 보고 판단한다.
+    const withReadme = { ...candidate, evidence: { ...candidate.evidence, readmeForChecks: "npm install tinyfmt" } };
+    expect(judgePrompt(withReadme, { recentPublished: [], enabledChannels: ["x"], feedback: [], introduction: true }).user).toContain("npm install tinyfmt");
   });
 
   it("marks README experimental features as not available", () => {

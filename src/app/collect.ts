@@ -413,7 +413,7 @@ export async function collectGithubSource(ctx: AppContext, sourceId: number, opt
         const seed: IncomingSignal = newest
           ? { kind: "release", repo: name, ref: `gh:release:${name}@${newest.tag_name}`, title: `${name} ${newest.tag_name}`, payload: { tag: newest.tag_name, name: newest.name, body: newest.body?.slice(0, RELEASE_NOTES_MAX), url: newest.html_url }, occurredAt: Date.parse(newest.published_at) }
           : { kind: "repo_created", repo: name, ref: `gh:repo:${name}`, title: name, payload: { description: repo.description }, occurredAt: createdAt };
-        summary[name] = (summary[name] ?? 0) + ingestSignals(ctx, ownerId, sourceId, [seed], { repoCreatedAt: createdAt }, evidence).inserted;
+        summary[name] = (summary[name] ?? 0) + ingestSignals(ctx, ownerId, sourceId, [seed], { repoCreatedAt: createdAt }, { ...evidence, introductionSeed: true }).inserted;
       }
       // 프로필: 이번 수집에서 새 신호가 저장됐거나 열린 글감이 있는 저장소만(초안의 근거가 되는 곳). ensureProfile은 없거나 README가
       // 바뀐 경우에만 모델을 부른다. 활동 없는 저장소까지 만들면 webhook마다 공유 모델 쿼터를 프로필에 다 쓴다. 수집 한 번에 최대 PROFILE_BUDGET개.

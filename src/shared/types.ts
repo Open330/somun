@@ -61,6 +61,7 @@ export type Evidence = {
   /** 원자료에서 찾지 못한 수치가 있어 highlights에서 뺀 요약. 판단·초안에 들어가지 않는다. */
   unverifiedHighlights?: { text: string; numbers: string[] }[];
   /** 이 창에서 넘은 임계. 글감이 아니라 사실로 쓴다. */
+  /** 요약 모델이 이번 변경을 모두 정리 작업(의존성, CI, 오타)이라고 밝혔는가. */ upkeepOnly?: boolean; /** 처음 연결한 저장소를 소개하려고 만든 글감인가. */ introductionSeed?: boolean;
   milestones?: { metric: "stars" | "downloads"; threshold: number; at: number }[];
   /** 이 글감에 묶인 릴리스들의 노트(최신 릴리스 포함). 요약과 수치 대조가 최신 노트 하나만 보지 않게. */
   windowReleaseNotes?: { tag: string; notes: string; at?: number }[];

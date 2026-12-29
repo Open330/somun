@@ -300,6 +300,7 @@ export const en: Record<string, string> = {
   "제목에 무엇인지": "Says what it is in the title",
   "작성자가 겪은 문제와 해결": "The author's problem and the fix",
   "한계를 먼저 말함": "States the limits up front",
+  "이 글감으로 글을 쓴 적이 있습니다.": "A post has been written from this story before.",
   "잡일 커밋과 리팩터링은 버리고, 바깥 독자가 볼 변화와 숫자만 남겼습니다.":
     "Chore commits and refactors are dropped; only changes and numbers outsiders care about remain.",
   "직접 쓴 글과 소문이 쓴 초안 비교, 18초": "Your own post versus somun's draft, 18 seconds",
