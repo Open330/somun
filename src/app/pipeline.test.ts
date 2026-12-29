@@ -11,6 +11,7 @@ import { retryGeneration } from "./jobs.js";
 import { overrideJudgment, setCandidateStatus } from "./candidates.js";
 import { GenerationConflictError } from "./context.js";
 import { saveDraftEdit } from "./review.js";
+import { QUIET_REASON } from "../shared/held.js";
 import { updateSettings } from "./settings.js";
 import { registerPublication } from "./publications.js";
 import { reserveSharedExecution } from "./shared-quota.js";
@@ -440,6 +441,34 @@ describe("never-announced projects are judged as introductions", () => {
     ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", highlights: [], highlightsAt: 1 } }).run();
     expect(judge(modest).decision).toBe("draft");
     expect(ctx.db.select().from(schema.judgments).get()!.reasoning).toBe("r");
+  });
+
+  it("rests when a release only updates dependencies or docs, even before the first introduction", () => {
+    ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", version: "v2.0.4", releaseNotes: "- Bump dev dependencies\n- Fix a typo in the docs", highlights: [], highlightsAt: 1 } }).run();
+    expect(judge({ ...modest, runnable: 2, novelty: 2, audience: 2 })).toMatchObject({ decision: "ask" });
+    const row = ctx.db.select().from(schema.judgments).get()!;
+    expect(row).toMatchObject({ purpose: null, angle: null, scores: { novelty: 0 } });
+    expect(row.reasoning).toBe(QUIET_REASON[0]);
+    expect(ctx.db.select().from(schema.llmJobs).all().filter((j) => j.kind === "draft")).toHaveLength(0);
+    // 직접 시키면 소개 글을 쓴다.
+    const asked = applyResult(ctx, "test", { kind: "judge", candidateId: id, model: "t", requested: true, result: { scores: modest, reasoning: "r", suggestedChannels: ["x"] } });
+    expect(asked.decision).toBe("draft");
+    expect(ctx.db.select().from(schema.llmJobs).all().find((j) => j.kind === "draft")?.meta?.draftPurpose).toBe("introduction");
+  });
+
+  it("does not call a release quiet when its findings only failed the number check", () => {
+    ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", releaseNotes: "- Faster start", highlights: [], unverifiedHighlights: [{ text: "3x faster", numbers: ["3x"] }], highlightsAt: 1 } }).run();
+    expect(judge(modest).decision).toBe("draft");
+  });
+
+  it("drops a stage the sources never state from the digest limitations", () => {
+    const digest = (readme: string) => {
+      ctx.db.update(schema.candidates).set({ evidence: { repo: "vitejs/vite", repoUrl: "https://github.com/vitejs/vite", readmeForChecks: readme } }).run();
+      applyResult(ctx, "test", { kind: "digest", digestRevision: DIGEST_REVISION, candidateId: id, model: "t", result: { highlights: ["Adds a flag."], limitations: ["beta 단계입니다.", "systemd timer는 읽지 못합니다."] } });
+      return (ctx.db.select().from(schema.candidates).get()!.evidence as { limitations?: string[] }).limitations;
+    };
+    expect(digest("systemd timer는 아직 읽지 못합니다.")).toEqual(["systemd timer는 읽지 못합니다."]);
+    expect(digest("This is a beta. systemd timer는 아직 읽지 못합니다.")).toEqual(["beta 단계입니다.", "systemd timer는 읽지 못합니다."]);
   });
 
   it("leaves the introduction to an existing live introduction draft on another candidate", () => {

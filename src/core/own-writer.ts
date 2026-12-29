@@ -70,7 +70,9 @@ const enclosed = (text: string) => `<자료>\n${text.normalize("NFC").replace(/[
 
 const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
 
-function material(e: EvidenceLike, why?: string, limits: string[] = []): string {
+function material(e: EvidenceLike & { limitationsSource?: "readme" | "digest" }, why?: string, limits: string[] = []): string {
+  // 요약 모델이 적은 한계는 원문이 아니다. 자료로 실으면 지어낸 말도 대조를 통과한다.
+  const stated = e.limitationsSource === "digest" ? [] : e.limitations ?? [];
   // 원문을 중간에서 자르면 조건을 잃는다. 자리를 넘는 PR은 제목만 남긴다.
   let left = MAX_PRS;
   const home = e.homepageSource, onHomepage = home?.status === "ok" && home.url === e.homepage ? reviewConditionParagraphs(home.text ?? "").join("\n\n") : "";
@@ -89,7 +91,7 @@ function material(e: EvidenceLike, why?: string, limits: string[] = []): string 
     !notes.length && e.version ? `## 릴리스 ${e.version}\n(설명 없음)` : "",
     prs.length || titles.length ? `## 병합한 PR\n${[...prs, titles.length ? list(titles) : ""].filter(Boolean).join("\n\n")}` : "",
     e.commitSubjects?.length ? `## 커밋\n${list(e.commitSubjects.slice(0, 40))}` : "",
-    [...limits, ...(e.limitations ?? [])].length ? `## 안 되는 것\n${list([...new Set([...limits, ...(e.limitations ?? [])])])}` : "",
+    [...limits, ...stated].length ? `## 안 되는 것\n${list([...new Set([...limits, ...stated])])}` : "",
     onHomepage && onHomepage.length <= MAX_HOMEPAGE ? `## 홈페이지에 적힌 조건\n${onHomepage}` : "",
   ].filter(Boolean).join("\n\n");
 }

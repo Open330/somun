@@ -313,6 +313,13 @@ it("gives the writer the homepage's conditions and the profile's limits", () => 
   expect(user).toContain("- 초 단위 crontab은 읽지 못합니다.");
 });
 
+it("does not pass limits written by the summary model as sources", () => {
+  withEvidence({ limitations: ["실험 단계입니다."], limitationsSource: "digest" });
+  expect(buildPrompt(ctx, ME, "draft", cid, "x", "ko").user).not.toContain("실험 단계입니다.");
+  withEvidence({ limitations: ["systemd timer는 읽지 못합니다."], limitationsSource: "readme" });
+  expect(buildPrompt(ctx, ME, "draft", cid, "x", "ko").user).toContain("systemd timer는 읽지 못합니다.");
+});
+
 it("does not leave backticks where the channel shows them as typed", async () => {
   expect((await written({}, [clean], POST.replace("--within", "`--within`"))).body).toBe(POST);
 });

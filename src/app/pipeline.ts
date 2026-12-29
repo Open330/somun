@@ -28,7 +28,7 @@ import { voiceGuideFor } from "../core/voice.js";
 import { readmeOnlyIntroduction } from "../core/condition-review.js";
 import { HUMAN_VOICE_RULES } from "../core/human-voice.js";
 import { blogHost } from "../shared/blog.js";
-import { ASKED_RESERVED_EMPTY_REASON, ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, RESERVED_REASON } from "../shared/held.js";
+import { ASKED_RESERVED_EMPTY_REASON, ASKED_RESERVED_READY_REASON, ASKED_RESERVED_REASON, HELD_REASON, QUIET_REASON, RESERVED_REASON } from "../shared/held.js";
 import { fixPostLink, linkAndTagsApart, linkOnOwnLine } from "../core/links.js";
 
 /**
@@ -234,6 +234,20 @@ export function primaryTarget(ctx: AppContext, ownerId: string, settings: Pick<R
 /** 초안을 쓸 재료가 없는가. 블로그 글은 요약이 비어도 글 원문(제목과 피드 본문)이 재료다. */
 export function lacksMaterial(repo: string, evidence: Evidence): boolean {
   return blogHost(repo) === undefined && !evidence.highlights?.some((text) => text.trim());
+}
+
+/** 변경은 있었지만 정리해 보니 읽는 사람에게 달라지는 것이 없는 글감(의존성, 오타, CI). 수치를 확인하지 못해 뺀 요약이 있으면 알릴 것이 없다고 하지 않는다. */
+export function quietRelease(repo: string, e: Evidence): boolean {
+  return Boolean(e.highlightsAt) && lacksMaterial(repo, e) && !e.unverifiedHighlights?.length
+    && Boolean(e.releaseNotes?.trim() || e.windowReleaseNotes?.some((r) => r.notes.trim()) || e.mergedPrTitles?.length || e.commitSubjects?.length);
+}
+
+const STAGE = /\b(?:alpha|beta|experimental|wip|early[- ](?:stage|access)|pre-?release)\b|알파|베타|실험|초기 단계|개발 중/i;
+
+/** 원자료 어디에도 단계 표시가 없는데 단계를 말하는 문장인가. */
+function unstatedStage(text: string, e: Evidence): boolean {
+  if (!STAGE.test(text)) return false;
+  return !STAGE.test([e.description, e.readmeForChecks || e.readmeExcerpt, e.releaseNotes, ...(e.windowReleaseNotes ?? []).map((r) => r.notes), ...(e.mergedPrTitles ?? []), ...(e.mergedPrDetails ?? []).map((pr) => pr.body), ...(e.commitSubjects ?? []), e.homepageSource?.text].filter(Boolean).join("\n"));
 }
 
 /** 피드가 제목만 준 블로그 글. 사람이 시킬 때만 쓴다(자동으로 쓰면 제목에서 내용을 지어내기 쉽다). 요약이 제목을 되풀이했을 수 있어 요약은 보지 않는다. */
@@ -514,7 +528,8 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     const unverifiedHighlights = checked.filter((h) => h.numbers.length > 0);
     if (unverifiedHighlights.length) ctx.log.info({ candidateId: c.id, dropped: unverifiedHighlights.length }, "digest highlights with unsupported numbers");
     const fromReadme = Boolean(ev.limitations?.length);
-    const limitations = fromReadme ? ev.limitations : strs(r.limitations, 3);
+    // 버전 번호만 보고 "beta 단계"라고 적은 한계가 자료처럼 글에 들어갔다. 단계를 말하는 문장은 원자료에도 그 말이 있을 때만 남긴다.
+    const limitations = fromReadme ? ev.limitations : strs(r.limitations, 3).filter((text) => !unstatedStage(text, ev));
     ctx.db.update(schema.candidates).set({ evidence: { ...ev, highlights, unverifiedHighlights: unverifiedHighlights.length ? unverifiedHighlights : undefined, highlightsAt: now, digestRevision: args.digestRevision, digestSourceHash: args.digestSourceHash, limitations, limitationsSource: fromReadme ? ev.limitationsSource ?? "readme" : "digest" } as Record<string, unknown>, updatedAt: now }).where(eq(schema.candidates.id, c.id)).run();
     emit(ctx, ownerId, { resource: "candidates", id: c.id });
     // 배포 전에 시작한 작업을 현재 기준으로 인증하거나 후속 생성에 넘기지 않는다.
@@ -530,13 +545,17 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
   if (args.kind === "judge") {
     const r = args.result as { scores?: Record<string, unknown>; reasoning?: string; suggestedChannels?: unknown; angle?: string };
     const clamp = (n: unknown) => Math.max(0, Math.min(2, Math.round(Number(n) || 0)));
-    const scores = { runnable: clamp(r.scores?.runnable), numbers: clamp(r.scores?.numbers), lesson: clamp(r.scores?.lesson), novelty: clamp(r.scores?.novelty), audience: clamp(r.scores?.audience) };
+    const given = { runnable: clamp(r.scores?.runnable), numbers: clamp(r.scores?.numbers), lesson: clamp(r.scores?.lesson), novelty: clamp(r.scores?.novelty), audience: clamp(r.scores?.audience) };
     // 아직 알린 적 없는 프로젝트는 이번 창의 변경 크기가 아니라 프로젝트 자체로 결정한다. 알릴 변경이 없어도 소개할 수 있다.
     // 모델이 실제로 본 판단 프롬프트의 기준(작업 메타)을 따른다. 대기하는 사이 다른 글감이 소개를 맡았어도
     // 소개 기준으로 매긴 점수를 일반 기준으로 다시 더하지 않는다. 메타가 없던 예전 작업은 지금 상태로 정한다.
     const eligible = introductionJudgment(ctx, ownerId, c.repo, c.id);
     // 블로그 글은 소개가 아니다. 예전 기준으로 대기하던 판단도 "다른 글감이 소개를 맡았다"고 하지 않는다.
-    const introducing = blogHost(c.repo) !== undefined ? false : args.draftPurpose ? args.draftPurpose === "introduction" : eligible;
+    // 의존성이나 오타만 고친 릴리스는 소개한 적이 없어도 알릴 일이 아니다. 사용자가 직접 시킨 글만 쓴다.
+    const quiet = !args.requested && quietRelease(c.repo, ev);
+    const introducing = blogHost(c.repo) !== undefined || quiet ? false : args.draftPurpose ? args.draftPurpose === "introduction" : eligible;
+    // 새로움은 처음 보는 독자 기준으로 매긴 점수다. 알릴 변경이 없으면 새로운 것도 없다.
+    const scores = quiet ? { ...given, novelty: 0 } : given;
     // 소개 기준으로 판단했지만 그사이 다른 글감이 소개를 맡았다. 점수는 그대로 두고 소개 초안을 하나 더 만들지 않는다.
     const reserved = introducing && !eligible;
     const total = introducing ? introductionTotal(scores, settings.rubricWeights) : rubricTotal(scores, settings.rubricWeights);
@@ -549,7 +568,7 @@ export function applyResult(ctx: AppContext, ownerId: string, args: { sourceScop
     const written = withoutFalseFirstClaims(String(r.reasoning ?? ""), ev.releaseCount);
     // 문장이 하나뿐이었으면 지운 뒤 "판단 이유" 칸이 비어 보인다.
     const checkedReasoning = withoutUnseenComparisons(written, material) || (written ? say(localeOf(ctx, ownerId), "AI가 쓴 이유가 자료에서 확인되지 않아 지웠습니다. 점수를 참고해 주세요.", "The AI's reason could not be confirmed in the source material, so it was removed. See the scores instead.") : "");
-    const reasoningText = titleOnly && noChanges ? say(localeOf(ctx, ownerId), "블로그 피드에 제목만 있고 글 내용이 없어 초안을 자동으로 쓰지 않았습니다. 제목만으로도 쓰려면 ‘그래도 초안 쓰기’를 누르고, 내용은 원문과 비교해 주세요.", "The blog feed has only the title, not the text, so no draft was written automatically. To write from the title anyway, choose “Write draft anyway” and compare it with the post.") : noChanges ? say(localeOf(ctx, ownerId), "요약에서 알릴 만한 변경 근거를 찾지 못했습니다. 변경 내용이 있는 소스를 추가한 뒤 다시 분석해 주세요.", "The digest found no change worth announcing. Add a source with real changes and analyze again.") : checkedReasoning;
+    const reasoningText = titleOnly && noChanges ? say(localeOf(ctx, ownerId), "블로그 피드에 제목만 있고 글 내용이 없어 초안을 자동으로 쓰지 않았습니다. 제목만으로도 쓰려면 ‘그래도 초안 쓰기’를 누르고, 내용은 원문과 비교해 주세요.", "The blog feed has only the title, not the text, so no draft was written automatically. To write from the title anyway, choose “Write draft anyway” and compare it with the post.") : quiet ? say(localeOf(ctx, ownerId), ...QUIET_REASON) : noChanges ? say(localeOf(ctx, ownerId), "요약에서 알릴 만한 변경 근거를 찾지 못했습니다. 변경 내용이 있는 소스를 추가한 뒤 다시 분석해 주세요.", "The digest found no change worth announcing. Add a source with real changes and analyze again.") : checkedReasoning;
     // 두 번째 글감은 판단 프롬프트가 이미 업데이트 기준이라 reserved가 아니다. 점수가 낮은데 직접 시켰다고 쓰면 소개 초안이 하나 더 생긴다.
     const held = Boolean(args.requested) && !reserved && !noChanges && decision !== "draft" && !eligible && blogHost(c.repo) === undefined && !hasAnnounced(ctx, ownerId, c.repo);
     // 초안이 없는 이유를 첫 줄에 둔다. 글감 목록은 첫 줄만 보여 준다.
