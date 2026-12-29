@@ -121,21 +121,29 @@ export function missingStory(body: string, story: Story, channel: string, maxSen
 
 /** "넣었습니다"처럼 한 기능을 더한 까닭. 제품을 만든 까닭("만들었습니다")과 가른다. */
 const ONE_CHANGE = /넣었|넣어|추가|더했|바꿨|바꾸었|고쳤|지원하|\b(?:added|adds|changed|introduced|now supports?)\b/i;
-const WHOLE = /만들었|만들게|시작했|개발했|\b(?:built|created|started|wrote)\b/i;
+const WHOLE = /만들(?:었|게|어|기)|만든|시작(?:했|한|하게)|개발(?:했|한|하게)|\b(?:built|created|started|wrote|made)\b/i;
 /** 어느 변경인지 제목은 모르지만 제품 전체의 이야기는 아닌 인용. */
 export const UNNAMED_CHANGE = "one feature, named only in the quote itself";
 
-/** 인용이 병합한 변경의 본문에서 왔으면 그 변경의 제목. 본문만으로는 무엇을 두고 한 말인지 알 수 없다. README나 릴리스에만 있어도 한 기능의 까닭이면 제품 이야기로 보지 않는다. */
+/**
+ * 인용이 병합한 변경의 본문에서 왔으면 그 변경의 제목. 본문만으로는 무엇을 두고 한 말인지 알 수 없다.
+ * 제품 전체의 까닭으로 보는 것은 README에 있고 "만들었다"고 한 인용뿐이다. 릴리스 노트의 "~해서 만들었습니다"는 한 기능의 까닭일 수 있다.
+ */
 export function storyTopics(story: Story, e: EvidenceLike): Story {
   const readme = e.readmeForChecks || e.readmeExcerpt || "";
   return Object.fromEntries(STORY_KINDS.flatMap((kind) => {
     const quote = story[kind];
     if (!quote) return [];
-    const title = quoteInSource(quote, readme) && WHOLE.test(quote) ? undefined : (e.mergedPrDetails ?? []).find((p) => quoteInSource(quote, p.body))?.title.trim();
+    const inReadme = quoteInSource(quote, readme);
+    if (inReadme && WHOLE.test(quote)) return [];
+    const title = (e.mergedPrDetails ?? []).find((p) => quoteInSource(quote, p.body))?.title.trim();
     if (title) return [[kind, title]];
-    return kind === "origin" && !WHOLE.test(quote) && (ONE_CHANGE.test(quote) || !quoteInSource(quote, readme)) ? [[kind, UNNAMED_CHANGE]] : [];
+    return kind === "origin" && (!inReadme || ONE_CHANGE.test(quote)) ? [[kind, UNNAMED_CHANGE]] : [];
   }));
 }
+
+/** 두 글이 같은 언어인가. 다르면 글자로 비교할 수 없다. */
+export const sameLanguage = (a: string, b: string): boolean => hangul(a) === hangul(b);
 
 /** 프로필이 공개하지 않거나 쓰지 말라고 한 말, 작성자가 틀렸다고 표시한 내용이 든 인용을 뺀다. 언어가 달라 틀린 내용인지 비교할 수 없으면 쓰지 않는다. */
 export function allowedStory(story: Story, block: { terms?: string[]; disputed?: string[] }): Story {

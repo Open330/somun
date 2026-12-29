@@ -1025,4 +1025,14 @@ describe("retelling an introduction that has a story", () => {
     expect(prompt).toMatch(/Never mention[^\n]*\n- 팀 공유 모드/);
     expect(prompt).not.toContain(lesson);
   });
+  it("keeps a story from an English-titled change when an unrelated Korean fact is marked wrong", async () => {
+    const lesson = "02:58과 03:00에 시작하는 백업 둘을 놓쳐서 기준을 바꿨습니다.";
+    ctx.db.insert(schema.changeLedger).values({ ownerId: "local", repo: "a/b", text: "주간 통계를 이메일로 보내는 기능을 추가했습니다.", normalized: "주간 통계", disputedAt: Date.now(), firstSeenAt: Date.now(), lastSeenAt: Date.now() } as never).run();
+    storyModel({ story: { origin: "", lesson, measured: "" }, draft: STORY_PLAIN, edited: STORY_PLAIN });
+    ctx.env.introductionEditor = undefined;
+    ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", readmeForChecks: STORY_README, readmeTruncated: false, mergedPrDetails: [{ number: 3, title: "Add overlap window", body: lesson, url: "https://github.com/a/b/pull/3" }] } }).run();
+    await request(`/api/candidates/${cid}/redraft`, { targets: [{ channel: "threads", lang: "ko" }], introduction: true });
+    while (await processServerJob(ctx));
+    expect(vi.mocked(runLlm).mock.calls.some(([, prompt]) => prompt.user.includes("## Story (quoted") && prompt.user.includes(lesson))).toBe(true);
+  });
 });

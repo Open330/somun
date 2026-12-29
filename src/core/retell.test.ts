@@ -70,3 +70,20 @@ it("does not take a tool named only in a setup command as the place the product 
   expect(read("# m\n\n장보기 목록을 만듭니다.\n\n```\ndocker compose up -d\n```")).toBe(0);
   expect(read("# m\n\ndocker compose 파일을 읽어 그립니다.\n\n```\ndocker compose up -d\n```")).toBe(1);
 });
+
+it.each(["매번 태그를 손으로 추가하다 지쳐서 만든 도구입니다.", "번거로워 시작한 프로젝트입니다.", "Made after adding tags by hand for a year."])("keeps a product's own reason from the README: %s", (quote) => {
+  const e = { repo: "a/b", repoUrl: "https://github.com/a/b", readmeForChecks: quote, mergedPrDetails: [{ number: 1, title: "docs: rewrite README", body: quote, url: "https://github.com/a/b/pull/1" }] };
+  expect(storyTopics({ origin: quote }, e)).toEqual({});
+});
+
+it.each(["다크 테마 요청이 많아 테마 전환을 만들었습니다.", "Users asked for a dark theme, so we built a theme switcher."])("treats a reason told only in the release notes as one feature's: %s", (quote) => {
+  expect(storyTopics({ origin: quote }, { repo: "a/b", repoUrl: "https://github.com/a/b", readmeForChecks: "# b", releaseNotes: `- ${quote}` })).toEqual({ origin: UNNAMED_CHANGE });
+});
+
+it("lets the product be named when its README title carries an alpha mark", () => {
+  const alpha = { ...input, notYet: ["mealbox (alpha)"] };
+  for (const text of [retellPrompt(alpha), retellCheckPrompt(alpha, input.draft)]) {
+    expect(text).not.toContain("Never mention, describe");
+    expect(text).toMatch(/experimental or local-only in the README[^\n]*\n- mealbox \(alpha\)/);
+  }
+});
