@@ -81,7 +81,7 @@ function grams(text: string): Set<string> {
   return out;
 }
 
-const numbers = (text: string) => new Set(text.match(/\d+(?:[.:,]\d+)*/g) ?? []);
+const numbers = (text: string) => new Set(text.replace(/(\d),(?=\d{3}(?!\d))/g, "$1").match(/\d+(?:[.:,]\d+)*/g) ?? []);
 /** 한국어 글인가. 영어 글 속 제품 이름 한 낱말은 한국어로 보지 않는다. */
 const hangul = (text: string) => (text.match(/[가-힣]/g)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0) / 3;
 const COMMON = new Set("about after again because been before being could does doing done each every from have into just made make more most only other over project shows some such than that their them then there these they this those tool under used using very were what when where which while will with would your".split(" "));
@@ -124,14 +124,14 @@ export function allowedStory(story: Story, block: { terms?: string[]; disputed?:
   const terms = (block.terms ?? []).map((t) => normalizeForMatch(t).trim()).filter(Boolean);
   return Object.fromEntries(Object.entries(story).filter(([, quote]) => {
     const text = normalizeForMatch(quote);
-    return !terms.some((t) => text.includes(t)) && !(block.disputed ?? []).some((d) => { const a = tells(quote, d), b = tells(d, quote); return a === true || b === true || a === undefined || b === undefined; });
+    return !terms.some((t) => text.includes(t)) && !(block.disputed ?? []).some((d) => hangul(quote) !== hangul(d) || tells(quote, d) !== false || tells(d, quote) !== false);
   }));
 }
 
-/** 이 초안이 쓴 인용을 초안의 점검 기록에 남긴다. 글감의 이야기가 나중에 바뀌어도 확인할 원문은 그대로다. */
+/** 이 초안이 쓴 인용을 초안의 점검 기록에 남긴다. 숫자를 빼고 옮긴 측정값도 그 출처의 주장이라 남긴다. 글감의 이야기가 나중에 바뀌어도 확인할 원문은 그대로다. */
 export const STORY_RECORD = "story_quotes";
 export function storyRecord(body: string, story: Story): { rule: string; ok: true; args: { quotes: string } }[] {
-  const quotes = STORY_KINDS.flatMap((kind) => story[kind] && toldOf(kind, body, story[kind]) !== false ? [story[kind]] : []);
+  const quotes = STORY_KINDS.flatMap((kind) => story[kind] && (toldOf(kind, body, story[kind]) !== false || tells(body, story[kind]) !== false) ? [story[kind]] : []);
   return quotes.length ? [{ rule: STORY_RECORD, ok: true, args: { quotes: JSON.stringify(quotes) } }] : [];
 }
 export function recordedQuotes(lint: { rule: string; args?: Record<string, unknown> }[]): string[] {

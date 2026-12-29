@@ -119,10 +119,15 @@ it("counts a measurement as told only when its number is there", () => {
   const measured = "Parse time fell from 2.1s to 0.3s for 400 jobs.";
   const plain = "cronpeek parses your crontab and shows the time each of your jobs will run.";
   expect(missingStory(plain, { measured }, "linkedin")).toEqual(["measured"]);
-  expect(storyRecord(plain, { measured })).toEqual([]);
+  // 숫자를 빼고 옮겨도 그 출처의 주장이라 확인 대상으로 남긴다.
+  const vague = "Parse time fell sharply for all jobs.";
+  expect(missingStory(vague, { measured }, "linkedin")).toEqual(["measured"]);
+  expect(recordedQuotes(storyRecord(vague, { measured }))).toEqual([measured]);
+  expect(missingStory("It handles 10000 rows.", { measured: "Handles 10,000 rows in one pass." }, "linkedin")).toEqual([]);
   expect(missingStory(`${plain} It now takes 0.3s.`, { measured }, "linkedin")).toEqual([]);
 });
 
 it("drops a quote it cannot compare with a flagged fact in another language", () => {
   expect(allowedStory({ origin }, { disputed: ["Cloud sync locks prevent duplicate saves"] })).toEqual({});
+  expect(allowedStory({ origin }, { disputed: ["Cloud sync locks prevent duplicate saves since v2.1"] })).toEqual({});
 });
