@@ -370,7 +370,7 @@ export default function Settings() {
         {tab === "notify" && (
           <div className="card stack gap-12 settings-panel">
             <div>
-              <h3>{t("주간 요약")}</h3>
+              <h3>{t("Discord 알림")}</h3>
               <p className="small muted">
                 {t(
                   "수동 모드에서는 들어와야 새 글감을 압니다. Discord 웹훅 하나를 넣으면 월요일 10:00에 이번 주 한 편·게시 확인·검수할 초안·새 글감·지침 제안 수를 보냅니다. Discord 채널 설정 → 연동 → 웹훅에서 URL을 만듭니다.",
@@ -397,6 +397,20 @@ export default function Settings() {
                 />{" "}
                 {t("월요일 10:00 KST 주간 요약 보내기")}
               </label>
+              <label className="row small gap-6 mt-8">
+                <input
+                  type="checkbox"
+                  checked={settings.notify?.drafts ?? false}
+                  disabled={!settings.notify?.discordWebhookSet}
+                  onChange={(ev) => void update({ notify: { weekly: settings.notify?.weekly ?? false, drafts: ev.target.checked } })}
+                />{" "}
+                {t("초안이 준비되면 글을 Discord로 받기")}
+              </label>
+              <p className="tiny muted">
+                {t(
+                  "글감마다 첫 초안을 한 번 보냅니다. X와 Threads 글은 내용이 채워진 작성 화면으로 바로 열 수 있고, 게시는 직접 합니다. 그 Discord 채널을 보는 사람은 비공개 저장소의 초안도 읽을 수 있습니다.",
+                )}
+              </p>
               <div className="toolbar mt-10">
                 <button
                   className="primary"
@@ -427,7 +441,7 @@ export default function Settings() {
                   <button
                     className="ghost"
                     onClick={async () => {
-                      if (!(await update({ notify: { weekly: false, discordWebhookUrl: "" } }))) return;
+                      if (!(await update({ notify: { weekly: false, drafts: false, discordWebhookUrl: "" } }))) return;
                       showToast(t("웹훅을 지웠습니다"));
                     }}
                   >

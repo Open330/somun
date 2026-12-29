@@ -14,6 +14,7 @@ import { emit, GenerationConflictError, NotFoundError, type AppContext } from ".
 import { getCandidateRow } from "./candidates.js";
 import { blogHost } from "../shared/blog.js";
 import { announcedSince, applyResult, buildPrompt, digestCurrent, enqueueJob, processNewCandidates } from "./pipeline.js";
+import { notifyDraftReady } from "./notify.js";
 import { applyLesson } from "./learning.js";
 import { applyProfile, pendingProfileJob } from "./profiles.js";
 import { getSettings } from "./settings.js";
@@ -80,7 +81,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
   const events: (ChangeEvent & { ownerId: string })[] = [];
   const bus = new EventEmitter();
   bus.on("change", (event) => events.push(event));
-  let profileApplied = false;
+  let profileApplied = false, drafted: number | undefined;
   const result = ctx.db.$client.transaction(() => {
     const j = ctx.db.select().from(schema.llmJobs).where(and(eq(schema.llmJobs.id, id), eq(schema.llmJobs.ownerId, ownerId))).get();
     if (!j) throw new NotFoundError("job");
@@ -119,6 +120,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
       else if (j.kind === "lesson") { if (j.draftId) applyLesson({ ...ctx, bus }, ownerId, j.draftId, j.lessonKind === "drop" ? "drop" : "edit", parsed as { rule?: string; category?: string }); }
       else if (j.kind === "judge" && (j.meta?.digestRevision !== DIGEST_REVISION || !digestCurrent(judgedCandidate!) || j.meta?.digestSourceHash !== judgedCandidate!.evidence.digestSourceHash)) applied = { kind: "judge", staleDigest: true };
       else applied = applyResult({ ...ctx, bus }, ownerId, { kind: j.kind as GenerationKind, candidateId: j.candidateId, channel: (j.channel as Channel | null) ?? undefined, lang: j.lang ?? undefined, result: parsed, draftPurpose: j.kind === "draft" ? draftPurposeOf(j.meta, j.user) : j.kind === "judge" ? j.meta?.draftPurpose : undefined, editorInstruction: instructionOf(j.user, j.meta), approvedLine: j.meta?.approvedLine, promptText: j.user, ownWriter: Boolean(j.meta?.ownWriter), gaps: executor === "local" && j.meta?.ownWriter ? selfCheckedGaps(JSON.parse(input.resultJson), parsed as { title?: string; body: string }) : input.gaps, check: executor === "local" && j.meta?.ownWriter ? JSON.parse(input.resultJson) : input.check, sourceExcerpt: j.meta?.sourceExcerpt, sourceScope: j.kind === "draft" ? j.meta?.sourceScope : undefined, story: executor === "server" ? input.story : undefined, schemaJson: j.schemaJson, digestRevision: j.meta?.digestRevision, digestSourceHash: j.meta?.digestSourceHash, requested: j.meta?.requested, deferred: j.meta?.deferred, model }, j.continuation ?? undefined);
+      drafted = applied?.draftId;
       if (applied?.draftRejected?.length) {
         const error = say(localeOf(ctx, ownerId), `초안의 필수 검사(${applied.draftRejected.join(", ")})를 통과하지 못해 새 버전을 저장하지 않았습니다. 기존 초안은 유지됩니다.`, `The draft failed required checks (${applied.draftRejected.join(", ")}). No new version was saved; the existing draft is unchanged.`);
         ctx.db.update(schema.llmJobs).set({ status: "failed", resultJson: input.resultJson, error, finishedAt: Date.now() }).where(eq(schema.llmJobs.id, id)).run();
@@ -139,6 +141,7 @@ export function completeJob(ctx: AppContext, ownerId: string, id: number, input:
     return { applied: !input.error && Boolean(input.resultJson) };
   }).immediate();
   for (const event of events) emit(ctx, event.ownerId, event);
+  if (drafted !== undefined) void notifyDraftReady(ctx, ownerId, drafted).catch((err: Error) => ctx.log.warn({ err: err.message }, "draft notification failed"));
   // 프로필을 기다리던 자동 처리 글감(pipeline.processNewCandidates가 미뤄 둔 것)을 이제 태운다.
   if (profileApplied) void processNewCandidates(ctx, ownerId).catch((err: Error) => ctx.log.warn({ err: err.message }, "sweep after profile failed"));
   return result;

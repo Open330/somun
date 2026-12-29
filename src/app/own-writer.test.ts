@@ -42,7 +42,7 @@ beforeEach(() => {
   } }).run().lastInsertRowid);
   updateSettings(ctx, ME, { llm: { provider: "anthropic", apiKey: "own-key" } });
 });
-afterEach(() => { vi.resetAllMocks(); ctx.db.$client.close(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); ctx.db.$client.close(); });
 
 it("writes from the reasons recorded in the repository, only for accounts with their own Claude", () => {
   const own = () => buildPrompt(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
@@ -142,6 +142,16 @@ it("shortens an over-long X post twice before the source check, naming how much 
   expect(ownIssueText({ rule: "length", detail: "525/280" }, "x")).toContain("한글로 158자쯤");
   expect(ownIssueText({ rule: "length", detail: "530/500" }, "threads")).toContain("한글로 65자쯤");
   expect(ownIssueText({ rule: "length", detail: "너무 짧음" }, "x")).toBe("length: 너무 짧음");
+});
+
+it("uses the shorter version from the same answer when the rewritten X post is too long", async () => {
+  const long = (n: number) => `cronpeek은 ${"가".repeat(n)}를 찾습니다.\n\n${LINK}`;
+  answer([post(long(150)), out({ title: "", body: long(140), shorter: long(80) })], []);
+  queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false });
+  await processServerJob(ctx);
+  expect(drafts()[0]!.body).toBe(long(80));
+  expect(requests()).toHaveLength(3);
+  expect(requests()[1]!.schema).toMatchObject({ required: ["title", "body", "shorter"] });
 });
 
 it("keeps the shorter post when a second cut comes back longer", async () => {
@@ -464,4 +474,51 @@ it("keeps the notes of a local worker's own check", () => {
   const id = queueStep(ctx, ME, "draft", cid, "x", "ko", { introduction: false }), claimToken = claimJob(ctx, ME, id, "claude@test").claimToken!;
   completeJob(ctx, ME, id, { claimToken, resultJson: JSON.stringify({ title: "", body: POST, unsupported: [], sources: [], changes: [{ change: "overlap: 겹쳐 도는 작업을 찾아 줍니다", used: false, why: "" }] }) });
   expect((drafts()[0]!.lint.find((l) => l.rule === OWN_WRITER_RECORD) as { args?: unknown }).args).toMatchObject({ notes: { changes: [{ used: false }] } });
+});
+
+const HOOK = "https://discord.com/api/webhooks/1/synthetic";
+type Sent = { embeds: { title: string; url: string; description: string }[]; allowed_mentions: unknown };
+const discord = () => { const send = vi.fn<(url: unknown, init?: unknown) => Promise<Response>>(async () => new Response(null, { status: 204 })); vi.stubGlobal("fetch", send); return () => send.mock.calls.filter((c) => c[0] === HOOK).map((c) => JSON.parse((c[1] as { body: string }).body) as Sent); };
+const writeOne = async (channel: "x" | "threads" | "show_gn", posts: LlmResult[], checks: LlmResult[] = []) => { answer(posts, checks); queueStep(ctx, ME, "draft", cid, channel, "ko", { introduction: false }); await processServerJob(ctx); await new Promise((r) => setTimeout(r, 0)); };
+
+it("sends the first draft to Discord with a compose link that holds the whole post, once per candidate", async () => {
+  const sent = discord(), body = POST.replace("넣었습니다", "넣었습니다(기본값 없음)");
+  updateSettings(ctx, ME, { notify: { weekly: false, drafts: true, discordWebhookUrl: HOOK } });
+  await writeOne("x", [post(body)]);
+  expect(sent()).toHaveLength(1);
+  const { description, url } = sent()[0]!.embeds[0]!, open = /\]\((https:\/\/x\.com\/intent\/post\?text=[^)]*)\)/.exec(description)?.[1];
+  expect(description).toContain(drafts()[0]!.body);
+  expect(new URL(open!).searchParams.get("text")).toBe(drafts()[0]!.body);
+  expect(url).toMatch(new RegExp(`/c/${cid}$`));
+  await writeOne("threads", [post("cronpeek이 겹치는 작업을 보여 줘요.")]);
+  expect(sent()).toHaveLength(1);
+});
+
+it("leaves the compose link out while a sentence still has to be checked", async () => {
+  const sent = discord();
+  updateSettings(ctx, ME, { notify: { weekly: false, drafts: true, discordWebhookUrl: HOOK } });
+  const gap = () => out({ problems: [{ sentence: "02:58과 03:00에 시작하는 백업 둘을 놓쳤습니다.", why: "누가 놓쳤는지 없다." }] });
+  await writeOne("x", [post(POST)], [gap(), gap(), gap(), gap()]);
+  expect(sent()[0]!.embeds[0]!.description).not.toContain("intent");
+  expect(sent()[0]!.embeds[0]!.description).toContain("확인할 것이 있습니다");
+});
+
+it("sends nothing unless the person turned it on, and a failed webhook does not lose the draft", async () => {
+  const sent = discord();
+  updateSettings(ctx, ME, { notify: { weekly: true, discordWebhookUrl: HOOK } });
+  await writeOne("x", [post(POST)]);
+  expect(sent()).toHaveLength(0);
+  ctx.db.delete(schema.drafts).run();
+  updateSettings(ctx, ME, { notify: { weekly: true, drafts: true } });
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("down")));
+  await writeOne("x", [post(POST)]);
+  expect(drafts()).toHaveLength(1);
+});
+
+it("leaves a post with its own code block as it is", async () => {
+  const sent = discord(), body = `crontab을 읽어 겹치는 작업을 보여 줍니다.\n\n\`\`\`\ncronpeek overlap\n\`\`\`\n\n02:58과 03:00에 시작하는 백업 둘을 놓쳐서 --within 옵션을 넣었습니다.\n\n${LINK}`;
+  updateSettings(ctx, ME, { notify: { weekly: false, drafts: true, discordWebhookUrl: HOOK } });
+  await writeOne("show_gn", [post(body, "cronpeek - 겹치는 작업 보기")]);
+  expect(sent()[0]!.embeds[0]!.description).toContain(`cronpeek - 겹치는 작업 보기\n\n${drafts()[0]!.body}`);
+  expect(sent()[0]!.embeds[0]!.description.split("```")).toHaveLength(3);
 });

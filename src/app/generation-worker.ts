@@ -7,7 +7,7 @@ import { INTRODUCTION_CRITIC_SCHEMA, INTRODUCTION_CRITIC_SYSTEM, INTRODUCTION_ED
 import { draftPurposeOf, koreanRegister } from "../core/prompts.js";
 import { voiceGuideFor } from "../core/voice.js";
 import { introFactsEligible, introFactsHint, introStory, retellMaterial, storyEligible } from "./intro-pipeline.js";
-import { confirmedGaps, OWN_CHECK_SCHEMA, OWN_CHECK_SYSTEM, OWN_CHECK_TOKENS, OWN_WRITER_CALLS, ownCheckPrompt, ownIssueText, ownProblems, ownRereadPrompt, usesOwnClaude } from "../core/own-writer.js";
+import { confirmedGaps, OWN_CHECK_SCHEMA, OWN_CHECK_SYSTEM, OWN_CHECK_TOKENS, OWN_WRITER_CALLS, ownCheckPrompt, ownIssueText, ownProblems, ownRereadPrompt, SHORTER_ASK, usesOwnClaude, withShorter } from "../core/own-writer.js";
 import { STORY_KINDS, storyBlock } from "../core/story.js";
 import { assembleRetell, isRetellChannel, RETELL_CHECK_SCHEMA, RETELL_CHECK_SYSTEM, RETELL_SYSTEM, retellCheckPrompt, retellLang, retellProblems, retellPrompt, retellSchema, retellStory, type RetellInput } from "../core/retell.js";
 import { channelSpec, type Channel } from "../core/channels.js";
@@ -178,7 +178,13 @@ async function polishOwnDraft(ctx: AppContext, ownerId: string, job: Job, first:
   // 쓰는 사이 버리거나 보관한 글감에는 이용자의 사용량을 더 쓰지 않는다.
   const ask: Run = (...args) => { if (!worthRepairing(ctx, ownerId, job.candidateId)) return Promise.reject(new Error("candidate closed")); left--; return run(...args); };
   const rewrite = async (problems: string[]) => {
-    const next = await ask(ownRereadPrompt(job.user, read(current.json), problems), job.schemaJson), after = draftIssues(ctx, ownerId, job, next.json);
+    const limited = job.channel === "x", answer = await ask(ownRereadPrompt(job.user, read(current.json), problems) + (limited ? SHORTER_ASK : ""), limited ? withShorter(job.schemaJson) : job.schemaJson);
+    const { shorter, ...post } = (answer.json ?? {}) as { shorter?: unknown; [key: string]: unknown };
+    let next = { ...answer, json: post as unknown }, after = draftIssues(ctx, ownerId, job, next.json);
+    if (after?.some((i) => i.rule === "length") && typeof shorter === "string" && shorter.trim()) {
+      const cut = { ...next, json: { ...post, body: shorter } }, left = draftIssues(ctx, ownerId, job, cut.json);
+      if (left && isBetterRepair(after, left)) { next = cut; after = left; }
+    }
     // 위반이 그대로이면 다듬은 글을 쓰고, 달라졌으면 나아졌을 때만 쓴다. 위반이 줄어도 근거 없는 수치가 새로 생긴 글은 버린다.
     const same = after?.length === issues!.length && after.every((a) => issues!.some((b) => b.rule === a.rule && b.detail === a.detail));
     if (!after || !(same || isBetterRepair(issues!, after))) return false;

@@ -9,7 +9,7 @@ import type { Locale } from "@shared/locale";
 export type PrivacySection = { id: string; title: string; paragraphs?: string[]; items?: [term: string, detail: string][] };
 
 /** 시행일(YYYY-MM-DD). 공개 배포하는 날. */
-export const PRIVACY_EFFECTIVE_DATE = "2026-12-29";
+export const PRIVACY_EFFECTIVE_DATE = "2026-12-30";
 
 export const PRIVACY: Record<Locale, PrivacySection[]> = {
   ko: [
@@ -119,7 +119,7 @@ export const PRIVACY: Record<Locale, PrivacySection[]> = {
         ],
         [
           "Discord(선택)",
-          "웹훅을 넣고 주간 요약을 켜면 글감 제목, 개수, 링크를 그 채널로 보냅니다. 비공개 저장소 글감의 제목도 포함됩니다.",
+          "웹훅을 넣고 주간 요약을 켜면 글감 제목, 개수, 링크를 그 채널로 보냅니다. 초안 알림을 켜면 글감마다 첫 초안의 글도 보냅니다. 비공개 저장소 글감의 제목과 초안도 포함됩니다.",
         ],
         [
           "영상 만들기(선택)",
@@ -314,7 +314,7 @@ export const PRIVACY: Record<Locale, PrivacySection[]> = {
         ],
         [
           "Discord (optional)",
-          "If you add a webhook and turn on the weekly summary, we send story titles, counts and links to that channel. This includes titles of private repository stories.",
+          "If you add a webhook and turn on the weekly summary, we send story titles, counts and links to that channel. If you turn on draft notifications, we also send the text of the first draft of each story. This includes titles and drafts from private repositories.",
         ],
         [
           "Making videos (optional)",

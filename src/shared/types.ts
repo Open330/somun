@@ -98,8 +98,8 @@ export type Settings = {
   voice: VoiceSettings;
   /** 화면 상태. 온보딩 체크리스트를 닫은 시각 등. */
   ui?: { onboardingDismissedAt?: number; notifyTipDismissedAt?: number; locale?: Locale };
-  /** 알림. Discord 웹훅 하나. weekly면 월요일 10:00 KST에 요약을 보낸다. */
-  notify?: { discordWebhookUrl?: string; weekly: boolean; lastSentAt?: number };
+  /** 알림. Discord 웹훅 하나. weekly면 월요일 10:00 KST에 요약을, drafts면 글감의 첫 초안이 준비될 때 글을 보낸다. */
+  notify?: { discordWebhookUrl?: string; weekly: boolean; drafts?: boolean; lastSentAt?: number };
   /** 이번 주 한 편. 서버가 고른다(설정 PATCH로는 바꿀 수 없다). history는 지난 주들에 고른 글감(같은 것을 매주 다시 고르지 않게). */
   weeklyPick?: { candidateId: number; week: string; pickedAt: number; history: number[]; skipped?: number[]; prepareAttempts?: number };
   /** 복사할 때 홈페이지·App Store 링크에 채널 표시(utm, ct)를 붙인다. 기본 켜짐. */
@@ -111,7 +111,7 @@ export type VoiceSettings = { preset: string; guide: string; useExamples: boolea
 /** GitHub App 설치가 볼 수 있는 저장소 하나. 고르기 화면용. */
 export type InstallationRepo = { fullName: string; description?: string; pushedAt?: number; stars: number; language?: string; fork: boolean; archived: boolean; isPrivate: boolean; watched: boolean };
 /** 화면에 주는 설정. 키 원문 대신 설정 여부와 끝자리만. */
-export type SettingsView = Omit<Settings, "llm" | "notify"> & { llm: Omit<LlmConfig, "apiKey"> & { apiKeySet: boolean; credentialsConfigured?: boolean; apiKeyHint?: string }; notify?: { weekly: boolean; lastSentAt?: number; discordWebhookSet: boolean } };
+export type SettingsView = Omit<Settings, "llm" | "notify"> & { llm: Omit<LlmConfig, "apiKey"> & { apiKeySet: boolean; credentialsConfigured?: boolean; apiKeyHint?: string }; notify?: { weekly: boolean; drafts?: boolean; lastSentAt?: number; discordWebhookSet: boolean } };
 
 export type Source = { id: number; kind: SourceKind; targets: string[]; options?: Record<string, string>; enabled: boolean; lastPolledAt?: number; lastError?: string };
 
