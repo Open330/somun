@@ -12,7 +12,7 @@ import { normalizeForMatch } from "./text-match.js";
 /** 글 하나에 쓰는 호출 상한. 이용자 본인의 사용량이라 화면에 이 수를 그대로 알린다. */
 export const OWN_WRITER_CALLS = { server: 7, local: 2 } as const;
 
-export const OWN_WRITER_CHANNELS = ["x", "threads", "show_gn"] as const;
+export const OWN_WRITER_CHANNELS = ["x", "threads", "linkedin", "show_gn"] as const;
 export type OwnWriterChannel = (typeof OWN_WRITER_CHANNELS)[number];
 export const isOwnWriterChannel = (channel?: string | null): channel is OwnWriterChannel => (OWN_WRITER_CHANNELS as readonly string[]).includes(channel ?? "");
 
@@ -32,8 +32,9 @@ export const OWN_REREAD = "own_reread";
 const MAX_README = 8000, MAX_PRS = 24_000, MAX_NOTES = 6000, MAX_WINDOW_NOTES = 1500, MAX_HOMEPAGE = 4000;
 
 const SHAPE: Record<OwnWriterChannel, string> = {
-  x: "합니다체. 링크를 빼고 130자 이하, 두 문단. 무엇을 어떻게 해 주는지 목적어를 빠뜨리지 않는다. 짧은 문장 셋이나 넷으로 끊는다. 자리가 모자라면 버전 번호, 곁가지 변경 순서로 뺀다. 여러 사실을 한 문장에 눌러 담지 말고 하나만 남겨 또렷하게 쓴다. title은 빈 문자열이다.",
+  x: "합니다체. 링크를 빼고 130자 이하, 두 문단. 무엇을 어떻게 해 주는지 목적어를 빠뜨리지 않는다. 짧은 문장 셋이나 넷으로 끊는다. 자리가 모자라면 버전 번호, 곁가지 변경 순서로 뺀다. 여러 사실을 한 문장에 눌러 담지 말고 하나만 남겨 또렷하게 쓴다. 만들며 놓친 일이나 정한 기준을 쓰려면 이 글만 읽은 사람이 알아듣게, 전에는 왜 놓쳤고 이제 무엇을 어떻게 보는지를 다 쓴다(\"같은 분만 찾다가 9시와 9시 1분을 놓쳤습니다. 이제 간격을 정해 찾습니다\"가 아니라 \"처음에는 같은 분에 온 알림만 묶어서 9시와 9시 1분에 온 알림이 따로 남았습니다. 이제 정한 시간 안에 오면 하나로 묶습니다\"). 그만큼 쓸 자리가 없으면 그 일을 통째로 빼고 무엇을 해 주는지를 또렷하게 쓴다. title은 빈 문자열이다.",
   threads: "해요체. 짧은 문장 넷이나 다섯, 두 문단, 200자 이하. 링크는 쓰지 않는다. title은 빈 문자열이다.",
+  linkedin: "합니다체. 첫 줄은 있었던 일이나 불편을 40자 이하 한 문장으로 쓴다. 본문은 250~450자, 서너 문단이다. 글쓴이가 만든 도구라는 것이 앞쪽 문단에서 드러나게 한다(\"그래서 slowlog를 만들었습니다\"). 개발 도구를 쓰지 않는 동료도 무슨 일인지 알게 쓰고, 그 일과 이어지는 기능 하나와 만들며 정한 것까지만 말한다. 나머지 변경과 설치 방법은 한 문장으로 끝낸다. 해시태그는 쓰지 않는다. title은 빈 문자열이다.",
   show_gn: "합니다체. title은 \"이름 - 하는 일\"이고 45자 이하이다. 본문은 280~480자, 세 문단쯤이며 절 제목을 쓰지 않는다. 사연은 하나만 쓴다. 그 일과 이어지는 기능, 그 기능을 만들며 정한 것과 까닭까지 한 줄기로 간다. 그 기능을 쓰는 명령이 자료에 있으면 한 줄로 그대로 보인다. 출력은 자료에 적힌 것만 쓴다. 나머지 변경은 뒤에 한 문장으로 모으고, 설치 방법과 안 되는 것은 서로 이어지는 두 문장으로 끝낸다(\"go install로 받습니다. Linux에서 쓰고, timer는 읽지 못합니다. crontab을 고치지는 않습니다\"처럼 토막 내어 늘어놓지 않는다). 자료가 적으면 두 문단으로 짧게 끝낸다. 문단을 \"이번 릴리스\"로 되풀이해 시작하지 않는다.",
 };
 
@@ -131,7 +132,7 @@ const shown = (post: Post) => `${post.title ? `제목: ${post.title}\n\n` : ""}$
 
 /** 대조하는 호출에서 함께 받는 것: 문장마다 나온 곳, 이번 변경 가운데 넣은 것과 뺀 것. 호출은 늘지 않는다. */
 const NOTES_ASK = `sources에는 글의 문장마다 뒷받침하는 구절을 자료에서 글자 그대로 짧게 옮긴다. sentence에는 글의 문장을 글자 그대로 쓴다. 주소만 있는 줄은 적지 않는다. 열두 개까지만 적는다.
-changes에는 맨 앞 릴리스와 PR, 커밋에 적힌 변경을 쓰는 사람에게 중요한 것부터 한 번씩, 열 개까지만 적는다. 같은 변경이 여러 곳에 있으면 릴리스 노트의 줄을 쓴다. change에는 자료의 구절을 글자 그대로 옮기고, 글에 나왔으면 used를 true로 하고 sentence에 그 변경을 말한 글의 문장을 글자 그대로 쓴다. 뺐으면 sentence는 빈 문자열이다. why에는 넣거나 뺀 까닭을 글쓴이에게 말하듯 합니다체로 짧은 한 문장 적는다. "지금 릴리스에서 쓸 수 없는 것"이나 "쓰지 않을 것"에 적힌 내용은 적지 않는다.`;
+changes에는 맨 앞 릴리스와 PR, 커밋에 적힌 변경을 쓰는 사람에게 중요한 것부터 한 번씩, 열 개까지만 적는다. 같은 변경이 여러 곳에 있으면 릴리스 노트의 줄을 쓴다. change에는 자료의 구절을 글자 그대로 옮기고, 글에 나왔으면 used를 true로 하고 sentence에 그 변경을 말한 글의 문장을 글자 그대로 쓴다. 뺐으면 sentence는 빈 문자열이다. used가 true이면 why는 빈 문자열이다. 뺐으면 why에 뺀 까닭만 합니다체로 서른 자 안쪽 한 문장 적는다. 글자 수나 지시받은 형식은 말하지 않고, 자료를 쓴 사람을 칭찬하지 않는다. "지금 릴리스에서 쓸 수 없는 것"이나 "쓰지 않을 것"에 적힌 내용은 적지 않는다.`;
 const NOTES_SCHEMA = {
   sources: { type: "array", items: { type: "object", properties: { sentence: { type: "string" }, quote: { type: "string" } }, required: ["sentence", "quote"], additionalProperties: false } },
   changes: { type: "array", items: { type: "object", properties: { change: { type: "string" }, used: { type: "boolean" }, sentence: { type: "string" }, why: { type: "string" } }, required: ["change", "used", "sentence", "why"], additionalProperties: false } },
@@ -215,6 +216,8 @@ function placesOf(material: string): { place?: DraftNotes["sources"][number]["pl
   return parts.map(({ place, lines }) => ({ ...(place ? { place } : {}), lines, text: flat(lines.join("\n")) }));
 }
 
+/** 우리가 정한 글자 수를 까닭으로 대면 이용자가 보는 글자 수와 맞지 않는다. */
+const FORMAT_REASON = /\d+\s*자(?=[^\p{L}]|$|[를가는로에의안이까])/u;
 const MAX_SOURCES = 12, MAX_CHANGES = 10, MAX_NOTE = 300, MAX_REASON = 120;
 
 /** 대조 결과에서 보여 줄 근거만 남긴다. 글에 없는 문장이나 자료에 글자 그대로 없는 구절은 버린다. */
@@ -242,7 +245,7 @@ export function draftNotes(raw: unknown, post: Post, material: string | undefine
     if (!place || seen.has(key) || hidden(change) || change.length > MAX_NOTE || typeof row.used !== "boolean" || out.changes.length >= MAX_CHANGES) continue;
     seen.add(key);
     const why = clean(row.why), sentence = clean(row.sentence);
-    out.changes.push({ change, used: row.used, ...(row.used && inPost(sentence) ? { sentence } : {}), ...(why && why.length <= MAX_REASON ? { why } : {}) });
+    out.changes.push({ change, used: row.used, ...(row.used && inPost(sentence) ? { sentence } : {}), ...(!row.used && why && why.length <= MAX_REASON && !FORMAT_REASON.test(why) ? { why } : {}) });
   }
   return out.sources.length || out.changes.length ? out : undefined;
 }

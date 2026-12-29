@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { inWindow } from "../core/cluster.js";
 import { schema } from "../infra/db/index.js";
 import type { Candidate, CandidateDetail, CandidateListItem, CandidateStatus, Channel, Decision, Draft, Evidence, FeedbackReason, Judgment, Publication, SignalKind } from "../shared/types.js";
@@ -26,16 +26,23 @@ export function getCandidateRow(ctx: AppContext, ownerId: string, id: number) {
   return row;
 }
 
-/** 채널·언어마다 최신 유효 버전만 검토 대상으로 센다. 연결할 초안 ID가 없는 과거 게시 기록은 새 초안을 덮지 않는다. */
-function unpublishedCount(drafts: { id: number; channel: string; lang: string; version: number; status: string }[], publications: Pick<Publication, "draftId">[]): number {
-  const latest = new Map<string, (typeof drafts)[number]>();
+/** 채널·언어마다 최신 유효 버전만 검토 대상으로 본다. 연결할 초안 ID가 없는 과거 게시 기록은 새 초안을 덮지 않는다. */
+function unpublished<T extends { id: number; channel: string; lang: string; version: number; status: string }>(drafts: T[], publications: Pick<Publication, "draftId">[]): T[] {
+  const latest = new Map<string, T>();
   for (const draft of drafts) {
     if (draft.status === "dropped") continue;
     const key = `${draft.channel}:${draft.lang}`;
     if (!latest.has(key) || latest.get(key)!.version < draft.version) latest.set(key, draft);
   }
   const published = new Set(publications.map((p) => p.draftId));
-  return [...latest.values()].filter((d) => !published.has(d.id)).length;
+  return [...latest.values()].filter((d) => !published.has(d.id));
+}
+
+/** 목록에 보일 초안의 앞부분. 주소만 있는 줄과 코드 표시는 뺀다. 제목 후보 목록은 글이 아니다. */
+function draftPreview(drafts: { id: number; channel: string; purpose: string | null; head: string }[]): CandidateListItem["draftPreview"] {
+  const last = drafts.filter((d) => d.purpose !== "retitle").sort((a, b) => b.id - a.id)[0];
+  const text = last?.head.split("\n").filter((line) => !/^\s*(?:https?:\/\/\S*|```.*)\s*$/.test(line)).join(" ").replace(/`/g, "").replace(/\s+/g, " ").trim();
+  return text ? { channel: last!.channel as Channel, text } : undefined;
 }
 
 /**
@@ -71,7 +78,7 @@ export function listInbox(ctx: AppContext, ownerId: string): CandidateListItem[]
   const rows = ctx.db.select().from(schema.candidates).where(eq(schema.candidates.ownerId, ownerId)).orderBy(desc(schema.candidates.updatedAt), desc(schema.candidates.id)).all();
   if (!rows.length) return [];
   // 소유자별 일괄 조회: 글감 수와 무관하게 쿼리 수를 유지하고 IN 인자 개수 제한도 피한다.
-  const drafts = ctx.db.select({ id: schema.drafts.id, candidateId: schema.drafts.candidateId, channel: schema.drafts.channel, lang: schema.drafts.lang, version: schema.drafts.version, status: schema.drafts.status, purpose: schema.drafts.purpose }).from(schema.drafts).where(eq(schema.drafts.ownerId, ownerId)).all();
+  const drafts = ctx.db.select({ id: schema.drafts.id, candidateId: schema.drafts.candidateId, channel: schema.drafts.channel, lang: schema.drafts.lang, version: schema.drafts.version, status: schema.drafts.status, purpose: schema.drafts.purpose, head: sql<string>`substr(${schema.drafts.body}, 1, 240)` }).from(schema.drafts).where(eq(schema.drafts.ownerId, ownerId)).all();
   const publications = ctx.db.select({ candidateId: schema.publications.candidateId, draftId: schema.publications.draftId, channel: schema.publications.channel }).from(schema.publications).where(eq(schema.publications.ownerId, ownerId)).all();
   const draftsByCandidate = new Map<number, typeof drafts>();
   for (const draft of drafts) {
@@ -84,7 +91,10 @@ export function listInbox(ctx: AppContext, ownerId: string): CandidateListItem[]
     group.push({ draftId: publication.draftId ?? undefined }); publicationsByCandidate.set(publication.candidateId, group);
   }
   let completedCount = 0;
-  const selected = rows.map((r) => ({ ...toCandidate(r), unpublishedDraftCount: unpublishedCount(draftsByCandidate.get(r.id) ?? [], publicationsByCandidate.get(r.id) ?? []) }))
+  const selected = rows.map((r) => {
+    const left = unpublished(draftsByCandidate.get(r.id) ?? [], publicationsByCandidate.get(r.id) ?? []), preview = draftPreview(left);
+    return { ...toCandidate(r), unpublishedDraftCount: left.length, ...(preview ? { draftPreview: preview } : {}) };
+  })
     .filter((c) => {
       if (["new", "judged", "drafted"].includes(c.status) || (c.status === "published" && c.unpublishedDraftCount > 0)) return true;
       return completedCount++ < 200;
@@ -117,7 +127,7 @@ export function getCandidateDetail(ctx: AppContext, ownerId: string, id: number)
     return toPublication(!r.lang && draft?.channel === r.channel && draft.ownerId === r.ownerId ? { ...r, lang: draft.lang } : r);
   });
   const signals = ctx.db.select().from(schema.signals).where(eq(schema.signals.candidateId, id)).orderBy(desc(schema.signals.occurredAt)).limit(30).all().map((s) => ({ id: s.id, kind: s.kind as SignalKind, title: s.title, occurredAt: s.occurredAt }));
-  return { ...(sharedPrivate(ctx, ownerId, c.repo) ? { sharedBlocked: "private" as const } : {}), candidate: { ...toCandidate(c), evidence: c.evidence as Evidence }, unpublishedDraftCount: unpublishedCount(drafts, publications), judgments, drafts, publications, signals, profile, told: alreadyTold(ctx, ownerId, c.repo, { excludeCandidateId: c.id, limit: 20 }), consistency: crossLangNumberDiff(drafts) };
+  return { ...(sharedPrivate(ctx, ownerId, c.repo) ? { sharedBlocked: "private" as const } : {}), candidate: { ...toCandidate(c), evidence: c.evidence as Evidence }, unpublishedDraftCount: unpublished(drafts, publications).length, judgments, drafts, publications, signals, profile, told: alreadyTold(ctx, ownerId, c.repo, { excludeCandidateId: c.id, limit: 20 }), consistency: crossLangNumberDiff(drafts) };
 }
 
 const DEFERRED_BY_EDITOR = "deferred by editor";

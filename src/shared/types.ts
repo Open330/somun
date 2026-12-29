@@ -147,8 +147,8 @@ export type PerformanceSummary = { byChannel: { key: string; label: string; coun
 
 export type Candidate = { id: number; type: CandidateType; title: string; repo: string; key: string; evidence: Evidence; status: CandidateStatus; latestJudgmentId?: number; createdAt: number; updatedAt: number };
 
-/** awaitingPublication: 복사했지만 게시 기록이 없는 판 수(게시 여부를 물을 대상). */
-export type CandidateListItem = Candidate & { unpublishedDraftCount?: number; awaitingPublication?: number; judgment: Judgment | null };
+/** awaitingPublication: 복사했지만 게시 기록이 없는 판 수(게시 여부를 물을 대상). draftPreview: 아직 게시하지 않은 가장 최근 초안의 앞부분. */
+export type CandidateListItem = Candidate & { unpublishedDraftCount?: number; awaitingPublication?: number; draftPreview?: { channel: Channel; text: string }; judgment: Judgment | null };
 
 export type AutoStats = { likes?: number; comments?: number; reposts?: number; views?: number; score?: number; source: string };
 export type PublicationStats = { /** 조회수(노출). 채널 분석 화면의 값을 직접 적는다. */ views?: number; likes?: number; comments?: number; reposts?: number; visits?: number; installs?: number; signups?: number };
