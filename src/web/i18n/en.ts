@@ -896,12 +896,15 @@ export const en: Record<string, string> = {
   "초안에 이 표현이 있으면 린트에 걸립니다. 한 줄에 하나.": "Drafts containing these phrases fail lint. One per line.",
   "채널마다 초안을 만들 언어를 고릅니다. 언어가 하나도 없으면 그 채널은 꺼진 것입니다. Show HN·Show GN처럼 언어가 정해진 채널은 켜기만 합니다. 목록에 없는 언어는 코드로 추가할 수 있습니다(예: ja, zh, es).":
     "Choose the languages to write drafts in for each channel. A channel with no languages is off. Channels with a fixed language, like Show HN and Show GN, only need to be turned on. Add languages not in the list by code (e.g. ja, zh, es).",
-  "주간 요약": "Weekly summary",
   "수동 모드에서는 들어와야 새 글감을 압니다. Discord 웹훅 하나를 넣으면 월요일 10:00에 이번 주 한 편·게시 확인·검수할 초안·새 글감·지침 제안 수를 보냅니다. Discord 채널 설정 → 연동 → 웹훅에서 URL을 만듭니다.":
     "In manual mode, you only see new candidates when you visit. Add a Discord webhook to get this week's pick, posting reminders and counts of drafts to review, new candidates and guide suggestions every Monday at 10:00. Create the URL in Discord channel settings → Integrations → Webhooks.",
   "Discord 웹훅 URL": "Discord webhook URL",
   설정됨: "Set",
   "저장된 URL 유지 (바꾸려면 새로 입력)": "Keep saved URL (enter a new one to change)",
+  "Discord 알림": "Discord notifications",
+  "초안이 준비되면 글을 Discord로 받기": "Send me the post on Discord when a draft is ready",
+  "글감마다 첫 초안을 한 번 보냅니다. X와 Threads 글은 내용이 채워진 작성 화면으로 바로 열 수 있고, 게시는 직접 합니다. 그 Discord 채널을 보는 사람은 비공개 저장소의 초안도 읽을 수 있습니다.":
+    "Sends the first draft of each candidate once. X and Threads posts open in a compose screen with the text filled in, and you post them yourself. Anyone who can see that Discord channel can read the drafts, including those from private repositories.",
   "월요일 10:00 KST 주간 요약 보내기": "Send weekly summary Mondays at 10:00 KST",
   "웹훅 저장": "Save webhook",
   "보냈습니다. Discord를 확인하세요.": "Sent. Check Discord.",

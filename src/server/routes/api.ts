@@ -102,7 +102,7 @@ export function apiRoutes(ctx: AppContext, config: Config, tickets: TicketStore 
       keepApiKey: z.boolean().optional(),
       watch: z.object({ mode: z.enum(["manual", "auto"]), recentDays: z.number().int().min(1).max(365) }).optional(),
       ui: z.object({ onboardingDismissedAt: z.number().optional(), notifyTipDismissedAt: z.number().optional(), locale: z.enum(["ko", "en"]).optional() }).optional(),
-      notify: z.object({ discordWebhookUrl: z.string().url().startsWith("https://discord.com/api/webhooks/").or(z.literal("")).optional(), weekly: z.boolean() }).optional(),
+      notify: z.object({ discordWebhookUrl: z.string().url().startsWith("https://discord.com/api/webhooks/").or(z.literal("")).optional(), weekly: z.boolean(), drafts: z.boolean().optional() }).optional(),
       voice: z.object({ preset: z.string().max(40), guide: z.string().max(GUIDE_MAX_CHARS), useExamples: z.boolean(), chosenAt: z.number().optional() }).partial().optional(),
       guideBase: z.string().optional(),
       trackLinks: z.boolean().optional(),
