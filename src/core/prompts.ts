@@ -18,6 +18,7 @@ export const README_SOURCE_MAX = 32000;
 
 export type EvidenceLike = { retitle?: import("./retitle.js").RetitleBrief;
   introFacts?: { hash: string; facts: import("./intro-facts.js").IntroFacts };
+  story?: { hash: string; story: import("./story.js").Story };
   repo: string; repoUrl: string; description?: string; version?: string; releaseNotes?: string; stars?: number; forks?: number;
   commitCount?: number; releaseCount?: number; firstReleaseAt?: string; language?: string; license?: string; homepage?: string;
   npmPackage?: string; npmMonthlyDownloads?: number; demoAsset?: string; limitations?: string[]; readmeExcerpt?: string;

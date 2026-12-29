@@ -5,7 +5,8 @@ import { isBetterRepair } from "../core/draft-repair.js";
 import { judgmentTextIssues } from "../core/judgment-text.js";
 import { INTRODUCTION_CRITIC_SCHEMA, INTRODUCTION_CRITIC_SYSTEM, INTRODUCTION_EDITOR_SYSTEM, introductionCritiquePrompt, introductionEditPrompt, KOREAN_CRITIC_SCHEMA, KOREAN_CRITIC_SYSTEM, koreanCritiquePrompt } from "../core/introduction-editor.js";
 import { draftPurposeOf, koreanRegister } from "../core/prompts.js";
-import { introFactsEligible, introFactsHint } from "./intro-pipeline.js";
+import { introFactsEligible, introFactsHint, introStory, storyEligible } from "./intro-pipeline.js";
+import { STORY_KINDS, storyBlock } from "../core/story.js";
 import { channelSpec, type Channel } from "../core/channels.js";
 import { asc, eq, inArray, and } from "drizzle-orm";
 import { schema } from "../infra/db/index.js";
@@ -198,6 +199,11 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
       if (introFactsEligible(ctx, ownerId, job)) {
         try { job = { ...job, user: job.user + await introFactsHint(ctx, ownerId, job, counted) }; }
         catch (err) { ctx.log.warn({ jobId: job.id, err: err instanceof Error ? err.message : String(err) }, "introduction facts failed; drafting without them"); }
+      }
+      // 모든 채널의 첫 소개에 원문에서 인용한 계기·배운 점·잰 값을 붙인다. 찾지 못하면 전과 같은 요청이다.
+      if (storyEligible(ctx, ownerId, job)) {
+        try { const story = await introStory(ctx, ownerId, job, counted); if (STORY_KINDS.some((kind) => story[kind])) job = { ...job, story, user: `${job.user}\n${storyBlock(story, job.channel ?? "")}` }; }
+        catch (err) { ctx.log.warn({ jobId: job.id, err: err instanceof Error ? err.message : String(err) }, "introduction story failed; drafting without it"); }
       }
       let res = await counted(job.user, repairSchemaJson(job));
       mainRecorded = true;

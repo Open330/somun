@@ -893,3 +893,47 @@ it("retitles a published blog post from the supplied text and saves the candidat
   expect(rankForPick(ctx, "local").map((r) => r.id)).not.toContain(candidateId);
   expect(job.meta?.draftPurpose).toBe("retitle");
 });
+
+const STORY_README = "# b\n\nb는 crontab을 읽어 겹치는 작업을 보여 줍니다. 백업 작업 두 개가 새벽 3시에 함께 돌다가 디스크가 꽉 찬 뒤에 만들었습니다.";
+const STORY_ORIGIN = "백업 작업 두 개가 새벽 3시에 함께 돌다가 디스크가 꽉 찬 뒤에 만들었습니다.";
+const STORY_PLAIN = "b는 crontab을 읽어 겹치는 작업을 보여 줍니다.\n\nhttps://github.com/a/b";
+const STORY_TOLD = "b는 crontab을 읽어 겹치는 작업을 보여 줍니다. 새벽 3시에 백업 작업 두 개가 함께 돌아 디스크가 꽉 찬 일이 계기였습니다.\n\nhttps://github.com/a/b";
+/** 요청한 스키마로 어느 단계인지 가려 답한다. */
+const storyModel = (answers: { story: unknown; draft: string; edited: string }) => vi.mocked(runLlm).mockImplementation(async (_config, prompt) => {
+  const props = Object.keys((prompt.schema as { properties: object }).properties);
+  if (props.includes("origin")) { if (answers.story instanceof Error) throw answers.story; return output(answers.story); }
+  if (props.includes("prerequisites")) return output({ prerequisites: [], actions: [] });
+  if (props.includes("publishable")) return output({ publishable: false, problems: ["계기 문장을 빼세요."] });
+  if (props.includes("problems")) return output({ problems: [] });
+  return output({ title: "", body: prompt.user.includes("## Draft to edit") ? answers.edited : answers.draft });
+});
+const storyDraft = async (targets = [{ channel: "x", lang: "ko" }]) => {
+  ctx.env.introductionEditor = undefined;
+  ctx.db.update(schema.candidates).set({ evidence: { repo: "a/b", repoUrl: "https://github.com/a/b", description: "겹치는 작업을 보여 주는 도구", readmeForChecks: STORY_README, readmeTruncated: false } }).run();
+  await request(`/api/candidates/${cid}/redraft`, { targets, introduction: true });
+  while (await processServerJob(ctx));
+  return ctx.db.select().from(schema.drafts).all().map((d) => d.body);
+};
+
+it("keeps a story quoted from the README when the editing round removes it", async () => {
+  storyModel({ story: { origin: STORY_ORIGIN, lesson: "", measured: "" }, draft: STORY_TOLD, edited: STORY_PLAIN });
+  expect(await storyDraft()).toEqual([STORY_TOLD]);
+  expect(vi.mocked(runLlm).mock.calls.some(([, prompt]) => prompt.user.includes(`Why it exists: "${STORY_ORIGIN}"`))).toBe(true);
+});
+
+it("finds the story once and shares it between channels", async () => {
+  storyModel({ story: { origin: STORY_ORIGIN, lesson: "", measured: "" }, draft: STORY_TOLD, edited: STORY_TOLD });
+  await storyDraft([{ channel: "x", lang: "ko" }, { channel: "linkedin", lang: "ko" }]);
+  const asked = vi.mocked(runLlm).mock.calls.filter(([, prompt]) => "origin" in (prompt.schema as { properties: object }).properties);
+  expect(asked).toHaveLength(1);
+  expect(vi.mocked(runLlm).mock.calls.filter(([, prompt]) => prompt.user.includes("## Story (quoted")).length).toBeGreaterThan(1);
+});
+
+it.each([
+  ["an invented quote", { origin: "장애로 밤을 새운 뒤에 만들었습니다.", lesson: "", measured: "" }],
+  ["a failed lookup", new Error("offline")],
+])("drafts without a story after %s", async (_name, story) => {
+  storyModel({ story, draft: STORY_PLAIN, edited: STORY_PLAIN });
+  expect(await storyDraft()).toEqual([STORY_PLAIN]);
+  expect(vi.mocked(runLlm).mock.calls.some(([, prompt]) => prompt.user.includes("## Story (quoted"))).toBe(false);
+});
