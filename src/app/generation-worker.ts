@@ -389,6 +389,18 @@ export async function processServerJob(ctx: AppContext, signal?: AbortSignal): P
   return false;
 }
 
+/**
+ * 한 번 도는 동안만 쓰는 신호. 서버가 멈추거나 제한 시간이 지나면 멈춘다.
+ * 작업자는 1초마다 돈다. 서버와 수명이 같은 신호에 AbortSignal.any를 매번 달면 Node 22에서 한 번에 약 1.7KB가 풀리지 않고 남아,
+ * 운영 서버가 37시간 만에 메모리 부족으로 죽었다(2026-12-30). 그래서 끝날 때 직접 뗀다.
+ */
+export function turnSignal(parent: AbortSignal, ms: number): { signal: AbortSignal; done: () => void } {
+  const turn = new AbortController(), stop = () => turn.abort(parent.reason);
+  const timer = setTimeout(() => turn.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")), ms);
+  if (parent.aborted) stop(); else parent.addEventListener("abort", stop, { once: true });
+  return { signal: turn.signal, done: () => { clearTimeout(timer); parent.removeEventListener("abort", stop); } };
+}
+
 export function startGenerationWorker(ctx: AppContext): { stop: () => Promise<void> } {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout>;
@@ -397,8 +409,10 @@ export function startGenerationWorker(ctx: AppContext): { stop: () => Promise<vo
   const tick = () => {
     running = (async () => {
       let worked = false;
-      try { worked = await processServerJob(ctx, AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)])); }
+      const turn = turnSignal(controller.signal, 180_000);
+      try { worked = await processServerJob(ctx, turn.signal); }
       catch (err) { ctx.log.error({ err: (err as Error).message }, "generation worker failed"); }
+      finally { turn.done(); }
       if (!stopped) timer = setTimeout(tick, worked ? 0 : 1000);
     })();
   };
