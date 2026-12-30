@@ -9,7 +9,7 @@ import type { Locale } from "@shared/locale";
 export type PrivacySection = { id: string; title: string; paragraphs?: string[]; items?: [term: string, detail: string][] };
 
 /** 시행일(YYYY-MM-DD). 공개 배포하는 날. */
-export const PRIVACY_EFFECTIVE_DATE = "2026-12-30";
+export const PRIVACY_EFFECTIVE_DATE = "2026-12-31";
 
 export const PRIVACY: Record<Locale, PrivacySection[]> = {
   ko: [

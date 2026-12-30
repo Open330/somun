@@ -60,7 +60,7 @@ const open = async (
 it.each(["/privacy", "/Privacy/"])("opens %s without signing in", async (path) => {
   await open(path);
   expect(await screen.findByRole("heading", { level: 1, name: "개인정보 안내" })).toBeTruthy();
-  expect(screen.getByText("시행일 2026-12-30")).toBeTruthy();
+  expect(screen.getByText("시행일 2026-12-31")).toBeTruthy();
   expect(await screen.findByText(WHO.operator)).toBeTruthy();
   expect(screen.getByRole("link", { name: WHO.contact }).getAttribute("href")).toBe(`mailto:${WHO.contact}`);
 });
@@ -80,7 +80,7 @@ it.each([
 });
 
 it("says what the shared model never receives, in both languages", () => {
-  expect(PRIVACY_EFFECTIVE_DATE).toBe("2026-12-30");
+  expect(PRIVACY_EFFECTIVE_DATE).toBe("2026-12-31");
   const text = (l: "ko" | "en") => JSON.stringify(PRIVACY[l]);
   for (const s of [
     "비공개 저장소의 내용은 공유 모델로 보내지 않습니다",
